@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "viperfx.quote-actions",
+	"version": "0.1.0",
+	"title": "Quote Actions",
+	"description": "Cite a highlighted passage of an assistant message into the composer.",
+	"icon": "description",
+	"requires": ["pi.mentions", "pi.transcript", "pi.sessions", "pi.harness", "pi.coding", "pi.providers"]
+}
