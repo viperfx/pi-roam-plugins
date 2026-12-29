@@ -1,0 +1,20 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "jalco.subscriptions",
+	"version": "0.3.1",
+	"title": "Subscriptions",
+	"description": "How much of each model provider's plan or credit is used, in the sidebar and on the Usage page.",
+	"icon": "speed",
+	"requires": [
+		"jalco.primitives",
+		"pi.chrome",
+		"pi.coding",
+		"pi.commands",
+		"pi.harness",
+		"pi.preferences",
+		"pi.providers",
+		"pi.secrets",
+		"pi.sessions",
+		"pi.transcript"
+	]
+}
