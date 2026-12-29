@@ -1,0 +1,6 @@
+/* What Primitives has no part for: the preview's height. */
+
+.preview {
+	min-block-size: 3lh;
+	max-block-size: 420px;
+}
