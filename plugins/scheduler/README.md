@@ -64,7 +64,11 @@ The `rcarmo__scheduler` tools let agents manage and run prompt tasks in their ow
 
 Use `rcarmo__scheduler__task__make` with `kind: "cron"` and `cron`, or `kind: "once"` and `runAt`. To skip overnight runs, set `quietHours: { start: "23:00", end: "07:00" }`.
 
-Other plugins can register recurring server jobs through `SchedulerJobs` (`./contract.server`).
+## Recurring jobs from plugins
+
+Plugins can register recurring server jobs through `SchedulerJobs` (`./contract.server`). Use a stable job ID. Scheduler saves the next firing in SQLite and keeps it across restarts if the contributing plugin, cron expression and time zone still match. When a job loads after its next firing is due, Scheduler skips missed times and calculates the next future firing. A change to the cron expression or time zone starts a new schedule.
+
+Scheduler records the next firing before calling the job. It skips firings while that job is still running and does not retry failed or interrupted invocations. A crash can lose a firing even if the job never started. A crashed runner’s lease can also delay the next run until it expires. Jobs must await their work. If an external service can finish an operation after Pi Roam stops, use an application-level idempotency key before repeating that operation.
 
 ## Installation
 

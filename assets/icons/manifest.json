@@ -173,6 +173,20 @@
       "darkAssetPath": "assets/icons/dark/usage.svg"
     },
     {
+      "slug": "daisy",
+      "title": "Daisy",
+      "pluginName": "rcarmo.daisy",
+      "issueNumber": null,
+      "tier": "tier2",
+      "tierLabel": "OBS",
+      "roamManifestIcon": "folder_open",
+      "subtitle": "Storage Sunburst",
+      "summary": "Scan storage use on This device and every connected machine, drawn as an interactive sunburst.",
+      "assetPath": "assets/icons/daisy.svg",
+      "lightAssetPath": "assets/icons/light/daisy.svg",
+      "darkAssetPath": "assets/icons/dark/daisy.svg"
+    },
+    {
       "slug": "subscriptions",
       "title": "Subscriptions",
       "pluginName": "rcarmo.subscriptions",
@@ -465,6 +479,20 @@
       "assetPath": "assets/icons/telegram.svg",
       "lightAssetPath": "assets/icons/light/telegram.svg",
       "darkAssetPath": "assets/icons/dark/telegram.svg"
+    },
+    {
+      "slug": "crm",
+      "title": "CRM",
+      "pluginName": "rcarmo.crm",
+      "issueNumber": 360,
+      "tier": "tier5",
+      "tierLabel": "BRIDGE",
+      "roamManifestIcon": "group",
+      "subtitle": "Contacts & Email Archive",
+      "summary": "Workspace-scoped contacts, organisations and pipelines with original MIME and bounded attachment downloads.",
+      "assetPath": "assets/icons/crm.svg",
+      "lightAssetPath": "assets/icons/light/crm.svg",
+      "darkAssetPath": "assets/icons/dark/crm.svg"
     },
     {
       "slug": "mail",

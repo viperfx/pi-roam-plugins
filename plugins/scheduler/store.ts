@@ -7,6 +7,12 @@ import { DatabaseSync } from "node:sqlite";
 import { type SessionId, uuidv7 } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import {
+	assertCronSearchTime,
+	cronHorizonError,
+	isRepeatedWallMinute,
+	prepareCronSchedule,
+} from "../../shared/cron/cron.ts";
+import {
 	DEFAULT_SCHEDULER_SYSTEM_PROMPT,
 	DEFAULT_SCRIPT_TIMEOUT_SEC,
 	defaultSystemTimezone,
@@ -23,7 +29,6 @@ import {
 	type TaskExecutionKind,
 	type TaskRunStatus,
 } from "./contract.ts";
-import { assertCronSearchTime, cronHorizonError, isRepeatedWallMinute, prepareCronSchedule } from "./cron.ts";
 
 const SCRIPT_LEASE_MARGIN_MS = 75_000;
 const MAX_RUN_HISTORY = 200;

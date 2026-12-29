@@ -13,7 +13,7 @@ export const SubscriptionAccountOpenSlot = subscriptionsWeb.pageSlot<boolean | u
 	initial: undefined,
 });
 
-/** The sidebar's initial featured account. `null` means it first showed an unmetered provider. */
+/** The sidebar's initial featured account, keyed by scope. `null` means it first showed an unmetered provider. */
 export const SubscriptionRailDefaultSlot = subscriptionsWeb.pageSlot<ProviderId | null | undefined>("rail-default", {
 	initial: undefined,
 });

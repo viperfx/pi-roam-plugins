@@ -8,6 +8,7 @@ import { useHostedRoute, useRegistry } from "@earendil-works/pi-roam/v1/web";
 import { PageRoot } from "@earendil-works/pi-roam/v1/web/kit";
 import { SessionParts } from "@earendil-works/pi-roam/v1/web/transcript";
 import { fireEvent, getByRole, queryByRole, waitFor, within } from "@testing-library/dom";
+import { isValidIanaTimezone } from "../../../shared/cron/cron.ts";
 import { CloseReady, closeTabFixture } from "../../../shared/pane-close/test/close-request.tsx";
 import { TabNameReporters, TestSessionTabsProvider } from "../../../shared/pane-close/test/tabs.tsx";
 import { sendStandIn } from "../../../shared/send-to-agent/test/stand-in.ts";
@@ -25,7 +26,6 @@ import {
 	type SchedulerSettings,
 } from "../contract.ts";
 import { SchedulerPane, schedulerPaneRoute } from "../contract.web.ts";
-import { isValidIanaTimezone } from "../cron.ts";
 import { SchedulerPaneClose } from "../pane-close.ts";
 import schedulerWeb, { SchedulerIcon, SchedulerSidePane } from "../web.tsx";
 import * as store from "./scheduler-store.node.ts";

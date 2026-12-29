@@ -27,6 +27,7 @@ import {
 	pageHold,
 	RowList,
 	RowNote,
+	thingPage,
 	useAction,
 	useCommand,
 	useErrorText,
@@ -65,6 +66,7 @@ import {
 	LinkPreviewsPreference,
 	LocalImagesPreference,
 	PaneControlsPreference,
+	PowertoysSettingsKind,
 	PowertoysTerminalUpload,
 	SystemMetersPreference,
 	TerminalDropPastePreference,
@@ -202,6 +204,13 @@ export default defineFacet((host, self) => {
 	]) {
 		command(self, each);
 	}
+	thingPage(self, PowertoysSettingsKind, {
+		title: messages.message("sectionTitle"),
+		icon: PowertoysIcon,
+		views: [],
+		configuration: true,
+		settings: { component: PowertoysPreferenceSection },
+	});
 	preferenceSection(self, {
 		name: "powertoys",
 		title: messages.message("sectionTitle"),

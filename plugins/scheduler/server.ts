@@ -28,11 +28,9 @@ import { admitOwner, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/se
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { listOffers } from "@earendil-works/pi-roam/v1/server/providers";
 import { ScheduledAttempts } from "./attempts.server.ts";
-import { type RegisteredServerJob, SchedulerJobs } from "./contract.server.ts";
+import { SchedulerJobs } from "./contract.server.ts";
 import {
-	defaultSystemTimezone,
 	isInQuietHours,
-	nextCronFireMs,
 	type ScheduledTask,
 	type ScheduledTaskRun,
 	SchedulerPanePreference,
@@ -41,6 +39,7 @@ import {
 } from "./contract.ts";
 import { SessionSchedulerBridge } from "./own.ts";
 import { schedulerPlugin } from "./plugin.ts";
+import { RegisteredJobRunner, RegisteredJobStore } from "./registered-jobs.server.ts";
 import { SchedulerStore } from "./store.ts";
 
 const TICK_INTERVAL_MS = 15_000;
@@ -103,9 +102,6 @@ export default defineFacet((host, self) => {
 		}
 		return store;
 	};
-
-	let registeredJobs: readonly RegisteredServerJob[] = [];
-	const jobNextFire = new Map<string, number | null>();
 
 	const executeTaskAttemptInner = async (
 		serverHost: Host<PiRoamPrincipal>,
@@ -313,21 +309,25 @@ export default defineFacet((host, self) => {
 		const things = runnerSelf.get(Things, {});
 		const jobsReg = runnerSelf.registry(SchedulerJobs);
 
-		const syncJobs = () => {
-			const next = [...jobsReg.value.values()].map((item) => item.value);
-			for (const old of registeredJobs) {
-				const replacement = next.find((job) => job.id === old.id);
-				if (!replacement || replacement.cron !== old.cron || replacement.timezone !== old.timezone)
-					jobNextFire.delete(old.id);
-			}
-			registeredJobs = next;
-		};
-		runnerSelf.on(jobsReg, syncJobs);
-		syncJobs();
+		let registered: RegisteredJobRunner | undefined;
+		runnerSelf.on(jobsReg, () => registered?.observe());
 
 		runnerSelf.onLive(async (ctx) => {
 			const tasks = new ScheduledAttempts();
-			const runningJobs = new Set<string>();
+			let jobs: RegisteredJobRunner | undefined;
+			const tickJobs = (nowMs: number) => {
+				try {
+					jobs ??= new RegisteredJobRunner(
+						new RegisteredJobStore(join(runtime.value.dataDir, "scheduler", "scheduler.sqlite")),
+						() => jobsReg.value,
+						(id, error) => reportError(`rcarmo.scheduler: job ${id} failed`, error, BACKGROUND_CONTEXT),
+					);
+					registered = jobs;
+					jobs.tick(nowMs);
+				} catch (error) {
+					reportError("rcarmo.scheduler: registered job tick failed", error, BACKGROUND_CONTEXT);
+				}
+			};
 			const tick = () => {
 				if (ctx.abortSignal?.aborted) return;
 				try {
@@ -346,26 +346,6 @@ export default defineFacet((host, self) => {
 							}),
 						(id, error) => reportError(`rcarmo.scheduler: task ${id} failed`, error, BACKGROUND_CONTEXT),
 					);
-					for (const job of registeredJobs) {
-						try {
-							const tz = job.timezone || defaultSystemTimezone();
-							const nextFire = jobNextFire.get(job.id);
-							if (nextFire === undefined || (nextFire !== null && nowMs >= nextFire)) {
-								jobNextFire.set(job.id, nextCronFireMs(job.cron, tz, nowMs));
-								if (nextFire === undefined || runningJobs.has(job.id)) continue;
-								runningJobs.add(job.id);
-								void Promise.resolve()
-									.then(() => job.run(nowMs))
-									.catch((error) =>
-										reportError(`rcarmo.scheduler: job ${job.id} failed`, error, BACKGROUND_CONTEXT),
-									)
-									.finally(() => runningJobs.delete(job.id));
-							}
-						} catch (error) {
-							jobNextFire.set(job.id, null);
-							reportError(`rcarmo.scheduler: invalid schedule for job ${job.id}`, error, BACKGROUND_CONTEXT);
-						}
-					}
 					const repair = s.repairCronSchedules(Date.now());
 					if (due.changed || repair.changed) bumpRevision();
 					const reported = new Set<string>();
@@ -377,6 +357,7 @@ export default defineFacet((host, self) => {
 				} catch (error) {
 					reportError("rcarmo.scheduler: tick failed", error, BACKGROUND_CONTEXT);
 				}
+				tickJobs(Date.now());
 			};
 
 			const interval = setInterval(() => {
@@ -395,6 +376,12 @@ export default defineFacet((host, self) => {
 				});
 			} finally {
 				clearInterval(interval);
+				if (registered === jobs) registered = undefined;
+				void jobs
+					?.stop()
+					.catch((error) =>
+						reportError("rcarmo.scheduler: registered jobs failed to drain", error, BACKGROUND_CONTEXT),
+					);
 				await tasks.settle();
 				store?.close();
 				store = undefined;

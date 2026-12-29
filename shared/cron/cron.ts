@@ -1,4 +1,4 @@
-// Zero-dependency 5-field Cron + IANA Timezone + Quiet-Hours evaluator for `rcarmo.scheduler`.
+// Zero-dependency 5-field cron, IANA time zones and optional quiet hours.
 
 const CRON_MACROS: Readonly<Record<string, string>> = {
 	"@yearly": "0 0 1 1 *",

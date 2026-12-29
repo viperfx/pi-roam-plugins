@@ -5,6 +5,7 @@ import { stagePlugin } from "./stage-plugin.ts";
 // Use real declaration schemas and defaults without importing integration facets.
 // This list defines fixture scope; it does not prove production registration.
 const exportsByPlugin: Readonly<Record<string, readonly string[]>> = {
+	daisy: ["DaisyPanePreference", "DaisyDepthPreference", "DaisyPollPreference", "DaisyLivePreference"],
 	dream: [
 		"DreamPanePreference",
 		"DreamLogFormatPreference",

@@ -38,6 +38,7 @@ import {
 	serveSelections,
 	Things,
 	thingAs,
+	thingServer,
 } from "@earendil-works/pi-roam/v1/server";
 import {
 	checkMachine,
@@ -64,6 +65,7 @@ import {
 	PaneControlsPreference,
 	PowertoysLinkPreviews,
 	PowertoysModelCatalog,
+	PowertoysSettingsKind,
 	PowertoysSystemMetrics,
 	PowertoysTerminalUpload,
 	quoteTerminalUploadPaths,
@@ -121,6 +123,7 @@ export default defineFacet((host, self) => {
 	serveSelections(host, [ActiveAgentSessions]);
 	serveAgentContext(host);
 	serveSubagentModelSelection(host);
+	thingServer(host, PowertoysSettingsKind, { implement: () => ({}) });
 	self.contribute(Preferences, [
 		TimingPanePreference,
 		SystemMetersPreference,
@@ -264,6 +267,7 @@ export default defineFacet((host, self) => {
 							return sampler.read(
 								server.machine.hostname,
 								runner ? { states: runner.state(), pids: runner.pids() } : undefined,
+								signal,
 							);
 						},
 						{ expiresAt: (at, sample) => at + Math.min(1_000, sample.sampleIntervalMs / 2) },

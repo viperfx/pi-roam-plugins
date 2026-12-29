@@ -1,0 +1,197 @@
+/* Sunburst chart styles. Surfaces and ink come from the host theme tokens; segment
+ * fills use Elanor's data-visualisation tokens and the active surface (see sunburst.ts). */
+
+.sunburst {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small, 8px);
+	min-inline-size: 0;
+	color-scheme: light dark;
+}
+
+.breadcrumb {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 2px;
+	font: var(--semantic-typography-ui-secondary, inherit);
+}
+
+.crumbGroup {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	min-inline-size: 0;
+	max-inline-size: 100%;
+}
+
+.crumbSep {
+	color: var(--semantic-color-text-secondary, inherit);
+}
+
+.crumb {
+	appearance: none;
+	border: 0;
+	background: none;
+	padding: 2px 4px;
+	border-radius: 4px;
+	color: var(--semantic-color-text-primary, inherit);
+	font: inherit;
+	cursor: pointer;
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	overflow: hidden;
+	text-align: start;
+}
+
+.crumb:hover {
+	background: var(--semantic-color-background-fill-ghost-hover, color-mix(in srgb, currentColor 12%, transparent));
+}
+
+.crumb[aria-current="true"] {
+	font-weight: 600;
+}
+
+.crumb:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring, currentColor);
+	outline-offset: 1px;
+}
+
+.chart {
+	inline-size: 100%;
+	max-inline-size: 30rem;
+	block-size: auto;
+	aspect-ratio: 1;
+	margin-inline: auto;
+	display: block;
+}
+
+.segment {
+	stroke: var(--semantic-color-background-surface, Canvas);
+	stroke-width: var(--semantic-dimension-border-width-default, 1px);
+	vector-effect: non-scaling-stroke;
+	cursor: pointer;
+}
+
+.segment[data-sunburst-changed] {
+	stroke: var(--semantic-color-border-primary, CanvasText);
+	stroke-dasharray: 4 2;
+	stroke-width: 1.5;
+}
+
+.segment[data-sunburst-peer] {
+	stroke: var(--sunburst-peer-stroke, var(--semantic-color-border-information, AccentColor));
+	stroke-width: 2.5;
+}
+
+.segment:hover {
+	stroke: var(--semantic-color-border-primary, CanvasText);
+	stroke-width: 2;
+}
+
+.segment[data-sunburst-selected] {
+	stroke: var(--semantic-color-border-information, AccentColor);
+	stroke-width: 2.5;
+}
+
+.segment:focus-visible {
+	outline: none;
+	stroke: var(--semantic-color-focus-ring, AccentColor);
+	stroke-width: var(--semantic-dimension-border-width-focus-ring, 2px);
+	stroke-dasharray: none;
+	filter: drop-shadow(0 0 2px var(--semantic-color-focus-halo, Canvas));
+}
+
+.zoomOut {
+	fill: transparent;
+	cursor: pointer;
+}
+
+.zoomOut:hover,
+.zoomOut:focus-visible {
+	fill: var(--semantic-color-background-fill-ghost-neutral-hover, color-mix(in srgb, currentColor 12%, transparent));
+}
+
+.zoomOut:focus-visible {
+	outline: none;
+	stroke: var(--semantic-color-focus-ring, currentColor);
+	stroke-width: 2;
+}
+
+.upMark {
+	fill: none;
+	stroke: var(--semantic-color-text-secondary, currentColor);
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	stroke-width: 2;
+}
+
+.centreLabel,
+.upMark {
+	pointer-events: none;
+}
+
+.centre {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	align-content: center;
+	block-size: 100%;
+	text-align: center;
+	overflow: hidden;
+}
+
+.centreSize,
+.centreName {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.centreSize {
+	color: var(--semantic-color-text-primary, inherit);
+	font: var(--semantic-typography-ui-primary, inherit);
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+.centreName {
+	color: var(--semantic-color-text-secondary, inherit);
+	font: var(--semantic-typography-ui-secondary, inherit);
+}
+
+.summary {
+	margin: 0;
+	color: var(--semantic-color-text-secondary, inherit);
+	font: var(--semantic-typography-ui-secondary, inherit);
+	overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.segment,
+	.crumb {
+		transition: none;
+	}
+}
+
+@media (forced-colors: active) {
+	.segment {
+		fill: Canvas;
+		stroke: CanvasText;
+		filter: none;
+	}
+
+	.segment[data-sunburst-changed],
+	.segment[data-sunburst-peer] {
+		stroke: CanvasText;
+	}
+
+	.segment:hover,
+	.segment:focus-visible,
+	.segment[data-sunburst-selected] {
+		stroke: Highlight;
+		stroke-width: 2.5;
+		filter: none;
+	}
+}

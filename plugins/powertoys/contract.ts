@@ -16,9 +16,11 @@ import {
 	type Static,
 	str,
 	union,
+	viewer,
 } from "@earendil-works/pi-roam/v1";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { ModelId, ProviderId, ProviderRows } from "@earendil-works/pi-roam/v1/providers";
+import { messages } from "./messages.ts";
 import {
 	DEFAULT_MODEL_ALLOWLIST_CONFIG,
 	MAX_MODEL_ALLOWLIST_ITEMS,
@@ -310,6 +312,16 @@ export const PowertoysSystemMetrics = powertoysPlugin.remote("system-metrics", {
 	state: {},
 	methods: {
 		read: method(obj({}), SystemMetricsSnapshotSchema),
+	},
+});
+
+/** The seeded Global settings Thing for PowerToys (`Settings -> PowerToys`). */
+export const PowertoysSettingsKind = powertoysPlugin.thing("settings", {
+	version: 1,
+	seed: { name: "PowerToys", input: {} },
+	input: obj({}),
+	ticks: {
+		view: { label: messages.message("sectionTitle"), atLeast: viewer, for: "people", gives: [] },
 	},
 });
 

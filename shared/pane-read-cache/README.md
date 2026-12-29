@@ -8,7 +8,7 @@ Call `forget` on a known loss of access. Keep the existing server admission on e
 
 `consume` handles the lease for an `async` caller with its own cancellation signal. For work that always needs a fresh server permission or credential check after completion, use `pendingOnly`. Use a facet-local scope on the server only after the method admits the caller and every admitted caller sees the exact same result. PowerToys uses this for the common Pi host snapshot.
 
-Usage, Timing, Dream, Notify and Scheduler share short-lived browser results. Proxmox and Portainer join pending browser reads; their server facets retain credential-checked overviews. `cache.test.ts` checks deduplication, eviction, isolation and cancellation.
+Usage, Timing, Dream status, Notify, Scheduler and the Subscriptions token chart for a session share short-lived browser results. Dream search, Proxmox and Portainer join pending browser reads. Proxmox and Portainer also retain credential-checked overviews on the server. `cache.test.ts` checks deduplication, eviction, isolation and cancellation.
 
 ```ts
 const reports = new PaneReadCache<Report>(8);

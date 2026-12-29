@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.1.13] - 2026-12-29
+
+- Show a file or directory opened by an agent in the named Viewer tab if you can read it. Agent reloads reach the open pane and leave other named tabs alone.
+
 ## [0.1.12] - 2026-12-26
 
 - Add an agent guide for `rcarmo.viewer:agent-guide` in Pi Roam’s built-in Docs.

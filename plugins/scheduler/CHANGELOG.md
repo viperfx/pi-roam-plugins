@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.2.12] - 2026-12-29
+
+- Keep the next firing for unchanged plugin jobs across restarts. Skip missed firings and do not retry failed or interrupted invocations.
+
 ## [0.2.11] - 2026-12-28
 
 - Scheduler panes share task and run reads for the same scope and revision.

@@ -1,0 +1,10 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"default": "off",
+	"description": "Manual and scheduled file backups to encrypted Restic repositories. Browse and compare snapshots, check integrity, and review pruning or selected-path restores. Credentials stay sealed in pi.secrets.",
+	"icon": "archive",
+	"name": "rcarmo.restic",
+	"requires": ["pi.environments", "pi.secrets", "pi.sessions", "pi.transcript"],
+	"title": "Restic",
+	"version": "0.3.0"
+}

@@ -54,6 +54,7 @@ import {
 	ViewerBackdropPreference,
 	type ViewerCapabilitySnapshot,
 	type ViewerDirectoryEntry,
+	ViewerPaneUpdates,
 	ViewerService,
 	ViewerWatchIntervalPreference,
 	ViewerWatchPreference,
@@ -64,7 +65,8 @@ import { messages } from "./messages.ts";
 import { tessellateStepInBrowser } from "./stepwright-browser.ts";
 import { type CadViewportHandle, formatCadSummary, mountCadViewport } from "./stl-viewer.ts";
 
-const SERVICE_STATE = ["reloads", "slots"] as const;
+const PANE_UPDATES = ["updates"] as const;
+const PERSONAL_SLOTS = ["slots"] as const;
 const NO_STATE = [] as const;
 
 function base64ToUint8Array(base64: string): Uint8Array {
@@ -455,18 +457,29 @@ export function ViewerSidePane({ session, conversation, route }: SidePartProps<V
 	const where = useConversationLocation(session, conversation);
 	const convLoc = where.kind === "ready" ? where.chosen : null;
 
-	const serviceHold = useHeld(ViewerService, {}, SERVICE_STATE);
+	const serviceHold = useHeld(ViewerService, {}, NO_STATE);
 	const svc = serviceHold.kind === "ready" ? serviceHold.held.plain : undefined;
-	const slotsList = serviceHold.kind === "ready" ? serviceHold.held.data.slots : undefined;
-	const reloadsList = serviceHold.kind === "ready" ? serviceHold.held.data.reloads : undefined;
-
 	const routeSpot = route.value;
 	const activeSlotName = routeSpot?.kind === "slot" ? routeSpot.slot : undefined;
-	const slotTarget = useMemo(() => {
-		if (!activeSlotName || !slotsList) return undefined;
-		const wantKey = `${session}:${activeSlotName}`;
-		return slotsList.find((e) => e.key === wantKey)?.target;
-	}, [activeSlotName, slotsList, session]);
+	const paneParams = { session, slot: activeSlotName ?? "", machine: "" as const };
+	const updates = useHeld(ViewerPaneUpdates, paneParams, PANE_UPDATES);
+	const pane = updates.kind === "ready" ? updates.held.data.updates : undefined;
+	const selection = pane?.selection;
+	const admitted = useHeld(
+		ViewerPaneUpdates,
+		selection ? { ...paneParams, machine: selection.machine } : undefined,
+		PANE_UPDATES,
+	);
+	const target = admitted.kind === "ready" ? admitted.held.data.updates.target : null;
+	const sharedTarget = target?.revision === selection?.revision ? target : null;
+	const personalHold = useHeld(ViewerService, activeSlotName ? {} : undefined, PERSONAL_SLOTS);
+	const personal =
+		personalHold.kind === "ready"
+			? personalHold.held.data.slots.find((entry) => entry.key === `${session}:${activeSlotName}`)?.target
+			: undefined;
+	// A newer shared selection also wins while it loads or is refused. Never resurrect
+	// a different personal file in a slot the agent just opened.
+	const slotTarget = pane && personal && personal.revision > pane.slotRevision ? personal : sharedTarget;
 
 	const resolvedTarget = useMemo(() => {
 		if (slotTarget) {
@@ -490,38 +503,57 @@ export function ViewerSidePane({ session, conversation, route }: SidePartProps<V
 		return undefined;
 	}, [slotTarget, routeSpot, convLoc?.machine]);
 
-	const [pathDraft, setPathDraft] = useState(resolvedTarget?.path ?? "");
+	const draftSource = JSON.stringify([
+		session,
+		activeSlotName,
+		resolvedTarget?.machine,
+		resolvedTarget?.path,
+		slotTarget?.revision,
+	]);
+	const [pathEdit, setPathEdit] = useState<{ source: string; text: string }>();
+	const pathDraft = pathEdit?.source === draftSource ? pathEdit.text : (resolvedTarget?.path ?? "");
 	const [watchEnabled, setWatchEnabled] = useState<boolean>(resolvedTarget?.watchOverride ?? prefs.watchDefault);
 	const [fitMode, setFitMode] = useState<"fit" | "actual">("fit");
 	const [backdrop, setBackdrop] = useState<ViewerBackdrop>(prefs.backdropDefault);
 	const [localReload, setLocalReload] = useState(0);
+	const reloadScope = JSON.stringify([session, activeSlotName]);
+	const [seenReload, setSeenReload] = useState<{ scope: string; revision: number }>();
+	const serverReloadRev = Math.max(pane?.reload ?? 0, seenReload?.scope === reloadScope ? seenReload.revision : 0);
+	useEffect(() => {
+		setSeenReload((previous) =>
+			previous?.scope === reloadScope && previous.revision === serverReloadRev
+				? previous
+				: { scope: reloadScope, revision: serverReloadRev },
+		);
+	}, [reloadScope, serverReloadRev]);
 	const [opened, setOpened] = useState<{
 		readonly session: SessionId;
-		readonly requestedFolder: string | undefined;
-		readonly cap: ViewerCapabilitySnapshot;
-		readonly requestedPath: string;
+		readonly request: string;
 		readonly requestedMachine: MachineId | undefined;
-		readonly requestedTree: boolean;
+		readonly cap: ViewerCapabilitySnapshot;
 		readonly text?: string;
 		readonly entries?: readonly ViewerDirectoryEntry[];
+		readonly cadMesh?: ParsedCadMesh;
+		readonly blobUrl?: string;
+		readonly dimensions?: string;
 	}>();
-	const cap = opened?.cap;
 	const targetFolder = resolvedTarget?.machine === convLoc?.machine ? convLoc?.folder : undefined;
-	const matchesTarget =
+	const request = JSON.stringify([draftSource, targetFolder, resolvedTarget?.tree, localReload, serverReloadRev]);
+	const matchesTarget = opened?.request === request;
+	// Keep the directory controls mounted during local parent/child navigation to retain focus.
+	// Rows and all other resources are visible only for the matching request.
+	const directoryChrome =
+		!activeSlotName &&
+		resolvedTarget?.tree &&
 		opened?.session === session &&
-		opened.requestedFolder === targetFolder &&
-		opened.requestedPath === resolvedTarget?.path &&
-		opened?.requestedMachine === resolvedTarget?.machine &&
-		opened?.requestedTree === resolvedTarget?.tree;
+		opened?.requestedMachine === resolvedTarget.machine &&
+		opened?.cap.kind === "directory";
+	const cap = matchesTarget || directoryChrome ? opened?.cap : undefined;
 	const activeMachine = resolvedTarget?.machine ?? (matchesTarget ? cap?.machine : undefined) ?? convLoc?.machine;
 	const activeFolder = activeMachine === convLoc?.machine ? convLoc?.folder : undefined;
 	const [errorText, setErrorText] = useState<string>();
 	const [opening, setOpening] = useState(false);
-	const [cadMesh, setCadMesh] = useState<ParsedCadMesh>();
-	const [blobUrl, setBlobUrl] = useState<string>();
-	const [dimensions, setDimensions] = useState<string>();
-	const textBody = matchesTarget ? opened?.text : undefined;
-	const dirEntries = matchesTarget ? opened?.entries : undefined;
+	const { cadMesh, blobUrl, dimensions, text: textBody, entries: dirEntries } = matchesTarget ? opened : {};
 	const [dirFilter, setDirFilter] = useState(resolvedTarget?.filter ?? "");
 	const [dirTargetMode, setDirTargetMode] = useState<"preview" | "files" | "tab">("preview");
 
@@ -529,24 +561,12 @@ export function ViewerSidePane({ session, conversation, route }: SidePartProps<V
 	const savedScrollTopRef = useRef(0);
 
 	useEffect(() => {
-		if (resolvedTarget?.path) setPathDraft(resolvedTarget.path);
 		if (resolvedTarget?.filter !== undefined) setDirFilter(resolvedTarget.filter);
 		if (resolvedTarget?.watchOverride !== undefined) setWatchEnabled(resolvedTarget.watchOverride);
-	}, [resolvedTarget?.path, resolvedTarget?.filter, resolvedTarget?.watchOverride]);
+	}, [resolvedTarget?.filter, resolvedTarget?.watchOverride]);
 
-	const serverReloadRev = useMemo(() => {
-		if (!reloadsList) return 0;
-		const wildcard = reloadsList.find((e) => e.key === `${session}:*`)?.revision ?? 0;
-		const slotSpecific = activeSlotName
-			? (reloadsList.find((e) => e.key === `${session}:${activeSlotName}`)?.revision ?? 0)
-			: 0;
-		return Math.max(wildcard, slotSpecific);
-	}, [reloadsList, session, activeSlotName]);
-
-	// Load capability & content whenever target or reload counters advance.
 	useEffect(() => {
-		const reloadTag = `${localReload}:${serverReloadRev}`;
-		if (!svc || !resolvedTarget?.path || !reloadTag) {
+		if (!svc || !resolvedTarget?.path) {
 			setOpening(false);
 			setOpened(undefined);
 			setErrorText(undefined);
@@ -581,19 +601,12 @@ export function ViewerSidePane({ session, conversation, route }: SidePartProps<V
 				mintedToken = nextCap.token;
 				const next = {
 					session,
-					requestedFolder: targetFolder,
+					request,
 					cap: nextCap,
-					requestedPath: resolvedTarget.path,
 					requestedMachine: resolvedTarget.machine,
-					requestedTree: resolvedTarget.tree,
 				};
-				const readsText = nextCap.kind === "text" || nextCap.kind === "markdown";
-				// Publish text and directory entries only when the corresponding read has finished.
-				if ((!readsText && nextCap.kind !== "directory") || nextCap.status === "missing") setOpened(next);
-
 				if (nextCap.status === "missing") {
-					setCadMesh(undefined);
-					setBlobUrl(undefined);
+					setOpened(next);
 					return;
 				}
 
@@ -607,8 +620,11 @@ export function ViewerSidePane({ session, conversation, route }: SidePartProps<V
 						BACKGROUND_CONTEXT,
 					);
 					if (cancelled) return;
-					setOpened({ ...next, entries: dirRes.entries });
-					setDimensions(`${dirRes.entries.length} ${dirRes.entries.length === 1 ? "item" : "items"}`);
+					setOpened({
+						...next,
+						entries: dirRes.entries,
+						dimensions: `${dirRes.entries.length} ${dirRes.entries.length === 1 ? "item" : "items"}`,
+					});
 					return;
 				}
 
@@ -641,25 +657,29 @@ export function ViewerSidePane({ session, conversation, route }: SidePartProps<V
 							tessellateStepInBrowser,
 						);
 						if (cancelled) return;
-						setCadMesh(parsed);
-						setDimensions(formatCadSummary(parsed));
+						setOpened({ ...next, cadMesh: parsed, dimensions: formatCadSummary(parsed) });
 					} else if (nextCap.kind === "svg" || nextCap.kind === "image") {
-						if (nextCap.kind === "svg") {
-							setDimensions(parseSvgIntrinsicSize(new TextDecoder().decode(rawBytes)));
-						} else {
-							setDimensions(undefined);
-						}
+						const size =
+							nextCap.kind === "svg" ? parseSvgIntrinsicSize(new TextDecoder().decode(rawBytes)) : undefined;
 						createdBlobUrl = URL.createObjectURL(new Blob([rawBytes as BlobPart], { type: nextCap.mime }));
-						setBlobUrl(createdBlobUrl);
+						setOpened({ ...next, blobUrl: createdBlobUrl, ...(size ? { dimensions: size } : {}) });
 					} else {
 						const decoded = new TextDecoder().decode(rawBytes);
 						const lineCount = decoded.length === 0 ? 0 : decoded.split("\n").length;
-						setDimensions(`${lineCount} ${lineCount === 1 ? "line" : "lines"}`);
-						setOpened({ ...next, text: decoded });
+						setOpened({
+							...next,
+							text: decoded,
+							dimensions: `${lineCount} ${lineCount === 1 ? "line" : "lines"}`,
+						});
 					}
-				}
+				} else setOpened(next);
 			} catch (err) {
 				if (!cancelled) {
+					setOpened(undefined);
+					if (mintedToken) {
+						void svc.revokeCapability({ token: mintedToken }, BACKGROUND_CONTEXT).catch(() => {});
+						mintedToken = undefined;
+					}
 					setErrorText(err instanceof Error ? err.message : String(err));
 				}
 			} finally {
@@ -674,16 +694,7 @@ export function ViewerSidePane({ session, conversation, route }: SidePartProps<V
 				void svc.revokeCapability({ token: mintedToken }, BACKGROUND_CONTEXT).catch(() => {});
 			}
 		};
-	}, [
-		svc,
-		session,
-		targetFolder,
-		resolvedTarget?.machine,
-		resolvedTarget?.path,
-		resolvedTarget?.tree,
-		localReload,
-		serverReloadRev,
-	]);
+	}, [svc, session, targetFolder, resolvedTarget?.machine, resolvedTarget?.path, resolvedTarget?.tree, request]);
 
 	useLayoutEffect(() => {
 		if (matchesTarget && opened?.text !== undefined && scrollBoxRef.current)
@@ -828,7 +839,7 @@ export function ViewerSidePane({ session, conversation, route }: SidePartProps<V
 				noMatchesLabel={t("typeaheadNoMatches")}
 				openLabel={t("openButton")}
 				placeholder={t("pathPlaceholder")}
-				onChange={setPathDraft}
+				onChange={(text) => setPathEdit({ source: draftSource, text })}
 				onOpenFile={(path, machine) => navigateToPath(path, false, machine)}
 				value={pathDraft}
 				workspace={session}
@@ -864,7 +875,7 @@ export function ViewerSidePane({ session, conversation, route }: SidePartProps<V
 				<button
 					className="rcarmo-viewer-pill-btn"
 					data-viewer-reload-btn=""
-					disabled={!cap && !(svc && resolvedTarget?.path && errorText)}
+					disabled={!svc || !resolvedTarget?.path}
 					onClick={() => setLocalReload((n) => n + 1)}
 					type="button"
 				>
@@ -996,7 +1007,10 @@ export function ViewerSidePane({ session, conversation, route }: SidePartProps<V
 							onLoad={(ev) => {
 								const img = ev.currentTarget;
 								if (img.naturalWidth && img.naturalHeight) {
-									setDimensions(`${img.naturalWidth}×${img.naturalHeight}`);
+									const size = `${img.naturalWidth}×${img.naturalHeight}`;
+									setOpened((current) =>
+										current?.cap.token === cap.token ? { ...current, dimensions: size } : current,
+									);
 								}
 							}}
 							src={blobUrl}
@@ -1007,6 +1021,9 @@ export function ViewerSidePane({ session, conversation, route }: SidePartProps<V
 						className="rcarmo-viewer-markdown"
 						data-selectable={textBody.trim() ? "" : undefined}
 						data-viewer-side-markdown=""
+						onScroll={(event) => {
+							savedScrollTopRef.current = event.currentTarget.scrollTop;
+						}}
 						ref={(el) => {
 							scrollBoxRef.current = el;
 						}}
@@ -1018,6 +1035,9 @@ export function ViewerSidePane({ session, conversation, route }: SidePartProps<V
 						className="rcarmo-viewer-code"
 						data-selectable={textBody ? "" : undefined}
 						data-viewer-side-code=""
+						onScroll={(event) => {
+							savedScrollTopRef.current = event.currentTarget.scrollTop;
+						}}
 						ref={(el) => {
 							scrollBoxRef.current = el;
 						}}

@@ -27,6 +27,8 @@ type Props = {
 	readonly t: (key: keyof typeof sendLabels) => string;
 	readonly source: string;
 	readonly context: string | (() => string | null);
+	/** Set false when context and its guard must both be captured at open, not pointer down. */
+	readonly captureOnPointerDown?: boolean;
 	readonly disabled?: boolean;
 	readonly compact?: boolean;
 	readonly triggerLabel?: string;
@@ -123,7 +125,11 @@ function SendPopup(props: Omit<Props, "target"> & Destination) {
 				disabled={disabled}
 				onPointerDown={(event) => {
 					pointerText.current =
-						!disabled && !open && event.button === 0 && typeof props.context === "function"
+						!disabled &&
+						!open &&
+						props.captureOnPointerDown !== false &&
+						event.button === 0 &&
+						typeof props.context === "function"
 							? capture().slice(0, MAX + 1)
 							: undefined;
 				}}

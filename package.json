@@ -29,7 +29,7 @@
     "build:site": "bun build.ts",
     "format": "./node_modules/.bin/biome check --write plugins shared",
     "check": "bun run check:icons && bun run check:catalog && bun scripts/check-plugins.ts",
-    "test:repo": "bun test icons.test.ts sync-catalog.test.ts route-plugin-checks.test.ts triage-issue.test.ts site-layout.test.ts catalog-markdown.test.ts shared/pane-read-cache/cache.test.ts",
+    "test:repo": "bun test catalog-contrast.test.ts icons.test.ts sync-catalog.test.ts route-plugin-checks.test.ts triage-issue.test.ts site-layout.test.ts catalog-markdown.test.ts shared/pane-read-cache/cache.test.ts shared/sunburst/sunburst.test.ts shared/file-revision/file-revision.test.ts",
     "test:plugins": "bun scripts/run-plugin-tests.ts",
     "test": "bun run test:repo && bun run test:plugins"
   },

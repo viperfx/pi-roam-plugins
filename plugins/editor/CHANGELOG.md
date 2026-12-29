@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.5] - 2026-12-29
+
+- Refresh the read-only state from the filesystem when opening a file. Removing or restoring write permission no longer leaves Editor stuck in the previous state.
+
 ## [0.6.4] - 2026-12-26
 
 - Add an agent guide for `rcarmo.editor:agent-guide` in Pi Roam’s built-in Docs.

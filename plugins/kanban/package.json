@@ -1,0 +1,36 @@
+{
+	"name": "@rcarmo/pi-roam-plugin-kanban",
+	"version": "0.1.0",
+	"description": "Open .kanban.md boards, edit cards, and move work between lanes while saving directly to Markdown.",
+	"type": "module",
+	"license": "MIT",
+	"keywords": [
+		"pi-roam-plugin"
+	],
+	"homepage": "https://rcarmo.github.io/pi-roam-plugins/plugins/kanban/",
+	"exports": {
+		"./contract": "./contract.ts",
+		"./contract.web": "./contract.web.ts"
+	},
+	"engines": {
+		"node": ">=26.15.1"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-roam": "^1.10.0"
+	},
+	"devDependencies": {
+		"@earendil-works/pi-roam": "^1.11.0"
+	},
+	"roam": {
+		"owner": "rcarmo",
+		"contributors": [],
+		"tags": [
+			"boards",
+			"editor",
+			"files",
+			"kanban",
+			"markdown",
+			"tasks"
+		]
+	}
+}

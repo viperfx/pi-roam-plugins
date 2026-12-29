@@ -27,8 +27,8 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { CODEMODE_TOOL_NAME, fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { stagePlugin } from "../../../scripts/lib/stage-plugin.ts";
+import { nextCronFireMs, parseCronExpression } from "../../../shared/cron/cron.ts";
 import { SchedulerService } from "../contract.ts";
-import { nextCronFireMs, parseCronExpression } from "../cron.ts";
 import { SessionSchedulerBridge } from "../own.ts";
 import { SchedulerStore } from "../store.ts";
 

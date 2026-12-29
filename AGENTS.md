@@ -104,7 +104,11 @@ bun run build:site       # generate static GitHub Pages catalog into ./docs
 
 ## Git Workflow
 
-- Use feature branches and pull requests (`gh pr create`) once initial bootstrap is on `main`.
+> [!IMPORTANT]
+> Unless Rui explicitly tells you otherwise, do all repository changes on a feature branch in a dedicated linked worktree. Leave the primary checkout alone. Push the branch and open a pull request for merge; never push changes directly to `main`.
+>
+> After the PR lands, verify its changes are on the target branch. Remove the clean, idle local worktree with `git worktree remove` (no `--force`). See [Workspace close-out](#workspace-close-out) for what to keep.
+
 - Always run `bun run sync:catalog`, `bun run check`, and `bun test` locally before pushing.
 
 ## Workspace close-out

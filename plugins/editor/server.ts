@@ -47,7 +47,7 @@ import {
 	EditorWhitespacePreference,
 	inferMarkdownImageMime,
 } from "./contract.ts";
-import { computeContentSha256, decodeEditableUtf8, readEditorSnapshot } from "./file-ops.ts";
+import { canWriteEditorFile, computeContentSha256, decodeEditableUtf8, readEditorSnapshot } from "./file-ops.ts";
 
 async function valueOnce<T>(member: Watchable<T>, ctx: Context): Promise<T> {
 	const watched = await member.watch(ctx);
@@ -212,6 +212,8 @@ export default defineFacet((host, self) => {
 						throw invalid("args", err instanceof Error ? err.message : String(err));
 					}
 
+					const filesystemWritable =
+						reach.kind === "use" && (await canWriteEditorFile(machineHost.env, resolvedPath, callCtx));
 					return {
 						machine,
 						path: resolvedPath,
@@ -219,7 +221,7 @@ export default defineFacet((host, self) => {
 						size: snapshot.bytes.byteLength,
 						mtimeMs: snapshot.mtimeMs,
 						sha256: computeContentSha256(snapshot.bytes),
-						writable: reach.kind === "use",
+						writable: filesystemWritable,
 					};
 				},
 

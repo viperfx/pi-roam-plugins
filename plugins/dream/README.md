@@ -15,7 +15,7 @@ The pane and consolidation settings require Pi owner access. Agents in all sessi
 
 To share a result, choose one passage under **Note excerpt to send** and open **Send to Agent**. Review the excerpt and revision citation before sending to the conversation beside the pane. Other results and the consolidation history are not included.
 
-The read-only pane also lists **Recent consolidations**. **Enable dream pane** controls its appearance in the session menu and command palette. Hiding the pane does not stop recording or scheduled runs.
+The read-only pane also lists **Recent consolidations**. **Enable dream pane** shows or hides **Dream** in the session menu and **Open dream pane** in the command palette. Hiding the pane does not stop recording or scheduled runs.
 
 ## Keep a daily journal
 
@@ -53,7 +53,7 @@ flowchart LR
 
 In Code Mode, `rcarmo__dream__notes__query` returns passages with a `chunkId`, file path, one-based `startLine` and `endLine`, and the file’s SHA-256 `sourceRevision`. Pass the ID and optional `expectedRevision` to `rcarmo__dream__notes__get` to read a passage again. Both tools verify the revision against the file on disk.
 
-Agents can control the pane (`rcarmo__dream__pane__open` and `rcarmo__dream__pane__close`). Configuring the notes directory, rebuilding the index, and running a consolidation are owner-only, from preferences.
+`rcarmo__dream__status` reports index coverage, the notes directory, pending signals and recent runs. Agents can control the pane (`rcarmo__dream__pane__open` and `rcarmo__dream__pane__close`). Configuring the notes directory, rebuilding the index, and running a consolidation are owner-only, from preferences.
 
 ## Installation
 

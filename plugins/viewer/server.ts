@@ -20,6 +20,7 @@ import {
 	type Caller,
 	type Context,
 	type Ctx,
+	callerKeyOf,
 	constant,
 	contribute,
 	defineFacet,
@@ -34,20 +35,35 @@ import {
 	type PiRoamPrincipal,
 	parentPath,
 	pathBelow,
+	type SessionId,
 	ThingsList,
+	untilAborted,
 	type Watchable,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { Machine, type MachineId } from "@earendil-works/pi-roam/v1/environments";
 import {
 	callerOfPrincipal,
+	Gives,
 	Http,
 	type HttpRequest,
 	type HttpResponse,
+	SessionAccess,
 	Things,
 } from "@earendil-works/pi-roam/v1/server";
-import { MachineConnections, type MachineHost, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
-import { PlaceFoldersOf, type PlaceReach, placeReachNow, reachablePath } from "@earendil-works/pi-roam/v1/server/files";
+import {
+	MachineConnections,
+	type MachineHost,
+	machineAccess,
+	reachMachine,
+} from "@earendil-works/pi-roam/v1/server/environments";
+import {
+	inFolders,
+	PlaceFoldersOf,
+	type PlaceReach,
+	placeReachNow,
+	reachablePath,
+} from "@earendil-works/pi-roam/v1/server/files";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { WorkspaceSearchPool } from "../../shared/workspace-finder/file-search.ts";
 import {
@@ -61,7 +77,7 @@ import {
 	type ViewerContentKind,
 	type ViewerDirectoryEntry,
 	ViewerPanePreference,
-	type ViewerReloadEntry,
+	ViewerPaneUpdates,
 	ViewerService,
 	type ViewerSlotEntry,
 	type ViewerSlotTarget,
@@ -413,13 +429,111 @@ export default defineFacet((host, self) => {
 		return created;
 	};
 
+	// ViewerService is held per principal. Keep session handoffs once per facet, with a separate
+	// read surface that checks both session membership and the viewer's live file access.
+	const slots = new Map<string, { session: SessionId; target: ViewerSlotTarget }>();
+	const reloads = new Map<string, { session: SessionId; slot: string | null; revision: number }>();
+	const keyOf = (session: SessionId, slot: string | null) => JSON.stringify([session, slot]);
+	const snapshot = (session: SessionId) => ({
+		targets: [...slots.values()].filter((row) => row.session === session).map((row) => row.target),
+		reloads: [...reloads.values()].filter((row) => row.session === session),
+	});
+	const listeners = new Map<SessionId, Set<(value: ReturnType<typeof snapshot>) => void>>();
+	const publish = (session: SessionId) => {
+		const readers = listeners.get(session);
+		if (readers?.size) {
+			const value = snapshot(session);
+			for (const read of readers) read(value);
+		}
+	};
+	let revision = 0;
+	const remember = <T extends { session: SessionId }>(map: Map<string, T>, key: string, value: T) => {
+		map.delete(key);
+		map.set(key, value);
+		if (map.size > MAX_STATE_ENTRIES) {
+			const oldest = map.keys().next().value!;
+			const evicted = map.get(oldest)!;
+			map.delete(oldest);
+			if (evicted.session !== value.session) publish(evicted.session);
+		}
+		publish(value.session);
+	};
+	const writingSession = (workspace: WorkspaceId, ctx: Ctx<PiRoamPrincipal>): SessionId => {
+		const caller = ctx.principal;
+		if (caller?.kind !== "worker" || caller.session !== workspace) {
+			throw forbidden("rcarmo.viewer: only the worker of this session may change its Viewer slots");
+		}
+		return caller.session;
+	};
+
+	host.serve(
+		ViewerPaneUpdates,
+		({ session, slot, machine }, principal, _admitted, paneSelf) => {
+			const caller = callerOfPrincipal(principal);
+			const answers = paneSelf.get(Gives, { workspace: session, callerKey: callerKeyOf(caller) }).answers;
+			const folders = machine ? paneSelf.get(PlaceFoldersOf, { workspace: session, machine }).folders : constant([]);
+			const state = paneSelf.writable(snapshot(session));
+			paneSelf.onLive(async (ctx) => {
+				const readers = listeners.get(session) ?? new Set<(value: ReturnType<typeof snapshot>) => void>();
+				const read = (value: ReturnType<typeof snapshot>) => {
+					if (!ctx.abortSignal?.aborted) state.set(value);
+				};
+				readers.add(read);
+				listeners.set(session, readers);
+				try {
+					read(snapshot(session));
+					await untilAborted(ctx);
+				} finally {
+					readers.delete(read);
+					if (!readers.size) listeners.delete(session);
+				}
+			});
+			return {
+				updates: paneSelf.derive([state, answers, folders], ([value, given, roots]) => {
+					const target = slot ? value.targets.find((entry) => entry.slot === slot) : undefined;
+					const answer = target ? given[target.machine] : undefined;
+					const access = target
+						? machineAccess(caller, answer?.implements === Machine.name ? answer : undefined)
+						: "none";
+					return {
+						slotRevision: target?.revision ?? 0,
+						selection:
+							target && access !== "none" ? { machine: target.machine, revision: target.revision } : null,
+						// Stored paths have already been placed by the worker's write. Do not send an
+						// unrestricted path to Read-only holders, even in a session they can see.
+						target:
+							target &&
+							machine === target.machine &&
+							(access === "use" || (access === "read" && inFolders(roots, target.path)))
+								? target
+								: null,
+						reload: value.reloads.reduce(
+							(last, row) => (row.slot === null || row.slot === slot ? Math.max(last, row.revision) : last),
+							0,
+						),
+					};
+				}),
+			};
+		},
+		{
+			admit: ({ session }, principal, admitSelf) => {
+				const admitted = allow({});
+				const denied = deny("rcarmo.viewer: no access to this session");
+				if (principal.kind === "server") return constant(admitted);
+				if (principal.kind === "worker") return constant(principal.session === session ? admitted : denied);
+				const caller = callerOfPrincipal(principal);
+				const { answer } = admitSelf.get(SessionAccess, { session, callerKey: callerKeyOf(caller) });
+				return admitSelf.derive([answer], ([given]) => (given?.ticks.includes("read") ? admitted : denied));
+			},
+		},
+	);
+
 	host.serve(
 		ViewerService,
 		(_params, _principal, _admitted, svcSelf) => {
 			const things = svcSelf.get(Things, {});
 			const keep = svcSelf.registry(MachineConnections);
-			const reloadsCell = svcSelf.writable<ViewerReloadEntry[]>([]);
-			const slotsCell = svcSelf.writable<ViewerSlotEntry[]>([]);
+			const personalSlots = svcSelf.writable<ViewerSlotEntry[]>([]);
 
 			const resolveMachineAndReach = async (
 				workspace: WorkspaceId,
@@ -518,8 +632,9 @@ export default defineFacet((host, self) => {
 			};
 
 			return {
-				reloads: svcSelf.derive([reloadsCell], ([v]) => v),
-				slots: svcSelf.derive([slotsCell], ([v]) => v),
+				// Browser pinboard clicks stay local to the person; agent slots use ViewerPaneUpdates.
+				reloads: constant([]),
+				slots: svcSelf.derive([personalSlots], ([entries]) => entries),
 
 				findFiles: async ({ workspace, machine: explicitMachine, folder, query, limit }, callCtx) => {
 					if (!callCtx.principal) throw forbidden("rcarmo.viewer: authentication required");
@@ -544,8 +659,10 @@ export default defineFacet((host, self) => {
 				},
 
 				setSlot: async ({ workspace, slot, machine, path, tree, filter, depth, watch }, callCtx) => {
-					if (!callCtx.principal) throw forbidden("rcarmo.viewer: authentication required");
-					const caller = callerOfPrincipal(callCtx.principal);
+					const principal = callCtx.principal;
+					if (!principal || principal.kind === "server") throw forbidden("rcarmo.viewer: authentication required");
+					const session = principal.kind === "worker" ? writingSession(workspace, callCtx) : undefined;
+					const caller = callerOfPrincipal(principal);
 					const { reach, machineHost } = await resolveMachineAndReach(workspace, machine, caller, callCtx);
 					const rootFolder =
 						isFullPath(path.trim()) && !path.trim().startsWith("~")
@@ -554,8 +671,7 @@ export default defineFacet((host, self) => {
 					const candidate = expandPathAgainstRoot(path, rootFolder, machineHost.home);
 					const resolved = await reachablePath(machineHost, reach, workspace, candidate, callCtx);
 					const cleanSlot = slot.trim() || "preview";
-					const key = `${workspace}:${cleanSlot}`;
-					const prev = slotsCell.value.find((e) => e.key === key)?.target;
+					callCtx.abortSignal?.throwIfAborted();
 					const next: ViewerSlotTarget = {
 						machine,
 						path: resolved,
@@ -564,11 +680,17 @@ export default defineFacet((host, self) => {
 						...(filter !== undefined ? { filter } : {}),
 						...(depth !== undefined ? { depth } : {}),
 						...(watch !== undefined ? { watch } : {}),
-						revision: (prev?.revision ?? 0) + 1,
+						revision: ++revision,
 					};
-					slotsCell.set(
-						[...slotsCell.value.filter((e) => e.key !== key), { key, target: next }].slice(-MAX_STATE_ENTRIES),
-					);
+					if (session !== undefined) remember(slots, keyOf(session, cleanSlot), { session, target: next });
+					else {
+						const key = `${workspace}:${cleanSlot}`;
+						personalSlots.set(
+							[...personalSlots.value.filter((entry) => entry.key !== key), { key, target: next }].slice(
+								-MAX_STATE_ENTRIES,
+							),
+						);
+					}
 					return next;
 				},
 
@@ -741,21 +863,13 @@ export default defineFacet((host, self) => {
 					return { revoked: true as const };
 				},
 
-				bumpReload: async ({ workspace, slot }) => {
-					const key = `${workspace}:${slot?.trim() || "*"}`;
-					const allKey = `${workspace}:*`;
-					const current = reloadsCell.value;
-					const curSlot = current.find((e) => e.key === key)?.revision ?? 0;
-					const curAll = current.find((e) => e.key === allKey)?.revision ?? 0;
-					const nextRev = Math.max(curSlot, curAll) + 1;
-					const filtered = current.filter((e) => e.key !== key && e.key !== allKey);
-					reloadsCell.set(
-						(key === allKey
-							? [...filtered, { key, revision: nextRev }]
-							: [...filtered, { key, revision: nextRev }, { key: allKey, revision: nextRev }]
-						).slice(-MAX_STATE_ENTRIES),
-					);
-					return { revision: nextRev };
+				bumpReload: async ({ workspace, slot }, callCtx) => {
+					const session = writingSession(workspace, callCtx);
+					callCtx.abortSignal?.throwIfAborted();
+					const chosen = slot?.trim() || null;
+					const next = ++revision;
+					remember(reloads, keyOf(session, chosen), { session, slot: chosen, revision: next });
+					return { revision: next };
 				},
 			};
 		},

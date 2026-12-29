@@ -7,15 +7,19 @@ import "./subscriptions.css";
 import { IconButton, Meter, Stack } from "@earendil-works/elanor-react";
 import {
 	BACKGROUND_CONTEXT,
+	checkValue,
 	defineFacet,
 	type KindName,
+	PI_WORKSPACE,
 	type SessionId,
+	sessionOf,
 	Translations,
+	WorkspaceId,
 	withAbortSignal,
 } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { MyPreferences, readPreferenceValue } from "@earendil-works/pi-roam/v1/preferences";
-import type { ProviderId } from "@earendil-works/pi-roam/v1/providers";
+import { type ProviderId, SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { ConversationChoice } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	CheckRow,
@@ -23,6 +27,7 @@ import {
 	command,
 	DockToRightIcon,
 	ErrorLine,
+	type Held,
 	Popover,
 	pageHold,
 	RefreshIcon,
@@ -36,10 +41,11 @@ import {
 	useMessages,
 	usePageSlot,
 	usePopup,
+	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { MeModalRoute } from "@earendil-works/pi-roam/v1/web/chrome";
 import { useSessionTabs } from "@earendil-works/pi-roam/v1/web/coding";
-import { openModalRoute } from "@earendil-works/pi-roam/v1/web/kit";
+import { openModalRoute, type Route, useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { preferenceSection, usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { ProviderMark } from "@earendil-works/pi-roam/v1/web/providers";
 import { useMainConversation } from "@earendil-works/pi-roam/v1/web/sessions";
@@ -59,6 +65,7 @@ import {
 	useMemo,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
 import { changesSubtree } from "../../shared/dom-observer/changes.ts";
@@ -72,6 +79,7 @@ import {
 	type ReportedAllowance,
 	type SubscriptionAccount,
 	type SubscriptionProvider,
+	type SubscriptionScope,
 	Subscriptions,
 	SubscriptionsPaneClose,
 	type SubscriptionUsage,
@@ -79,6 +87,7 @@ import {
 	usageWindowTiming,
 } from "./contract.ts";
 import { SubscriptionAccountOpenSlot, SubscriptionRailDefaultSlot, SubscriptionsPane } from "./contract.web.ts";
+import { DisclosureChevron } from "./disclosure.tsx";
 import { SubscriptionsIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import {
@@ -95,6 +104,8 @@ import { isExhaustedWindow, selectSummaryWindow } from "./window-math.ts";
 const CURRENT = ["current"] as const;
 const CHOICE_MODEL = ["model"] as const;
 const EMPTY_READ = [] as const;
+const ROSTER = ["listed", "complete"] as const;
+const WORKSPACE_INFO = ["info"] as const;
 const POLL_INTERVAL_MS = 60_000;
 const CLOCK_INTERVAL_MS = 15_000;
 /** Shared bottom-dock ordering: Subscriptions sits at 10 so a CPU/system pane at 20 docks directly below it. */
@@ -122,22 +133,6 @@ const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeSt
 
 function fmtCountCompact(n: number): string {
 	return Math.abs(n) >= 10_000 ? compactFmt.format(n) : numberFmt.format(n);
-}
-
-function DisclosureChevron() {
-	return (
-		<span aria-hidden="true" className="subscription-chevron">
-			<svg aria-hidden="true" fill="none" height="10" viewBox="0 0 12 12" width="10">
-				<path
-					d="M4.25 2.5L7.75 6L4.25 9.5"
-					stroke="currentColor"
-					strokeLinecap="round"
-					strokeLinejoin="round"
-					strokeWidth="1.5"
-				/>
-			</svg>
-		</span>
-	);
 }
 
 function clampPct(n: number): number {
@@ -223,6 +218,7 @@ function buildWindowView(w: UsageWindow, now: number) {
 		style,
 		used,
 		reference,
+		hasGap: used !== reference,
 		elapsed,
 		diff,
 		resetText,
@@ -252,16 +248,17 @@ export const OpenSubscriptionsSettingsCommand: Command = {
 	icon: SubscriptionsIcon,
 };
 
-let activeSessionPaneOpener: (() => void) | undefined;
+type SessionPaneOpener = { readonly session: SessionId; readonly open: () => void };
+let activeSessionPaneOpener: SessionPaneOpener | undefined;
 const openerListeners = new Set<() => void>();
 
-function setSessionPaneOpener(fn: (() => void) | undefined): void {
-	activeSessionPaneOpener = fn;
+function setSessionPaneOpener(opener: SessionPaneOpener | undefined): void {
+	activeSessionPaneOpener = opener;
 	for (const listener of openerListeners) listener();
 }
 
-function useSessionPaneOpener(): (() => void) | undefined {
-	const [opener, setOpener] = useState<(() => void) | undefined>(() => activeSessionPaneOpener);
+function useSessionPaneOpener(session: SessionId | undefined): (() => void) | undefined {
+	const [opener, setOpener] = useState(() => activeSessionPaneOpener);
 	useEffect(() => {
 		const sync = () => setOpener(() => activeSessionPaneOpener);
 		openerListeners.add(sync);
@@ -270,7 +267,7 @@ function useSessionPaneOpener(): (() => void) | undefined {
 			openerListeners.delete(sync);
 		};
 	}, []);
-	return opener;
+	return opener?.session === session ? opener?.open : undefined;
 }
 
 // The tab-name reporter is mounted for background tabs too; the pane content need not stay mounted.
@@ -338,22 +335,22 @@ function SubscriptionsPageHold() {
 	);
 
 	if (!isOwner) return null;
-	return <SubscriptionsBottomDockController onToggleRail={toggleRail} railShown={railShown} />;
+	return <SubscriptionsBottomDockController key={me.person} onToggleRail={toggleRail} railShown={railShown} />;
 }
 
-function SubscriptionsSessionCommands({ open }: SideCommandsProps<undefined>) {
+function SubscriptionsSessionCommands({ open, session }: SideCommandsProps<undefined>) {
 	const me = useMe();
 	const isOwner = me?.kind === "person" && me.owner;
 	useCommand(OpenSubscriptionsPaneCommand, isOwner ? () => open() : undefined);
 
 	useEffect(() => {
 		if (!isOwner) return;
-		const handler = () => open();
+		const handler = { session, open: () => open() };
 		setSessionPaneOpener(handler);
 		return () => {
 			if (activeSessionPaneOpener === handler) setSessionPaneOpener(undefined);
 		};
-	}, [isOwner, open]);
+	}, [isOwner, open, session]);
 
 	return null;
 }
@@ -376,160 +373,148 @@ type StoreSnapshot = {
 };
 
 const INITIAL_STORE: StoreSnapshot = { checked: false, accounts: [], loading: false, error: undefined };
-let sharedSnapshot: StoreSnapshot = INITIAL_STORE;
-let sharedInflight: AbortController | null = null;
-const storeListeners = new Set<() => void>();
+type SubscriptionClient = Held<typeof Subscriptions, typeof EMPTY_READ>["plain"];
 
-function publishStore(next: StoreSnapshot): void {
-	sharedSnapshot = next;
-	for (const fn of storeListeners) fn();
-}
-
-function resetSharedStoreIfIdle(): void {
-	if (storeListeners.size > 0) return;
-	sharedInflight?.abort();
-	sharedInflight = null;
-	sharedSnapshot = INITIAL_STORE;
-}
-
-function triggerSharedLoad(
-	client: {
-		list(
-			args: { refresh?: boolean; providerId?: ProviderId },
-			ctx: ReturnType<typeof withAbortSignal>,
-		): Promise<{ accounts: SubscriptionAccount[] }>;
-	},
-	manual: boolean,
-	targetProviderId?: ProviderId,
-): void {
-	if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-	if (sharedInflight !== null) {
-		if (!manual && targetProviderId === undefined) return;
-		sharedInflight.abort();
-	}
-	const controller = new AbortController();
-	const timeoutId = setTimeout(() => controller.abort(), 15_000);
-	sharedInflight = controller;
-	publishStore({ ...sharedSnapshot, loading: true });
-	void client
-		.list(
-			{
-				...(manual ? { refresh: true } : {}),
-				...(targetProviderId !== undefined ? { providerId: targetProviderId } : {}),
-			},
-			withAbortSignal(controller.signal, BACKGROUND_CONTEXT),
-		)
-		.then(
-			(res) => {
-				if (controller.signal.aborted) return;
-				let nextAccounts = res.accounts;
-				if (targetProviderId !== undefined && sharedSnapshot.accounts.length > 0) {
-					// A successful empty reply removes a disconnected or newly API-key-backed account.
-					const replacement = res.accounts.find((a) => a.providerId === targetProviderId);
-					nextAccounts = sharedSnapshot.accounts.filter((a) => a.providerId !== targetProviderId);
-					if (replacement) {
-						const index = sharedSnapshot.accounts.findIndex((a) => a.providerId === targetProviderId);
-						nextAccounts.splice(index < 0 ? nextAccounts.length : index, 0, replacement);
-					}
-				}
-				publishStore({ checked: true, accounts: nextAccounts, loading: false, error: undefined });
-			},
-			(err: unknown) => {
-				if (controller.signal.aborted && sharedInflight !== controller) return;
-				publishStore({
-					...sharedSnapshot,
-					accounts: sharedSnapshot.accounts.map((a) => (a.usage ? { ...a, stale: true } : a)),
-					loading: false,
-					error: err instanceof Error ? err.message : "Could not check subscriptions.",
-				});
-			},
-		)
-		.finally(() => {
-			clearTimeout(timeoutId);
-			if (sharedInflight === controller) {
-				sharedInflight = null;
-				if (sharedSnapshot.loading) {
-					publishStore({ ...sharedSnapshot, loading: false });
-				}
-			}
-		});
-}
-
-function useSubscriptionsData(enabled: boolean): SubscriptionPollState {
-	const hold = useHeld(Subscriptions, enabled ? {} : undefined, EMPTY_READ);
-	const client = hold.kind === "ready" ? hold.held.plain : undefined;
-	const clientRef = useRef(client);
-	clientRef.current = client;
-	const ready = client !== undefined;
-
-	const [snap, setSnap] = useState<StoreSnapshot>(() => sharedSnapshot);
+/** A snapshot belongs to one admitted, mounted scope and live provider roster. */
+function SubscriptionScopeData({
+	client,
+	providers,
+	children,
+}: {
+	readonly client: SubscriptionClient;
+	readonly providers: ReadonlySet<ProviderId>;
+	readonly children: (state: SubscriptionPollState, providers: ReadonlySet<ProviderId>) => ReactNode;
+}) {
+	const [snap, setSnap] = useState(INITIAL_STORE);
 	const [now, setNow] = useState(Date.now);
+	const request = useRef<AbortController | null>(null);
+	const load = useCallback(
+		(manual: boolean, target?: ProviderId) => {
+			if (document.visibilityState === "hidden" || (target !== undefined && !providers.has(target))) return;
+			if (request.current !== null && !manual && target === undefined) return;
+			request.current?.abort();
+			const controller = new AbortController();
+			request.current = controller;
+			const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
+			setSnap((before) => ({ ...before, loading: true }));
+			void client
+				.list(
+					{ ...(manual ? { refresh: true } : {}), ...(target !== undefined ? { providerId: target } : {}) },
+					withAbortSignal(signal, BACKGROUND_CONTEXT),
+				)
+				.then(
+					({ accounts }) => {
+						if (signal.aborted || request.current !== controller) return;
+						const allowed = accounts.filter((a) => providers.has(a.providerId));
+						setSnap((before) => {
+							let next = allowed;
+							if (target !== undefined) {
+								const replacement = allowed.find((a) => a.providerId === target);
+								next = before.accounts.filter((a) => a.providerId !== target);
+								if (replacement) {
+									const index = before.accounts.findIndex((a) => a.providerId === target);
+									next.splice(index < 0 ? next.length : index, 0, replacement);
+								}
+							}
+							return { checked: true, accounts: next, loading: false, error: undefined };
+						});
+					},
+					(err: unknown) => {
+						if (controller.signal.aborted || request.current !== controller) return;
+						setSnap((before) => ({
+							...before,
+							accounts: before.accounts.map((a) => (a.usage ? { ...a, stale: true } : a)),
+							loading: false,
+							error: err instanceof Error ? err.message : "Could not check subscriptions.",
+						}));
+					},
+				)
+				.finally(() => {
+					if (request.current === controller) {
+						request.current = null;
+						setSnap((before) => (before.loading ? { ...before, loading: false } : before));
+					}
+				});
+		},
+		[client, providers],
+	);
 
-	useEffect(() => {
-		if (!enabled) return;
-		const onUpdate = () => {
-			setSnap(sharedSnapshot);
-			setNow(Date.now());
-		};
-		storeListeners.add(onUpdate);
-		setSnap(sharedSnapshot);
-		return () => {
-			storeListeners.delete(onUpdate);
-			resetSharedStoreIfIdle();
-		};
-	}, [enabled]);
-
-	useEffect(() => {
-		if (!enabled || !ready) return;
-		if (sharedSnapshot.accounts.length === 0 && !sharedSnapshot.loading && clientRef.current !== undefined) {
-			triggerSharedLoad(clientRef.current, false);
+	useLayoutEffect(() => {
+		if (providers.size === 0) {
+			setSnap({ ...INITIAL_STORE, checked: true });
+			return;
 		}
-		const pollTimer = setInterval(() => {
-			if (clientRef.current !== undefined) triggerSharedLoad(clientRef.current, false);
-		}, POLL_INTERVAL_MS);
-		const clockTimer = setInterval(() => {
-			if (typeof document === "undefined" || document.visibilityState !== "hidden") {
-				setNow(Date.now());
-			}
-		}, CLOCK_INTERVAL_MS);
+		load(false);
+		const tick = () => {
+			if (document.visibilityState !== "hidden") setNow(Date.now());
+		};
+		const poll = setInterval(() => load(false), POLL_INTERVAL_MS);
+		const clock = setInterval(tick, CLOCK_INTERVAL_MS);
 		const onVisible = () => {
-			if (document.visibilityState === "visible" && clientRef.current !== undefined) {
-				setNow(Date.now());
-				triggerSharedLoad(clientRef.current, false);
-			}
+			tick();
+			load(false);
 		};
 		document.addEventListener("visibilitychange", onVisible);
-
 		return () => {
-			clearInterval(pollTimer);
-			clearInterval(clockTimer);
+			request.current?.abort();
+			request.current = null;
+			clearInterval(poll);
+			clearInterval(clock);
 			document.removeEventListener("visibilitychange", onVisible);
 		};
-	}, [enabled, ready]);
+	}, [load, providers]);
 
-	const unavailableError = hold.kind === "failed" ? hold.error : hold.kind === "unavailable" ? hold.why : snap.error;
+	return children(
+		{
+			...snap,
+			now,
+			refresh: useCallback(() => {
+				if (providers.size) load(true);
+			}, [load, providers]),
+			refreshProvider: useCallback((providerId) => load(false, providerId), [load]),
+		},
+		providers,
+	);
+}
 
-	return {
-		checked: snap.checked,
-		accounts: snap.accounts,
-		loading: snap.loading || (enabled && hold.kind === "loading" && snap.accounts.length === 0),
-		error: unavailableError,
-		now,
-		refresh: useCallback(() => {
-			if (clientRef.current !== undefined) triggerSharedLoad(clientRef.current, true);
-		}, []),
-		refreshProvider: useCallback((providerId: ProviderId) => {
-			if (clientRef.current !== undefined) triggerSharedLoad(clientRef.current, false, providerId);
-		}, []),
-	};
+function ScopedSubscriptions({
+	scope,
+	status,
+	children,
+}: {
+	readonly scope: SubscriptionScope;
+	readonly status?: (state: "loading" | "unavailable") => ReactNode;
+	readonly children: Parameters<typeof SubscriptionScopeData>[0]["children"];
+}) {
+	const hold = useHeld(Subscriptions, scope, EMPTY_READ);
+	const offered = useHeld(SessionModels, hold.kind === "ready" ? scope : undefined, ROSTER);
+	const roster = offered.kind === "ready" && offered.held.data.complete ? offered.held.data.listed.rows : undefined;
+	const rosterKey = JSON.stringify(roster?.map(({ provider }) => provider).sort() ?? []);
+	const providers = useMemo(() => new Set<ProviderId>(JSON.parse(rosterKey)), [rosterKey]);
+	if (hold.kind !== "ready" || roster === undefined) {
+		const refused =
+			hold.kind === "unavailable" ||
+			hold.kind === "failed" ||
+			offered.kind === "unavailable" ||
+			offered.kind === "failed";
+		return status?.(refused ? "unavailable" : "loading") ?? null;
+	}
+	return (
+		<SubscriptionScopeData
+			client={hold.held.plain}
+			providers={providers}
+			key={JSON.stringify([scope.workspace, scope.agents, rosterKey])}
+		>
+			{children}
+		</SubscriptionScopeData>
+	);
 }
 
 /** Reads the `(ProviderLabel)` text rendered inside the active composer's `ModelPicker` (Start screen or optimistic pick). */
-function readActiveComposerProviderLabel(): string | undefined {
+function readActiveComposerProviderLabel(root: HTMLElement): string | undefined {
 	const nameEl =
-		document.querySelector<HTMLElement>("[data-focused] [data-composer-root] [data-providers-name]") ??
-		document.querySelector<HTMLElement>("main [data-composer-root] [data-providers-name]") ??
-		document.querySelector<HTMLElement>("[data-composer-root] [data-providers-name]");
+		root.querySelector<HTMLElement>("[data-focused] [data-composer-root] [data-providers-name]") ??
+		root.querySelector<HTMLElement>("[data-composer-root] [data-providers-name]");
 	const siblingText = nameEl?.nextElementSibling?.textContent?.trim();
 	if (!siblingText) return undefined;
 	const match = /^\((.+)\)$/.exec(siblingText);
@@ -546,53 +531,95 @@ export function readFocusedSubagent(root: HTMLElement): ConversationKey | undefi
 }
 
 interface ActiveChatContext {
-	readonly session: SessionId | undefined;
-	readonly focusedConversation: ConversationKey | undefined;
+	readonly workspace: WorkspaceId;
+	readonly agents: SubscriptionScope["agents"];
+	readonly startPreset?: WorkspaceId;
+	readonly focusedConversation?: ConversationKey;
 	readonly pickerProviderLabel: string | undefined;
 }
 
-function readDomChatContext(): ActiveChatContext {
-	const root = document.querySelector<HTMLElement>("[data-coding-session]");
-	const rawSession = root?.dataset.codingSession?.trim();
-	return {
-		session: rawSession ? (rawSession as SessionId) : undefined,
-		focusedConversation: root ? readFocusedSubagent(root) : undefined,
-		pickerProviderLabel: readActiveComposerProviderLabel(),
-	};
+const SESSION_MARK = "data-coding-session";
+const START_MARK = "data-coding-start-composer";
+const WHERE_MARK = "data-coding-where";
+const MAIN = "[data-coding-app] > main";
+const CODING_CONTEXT = `[${SESSION_MARK}],[${START_MARK}],[${WHERE_MARK}]`;
+
+function workspaceOf(value?: string | null): WorkspaceId | undefined {
+	return value && checkValue(WorkspaceId, value) === undefined ? (value as WorkspaceId) : undefined;
 }
 
-function useDomChatContext(): ActiveChatContext {
-	const [ctx, setCtx] = useState<ActiveChatContext>(readDomChatContext);
+function readDomChatContext(): ActiveChatContext | undefined {
+	// The phone drawer is portalled outside the app. Both rails follow the main area, not another app's embedded composer.
+	const mains = document.querySelectorAll<HTMLElement>(MAIN);
+	const main = mains.length === 1 ? mains[0] : undefined;
+	if (!main) return;
+	const root = main.querySelector<HTMLElement>(`[${SESSION_MARK}],[${START_MARK}]`);
+	if (!root) return;
+	const session = workspaceOf(root.getAttribute(SESSION_MARK));
+	if (session !== undefined)
+		return {
+			workspace: session,
+			agents: "own",
+			focusedConversation: readFocusedSubagent(root),
+			pickerProviderLabel: readActiveComposerProviderLabel(root),
+		};
+	const startPreset = workspaceOf(root.getAttribute(START_MARK));
+	const workspace = workspaceOf(
+		root.querySelector(`[data-coding-start-places] [${WHERE_MARK}]`)?.getAttribute(WHERE_MARK),
+	);
+	if (workspace !== undefined && startPreset !== undefined)
+		return {
+			workspace,
+			agents: "new",
+			startPreset,
+			pickerProviderLabel: readActiveComposerProviderLabel(root),
+		};
+}
 
-	useEffect(() => {
+/** The host may keep the previous view mounted while the selected address resolves. Never use its old scope. */
+function atCurrentAddress(context: ActiveChatContext, route: Route, pi: WorkspaceId | undefined): boolean {
+	if (route.kind === "unknown" || (route.kind !== "home" && route.face.kind === "settings")) return false;
+	const piece = route.kind === "at" ? [] : route.piece;
+	if (piece[0] === "~inbox" || piece[0] === "~settings") return false;
+	if (piece[0] === "~new") return context.agents === "new" && context.startPreset === piece[1];
+	const addressed =
+		route.kind === "home" ? pi : route.target.kind === "workspace" ? route.target.workspace : undefined;
+	return addressed !== undefined && (context.agents === "own" ? context.workspace : context.startPreset) === addressed;
+}
+
+function domChatStore() {
+	let current = readDomChatContext();
+	const subscribe = (changed: () => void) => {
+		const sync = () => {
+			const next = readDomChatContext();
+			if (
+				current?.workspace === next?.workspace &&
+				current?.agents === next?.agents &&
+				current?.startPreset === next?.startPreset &&
+				current?.focusedConversation === next?.focusedConversation &&
+				current?.pickerProviderLabel === next?.pickerProviderLabel
+			)
+				return;
+			current = next;
+			// Store listeners synchronously withdraw the old scope before the next browser paint.
+			changed();
+		};
 		const observer = new MutationObserver((records) => {
-			// Observer delivery already batches mutations. Ignore streamed messages and meter ticks.
 			const relevant = records.some((record) => {
 				const target = record.target instanceof Element ? record.target : record.target.parentElement;
 				if (!target) return false;
 				if (record.type === "attributes") {
-					if (record.attributeName === "data-focused")
-						return (
-							target.hasAttribute("data-pane-group") || target.querySelector("[data-composer-root]") !== null
-						);
+					if (record.attributeName === "data-focused") return target.hasAttribute("data-pane-group");
 					return true;
 				}
 				// The account label is a sibling of the model name. Ignore edits to the prompt itself.
 				if (target.closest("[data-composer-root]") && !target.closest("[data-message]")) return true;
 				return changesSubtree(
 					record,
-					"[data-coding-session],[data-subagents-pane],[data-pane-body],[data-providers-name]",
+					`${MAIN},${CODING_CONTEXT},[data-subagents-pane],[data-pane-body],[data-providers-name]`,
 				);
 			});
-			if (!relevant) return;
-			const next = readDomChatContext();
-			setCtx((prev) =>
-				prev.session === next.session &&
-				prev.focusedConversation === next.focusedConversation &&
-				prev.pickerProviderLabel === next.pickerProviderLabel
-					? prev
-					: next,
-			);
+			if (relevant) sync();
 		});
 		observer.observe(document.body, {
 			childList: true,
@@ -600,7 +627,9 @@ function useDomChatContext(): ActiveChatContext {
 			characterData: true,
 			attributes: true,
 			attributeFilter: [
-				"data-coding-session",
+				SESSION_MARK,
+				START_MARK,
+				WHERE_MARK,
 				"data-focused",
 				"data-form",
 				"data-pane",
@@ -609,10 +638,24 @@ function useDomChatContext(): ActiveChatContext {
 				"data-providers-name",
 			],
 		});
+		sync();
 		return () => observer.disconnect();
-	}, []);
+	};
+	return { subscribe, snapshot: () => current };
+}
 
-	return ctx;
+function useDomChatContext(): ActiveChatContext | undefined {
+	const route = useRoute();
+	const pi = useWorkspace(
+		route.kind === "home" && route.piece[0] !== "~new" ? PI_WORKSPACE : undefined,
+		WORKSPACE_INFO,
+	);
+	const [store] = useState(domChatStore);
+	const ctx = useSyncExternalStore(store.subscribe, store.snapshot);
+
+	return ctx && atCurrentAddress(ctx, route, pi.kind === "ready" ? pi.held.data.info.workspace : undefined)
+		? ctx
+		: undefined;
 }
 
 /** Read executed-history scope from the focused subagent or the session's current main conversation. */
@@ -715,11 +758,48 @@ function SubscriptionsBottomDockController({
 	readonly onToggleRail: () => void;
 }) {
 	const domChat = useDomChatContext();
-	const [sessionModel, setSessionModel] = useState<ActiveModel | undefined>(undefined);
-	const activeModel = sessionModel?.session === domChat.session ? sessionModel : undefined;
-	const effectiveProviderId = activeModel?.choice.provider;
+	const mounts = useRailSlots("subscriptions", SUBSCRIPTIONS_DOCK_ORDER);
+	if (domChat === undefined || mounts.length === 0) return null;
+	const { workspace, agents } = domChat;
+	return (
+		<ScopedSubscriptions scope={{ workspace, agents }}>
+			{(state, providers) => (
+				<SubscriptionsDockReadout
+					domChat={domChat}
+					mounts={mounts}
+					onToggleRail={onToggleRail}
+					providers={providers}
+					railShown={railShown}
+					state={state}
+				/>
+			)}
+		</ScopedSubscriptions>
+	);
+}
 
-	const state = useSubscriptionsData(true);
+function SubscriptionsDockReadout({
+	domChat,
+	mounts,
+	onToggleRail,
+	providers,
+	railShown,
+	state,
+}: {
+	readonly domChat: ActiveChatContext;
+	readonly mounts: ReturnType<typeof useRailSlots>;
+	readonly onToggleRail: () => void;
+	readonly providers: ReadonlySet<ProviderId>;
+	readonly railShown: boolean;
+	readonly state: SubscriptionPollState;
+}) {
+	const session = domChat.agents === "own" ? sessionOf(domChat.workspace) : undefined;
+	const [sessionModel, setSessionModel] = useState<ActiveModel | undefined>(undefined);
+	const activeModel =
+		sessionModel?.session === session && sessionModel && providers.has(sessionModel.choice.provider)
+			? sessionModel
+			: undefined;
+	const effectiveProviderId = sessionModel?.session === session ? sessionModel?.choice.provider : undefined;
+
 	const featured = useMemo(
 		() => selectFeaturedAccount(state.accounts, effectiveProviderId, domChat.pickerProviderLabel),
 		[state.accounts, effectiveProviderId, domChat.pickerProviderLabel],
@@ -737,8 +817,7 @@ function SubscriptionsBottomDockController({
 		}
 	}, [activeAccountId, state.refreshProvider, effectiveProviderId, domChat.pickerProviderLabel]);
 
-	const mounts = useRailSlots("subscriptions", SUBSCRIPTIONS_DOCK_ORDER);
-	const openPane = useSessionPaneOpener();
+	const openPane = useSessionPaneOpener(session);
 
 	const orderedAccounts = useMemo(
 		() => orderAccountsByActive(state.accounts, activeAccountId),
@@ -754,11 +833,11 @@ function SubscriptionsBottomDockController({
 
 	return (
 		<>
-			{domChat.session !== undefined ? (
+			{session !== undefined ? (
 				<SessionActiveModelProbe
 					focusedConversation={domChat.focusedConversation}
 					onModel={setSessionModel}
-					session={domChat.session}
+					session={session}
 				/>
 			) : null}
 			{mounts.map((mount) => (
@@ -787,6 +866,7 @@ function SubscriptionsBottomDockController({
 										compactRail
 										modelUsage={modelUsage}
 										onOpenPane={openPane}
+										railScope={`${domChat.agents}:${domChat.workspace}`}
 										state={state}
 									/>
 								</div>,
@@ -1130,36 +1210,67 @@ export function SubscriptionsSidePane({ session, conversation }: SidePartProps<u
 	const { t } = useMessages(messages);
 	const me = useMe();
 	const isOwner = me?.kind === "person" && me.owner;
+	return (
+		<div className="subscriptions-root subscriptions-pane" data-subscriptions-pane="">
+			{isOwner ? (
+				<ScopedSubscriptions
+					key={me.person}
+					scope={{ workspace: session, agents: "own" }}
+					status={(status) =>
+						status === "loading" ? (
+							<LoadingStatus className="subscriptions-empty" label={t("checkingAccounts")} />
+						) : (
+							<ErrorLine text={t("sessionReadRequired")} />
+						)
+					}
+				>
+					{(state, providers) => (
+						<SubscriptionsSessionReadout
+							session={session}
+							conversation={conversation}
+							state={state}
+							providers={providers}
+						/>
+					)}
+				</ScopedSubscriptions>
+			) : (
+				<ErrorLine text={t("ownerOnly")} />
+			)}
+		</div>
+	);
+}
+
+function SubscriptionsSessionReadout({
+	session,
+	conversation,
+	state,
+	providers,
+}: {
+	readonly session: SessionId;
+	readonly conversation: ConversationKey;
+	readonly state: SubscriptionPollState;
+	readonly providers: ReadonlySet<ProviderId>;
+}) {
 	const choice = useSessionConversationModel(session, conversation);
-	const state = useSubscriptionsData(isOwner);
 	const activeAccount = state.accounts.find((a) => a.providerId === choice?.provider);
 	const [pane, setPane] = useState<HTMLDivElement | null>(null);
 	const elements = useMemo(() => (pane ? [pane] : []), [pane]);
 	const paneVisible = useModelUsageVisible(elements);
 	const modelUsage = useModelUsage(
-		isOwner && state.checked && choice && !activeAccount ? { session, conversation, choice } : undefined,
+		state.checked && choice && providers.has(choice.provider) && !activeAccount
+			? { session, conversation, choice }
+			: undefined,
 		paneVisible,
 	);
-
-	if (!isOwner) {
-		return (
-			<div className="subscriptions-root subscriptions-pane" data-subscriptions-pane="">
-				<ErrorLine text={t("ownerOnly")} />
-			</div>
-		);
-	}
-
 	return (
-		<div className="subscriptions-root subscriptions-pane" data-subscriptions-pane="" ref={setPane}>
-			<div className="subscriptions-pane-inner">
-				<SubscriptionsPanelContent
-					activeAccountId={activeAccount?.providerId}
-					compactRail={false}
-					modelUsage={modelUsage}
-					sendTarget={{ session, conversation }}
-					state={state}
-				/>
-			</div>
+		<div className="subscriptions-pane-inner" ref={setPane}>
+			<SubscriptionsPanelContent
+				activeAccountId={activeAccount?.providerId}
+				compactRail={false}
+				modelUsage={modelUsage}
+				sendTarget={{ session, conversation }}
+				state={state}
+			/>
 		</div>
 	);
 }
@@ -1170,6 +1281,7 @@ function SubscriptionsPanelContent({
 	compactRail,
 	modelUsage,
 	onOpenPane,
+	railScope,
 	sendTarget,
 }: {
 	readonly state: SubscriptionPollState;
@@ -1177,10 +1289,11 @@ function SubscriptionsPanelContent({
 	readonly compactRail: boolean;
 	readonly modelUsage?: ReturnType<typeof useModelUsage>;
 	readonly onOpenPane?: (() => void) | undefined;
+	readonly railScope?: string;
 	readonly sendTarget?: SendTarget;
 }) {
 	const { t } = useMessages(messages);
-	const [railDefault, setRailDefault] = usePageSlot(SubscriptionRailDefaultSlot);
+	const [railDefault, setRailDefault] = usePageSlot(SubscriptionRailDefaultSlot, railScope);
 
 	const ordered = useMemo(
 		() => orderAccountsByActive(state.accounts, activeAccountId),
@@ -1195,7 +1308,6 @@ function SubscriptionsPanelContent({
 		}
 	}, [activeAccountId, compactRail, hasAccounts, railDefault, setRailDefault]);
 	const defaultOpenId = railDefault === undefined ? activeAccountId : railDefault;
-	const showLegend = ordered.length > 0 && ordered.some((a) => (a.usage?.windows.length ?? 0) > 0);
 
 	// Limit the snapshot to the active provider's summary rings. Adapter-provided text,
 	// account identifiers, and credit/billing details must not follow the snapshot.
@@ -1263,7 +1375,7 @@ function SubscriptionsPanelContent({
 				<LoadingStatus className="subscriptions-empty" label={t("checkingAccounts")} />
 			) : null}
 			<div aria-busy={state.loading} className="subscriptions-stack" data-subscriptions-stack="">
-				{modelUsage ? <ModelUsageChart usage={modelUsage} /> : null}
+				{modelUsage ? <ModelUsageChart initiallyOpen={!compactRail} usage={modelUsage} /> : null}
 				{ordered.map((account) => (
 					<SubscriptionAccountCard
 						account={account}
@@ -1279,9 +1391,9 @@ function SubscriptionsPanelContent({
 				) : null}
 			</div>
 
-			{showLegend ? (
+			{activeAccountId ? (
 				<div className="subscriptions-legend" data-subscriptions-legend="">
-					{t("legendPrefix")} <span className="subscription-ahead">{t("legendAhead")}</span> ·{" "}
+					<span className="subscription-ahead">{t("legendAhead")}</span> ·{" "}
 					<span className="subscription-behind">{t("legendBehind")}</span>
 				</div>
 			) : null}
@@ -1374,7 +1486,14 @@ function FactList({ entries }: { readonly entries: readonly FactPair[] }) {
 
 function RingGauge({ view }: { readonly view: ReturnType<typeof buildWindowView> }) {
 	return (
-		<span aria-label={view.tooltip} className="subscription-ring" role="img" style={view.style} title={view.tooltip}>
+		<span
+			aria-label={view.tooltip}
+			className="subscription-ring"
+			data-subscription-pace-gap={view.hasGap ? "" : undefined}
+			role="img"
+			style={view.style}
+			title={view.tooltip}
+		>
 			{view.short}
 		</span>
 	);
@@ -1410,7 +1529,11 @@ function WindowDetailView({
 				: "subscription-behind";
 
 	return (
-		<div className="subscription-window" data-subscription-window={w.limitName}>
+		<div
+			className="subscription-window"
+			data-subscription-pace-gap={detail.hasGap ? "" : undefined}
+			data-subscription-window={w.limitName}
+		>
 			<div className="subscription-window-title">
 				<b>{detail.label}</b>
 				<span>{fmtPercent(w.usedPercent)} used</span>

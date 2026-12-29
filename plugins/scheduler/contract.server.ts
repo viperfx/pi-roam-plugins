@@ -4,11 +4,13 @@
 import type { TableItem } from "@earendil-works/pi-roam/v1";
 import { schedulerPlugin } from "./plugin.ts";
 
+/** Scheduler skips missed firings and does not retry a claimed invocation. */
 export interface RegisteredServerJob {
 	readonly id: string;
 	readonly title: string;
 	readonly cron: string;
 	readonly timezone?: string | undefined;
+	/** Await all work for this invocation. Use idempotency keys for external side effects. */
 	run(nowMs: number): Promise<void>;
 }
 

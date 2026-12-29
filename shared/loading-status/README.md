@@ -11,4 +11,4 @@ import { LoadingStatus } from "../../shared/loading-status/loading-status.tsx";
 
 Declare `pi.transcript` in the consumer’s `requires` list. Keep the status outside the busy content so assistive technology can announce its text during the wait. Leave the last successful result on screen if it is still useful. Clear the label on success, failure and cancellation. The component does not start, retry or monitor requests. Use Elanor's `Button` with `pending` for progress on an action button instead.
 
-The [Usage page tests](../../plugins/usage/test/usage-view.test.tsx) cover first load, refresh with cached charts, failure and stale responses. The [Draw.io page tests](../../plugins/drawio/test/) cover loading a file independently.
+The [Usage page tests](../../plugins/usage/test/usage-view.test.tsx) cover first load, refresh with cached charts, failure and stale responses. The [Dream pane tests](../../plugins/dream/test/dream-pane.test.tsx) distinguish a loading or refused status from a loaded, empty history.

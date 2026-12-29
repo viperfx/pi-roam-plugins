@@ -176,18 +176,25 @@ const CSS = `${publishCatalogFonts(join(OUT, "assets"))}
   --col-wide: 68rem;
 
   /* Light baseline (warm paper + crisp graphite ink) */
-  --bg: #fcfcfa;
+  --bg: ${CATALOG_COLOURS.light.bg};
   --surface: ${CATALOG_COLOURS.light.surface};
   --card: ${CATALOG_COLOURS.light.card};
   --border: ${CATALOG_COLOURS.light.border};
-  --border-strong: #c5c5bd;
+  --border-strong: ${CATALOG_COLOURS.light.borderStrong};
   --fg: ${CATALOG_COLOURS.light.fg};
   --muted: ${CATALOG_COLOURS.light.muted};
-  --subtle: #767670;
-  --link-rule: #b8c7d4;
-  --link-hover: #2c6785;
-  --pele-node-bg: #f6f6f2;
-  --pele-cluster-bg: #eaeae3;
+  --subtle: ${CATALOG_COLOURS.light.subtle};
+  --link-rule: ${CATALOG_COLOURS.light.linkRule};
+  --link-hover: ${CATALOG_COLOURS.light.linkHover};
+  --pele-node-bg: ${CATALOG_COLOURS.light.peleNode};
+  --pele-cluster-bg: ${CATALOG_COLOURS.light.peleCluster};
+  --badge-coral: ${CATALOG_COLOURS.light.badge.coral};
+  --badge-blue: ${CATALOG_COLOURS.light.badge.blue};
+  --badge-yellow: ${CATALOG_COLOURS.light.badge.yellow};
+  --badge-cyan: ${CATALOG_COLOURS.light.badge.cyan};
+  --badge-green: ${CATALOG_COLOURS.light.badge.green};
+  --badge-violet: ${CATALOG_COLOURS.light.badge.violet};
+  --badge-claw: ${CATALOG_COLOURS.light.badge.claw};
 
   --pmw-bg: ${LIGHT_ICON_THEME.tileBg};
   --pmw-frame: ${LIGHT_ICON_THEME.tileStroke};
@@ -203,18 +210,25 @@ const CSS = `${publishCatalogFonts(join(OUT, "assets"))}
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #161615;
+    --bg: ${CATALOG_COLOURS.dark.bg};
     --surface: ${CATALOG_COLOURS.dark.surface};
     --card: ${CATALOG_COLOURS.dark.card};
     --border: ${CATALOG_COLOURS.dark.border};
-    --border-strong: #484844;
+    --border-strong: ${CATALOG_COLOURS.dark.borderStrong};
     --fg: ${CATALOG_COLOURS.dark.fg};
     --muted: ${CATALOG_COLOURS.dark.muted};
-    --subtle: #7e7e78;
-    --link-rule: #3c5263;
-    --link-hover: #83ccd2;
-    --pele-node-bg: #292927;
-    --pele-cluster-bg: #131312;
+    --subtle: ${CATALOG_COLOURS.dark.subtle};
+    --link-rule: ${CATALOG_COLOURS.dark.linkRule};
+    --link-hover: ${CATALOG_COLOURS.dark.linkHover};
+    --pele-node-bg: ${CATALOG_COLOURS.dark.peleNode};
+    --pele-cluster-bg: ${CATALOG_COLOURS.dark.peleCluster};
+    --badge-coral: ${CATALOG_COLOURS.dark.badge.coral};
+    --badge-blue: ${CATALOG_COLOURS.dark.badge.blue};
+    --badge-yellow: ${CATALOG_COLOURS.dark.badge.yellow};
+    --badge-cyan: ${CATALOG_COLOURS.dark.badge.cyan};
+    --badge-green: ${CATALOG_COLOURS.dark.badge.green};
+    --badge-violet: ${CATALOG_COLOURS.dark.badge.violet};
+    --badge-claw: ${CATALOG_COLOURS.dark.badge.claw};
 
     --pmw-bg: ${DARK_ICON_THEME.tileBg};
     --pmw-frame: ${DARK_ICON_THEME.tileStroke};
@@ -497,7 +511,7 @@ main {
   font-size: 0.88rem;
 }
 .search:focus {
-  outline: 1.5px solid var(--border-strong);
+  outline: 1.5px solid var(--link-hover);
   outline-offset: 1px;
 }
 .filter-pills {
@@ -616,7 +630,7 @@ main {
   font-family: var(--font-mono);
   letter-spacing: 0;
   background: color-mix(in srgb, var(--pmw-green) 15%, transparent);
-  color: var(--pmw-green);
+  color: var(--badge-green);
 }
 .facet-pill {
   font-family: var(--font-mono);
@@ -629,7 +643,7 @@ main {
 .tag {
   letter-spacing: 0.02em;
   background: color-mix(in srgb, var(--pmw-blue) 13%, transparent);
-  color: var(--pmw-blue);
+  color: var(--badge-blue);
 }
 .card-sub {
   font-family: var(--font-mono);
@@ -673,13 +687,13 @@ main {
   padding: 0.12rem 0.52rem;
   text-decoration: none;
 }
-.person-link:hover {
+.person-link.dim, .person-chip.dim {
+  color: var(--subtle);
+}
+.person-link:hover, .person-link:focus-visible {
   color: var(--fg);
   border-color: var(--border-strong);
   text-decoration: none;
-}
-.person-link.dim, .person-chip.dim {
-  opacity: 0.75;
 }
 
 /* Editorial prose stream: central --col-prose column, symmetric --col-media breakouts */
@@ -739,17 +753,17 @@ main {
   --pele-surface: var(--pele-node-bg);
   --pele-surface-alt: var(--pele-cluster-bg);
   --pele-border: var(--border-strong);
-  --pele-accent: var(--pmw-blue);
-  --pele-critical: var(--pmw-coral);
-  --pele-error: var(--pmw-coral);
-  --pele-series-1: var(--pmw-blue);
-  --pele-series-2: var(--pmw-cyan);
-  --pele-series-3: var(--pmw-green);
-  --pele-series-4: var(--pmw-coral);
-  --pele-series-5: var(--pmw-yellow);
-  --pele-series-6: var(--pmw-violet);
-  --pele-series-7: var(--pmw-claw);
-  --pele-series-8: var(--pmw-blue);
+  --pele-accent: var(--badge-blue);
+  --pele-critical: var(--badge-coral);
+  --pele-error: var(--badge-coral);
+  --pele-series-1: var(--badge-blue);
+  --pele-series-2: var(--badge-cyan);
+  --pele-series-3: var(--badge-green);
+  --pele-series-4: var(--badge-coral);
+  --pele-series-5: var(--badge-yellow);
+  --pele-series-6: var(--badge-violet);
+  --pele-series-7: var(--badge-claw);
+  --pele-series-8: var(--badge-blue);
   --pele-font: var(--font-sans);
   --pele-font-mono: var(--font-mono);
   --pele-radius: 8px;
@@ -875,7 +889,8 @@ const designImage = social("design", {
 });
 
 const componentTitle = "Shared UX components";
-const componentDescription = "Explore shared components with examples, previews and adoption guides for plugin authors.";
+const componentDescription =
+	"Explore shared components with examples, previews and adoption guides for plugin authors.";
 const componentImage = social("components", {
 	title: componentTitle,
 	description: componentDescription,
@@ -1033,7 +1048,7 @@ function renderPluginPage(entry: CatalogEntry): string {
         <h1>${esc(entry.title)}</h1>
         <span class="hero-badges">
           <span class="version-pill">v${esc(entry.version)}</span>
-          <span class="tier-badge" style="background:color-mix(in srgb, ${tierVar} 14%, transparent);color:${tierVar}">${esc(tierLabel)}</span>
+          <span class="tier-badge" style="background:color-mix(in srgb, ${tierVar} 14%, transparent);color:var(--badge-${tierToken})">${esc(tierLabel)}</span>
         </span>
       </div>
       ${lead || `<p class="hero-lead">${esc(entry.description)}</p>`}
@@ -1076,17 +1091,31 @@ const script = await publishExamples(gallery, OUT);
 const examples = await exampleStyles(gallery);
 const previewCss = `examples-${createHash("sha256").update(examples).digest("hex").slice(0, 10)}.css`;
 writeFileSync(join(OUT, "assets", previewCss), examples);
-writeFileSync(join(OUT, "design", "index.html"), renderShell({
-	title: "Designing Pi Roam plugins",
-	description: "Choose reusable components, follow Pi Roam interaction patterns and explore the catalogue design system.",
-	path: "design/", ogImage: designImage, rootRel: "../", activeNav: "design",
-	body: postProcessMarkdownHtml(designPage(readFileSync(join(ROOT, "DESIGN.md"), "utf8"), gallery), "../"),
-}));
-writeFileSync(join(OUT, "components", "index.html"), renderShell({
-	title: `${componentTitle} — Pi Roam plugins`, description: componentDescription,
-	path: "components/", ogImage: componentImage, rootRel: "../", activeNav: "components",
-	body: componentPage(componentTitle, script, gallery),
-}));
+writeFileSync(
+	join(OUT, "design", "index.html"),
+	renderShell({
+		title: "Designing Pi Roam plugins",
+		description:
+			"Choose reusable components, follow Pi Roam interaction patterns and explore the catalogue design system.",
+		path: "design/",
+		ogImage: designImage,
+		rootRel: "../",
+		activeNav: "design",
+		body: postProcessMarkdownHtml(designPage(readFileSync(join(ROOT, "DESIGN.md"), "utf8"), gallery), "../"),
+	}),
+);
+writeFileSync(
+	join(OUT, "components", "index.html"),
+	renderShell({
+		title: `${componentTitle} — Pi Roam plugins`,
+		description: componentDescription,
+		path: "components/",
+		ogImage: componentImage,
+		rootRel: "../",
+		activeNav: "components",
+		body: componentPage(componentTitle, script, gallery),
+	}),
+);
 
 // Build Catalog Index (`docs/index.html`)
 const plannedItems = ICON_ITEMS.filter((i) => i.slug !== "brand" && !shippedSlugs.has(i.slug));
@@ -1107,7 +1136,7 @@ const shippedCardsHtml = pluginsByLastChange(ROOT, catalog.plugins)
             <div class="card-title-row">
               <a class="card-title" href="plugins/${esc(p.slug)}/">${esc(p.title)}</a>
               <span class="version-pill">v${esc(p.version)}</span>
-              <span class="tier-badge" style="background:color-mix(in srgb, ${tierVar} 14%, transparent);color:${tierVar}">${esc(tierLabel)}</span>
+              <span class="tier-badge" style="background:color-mix(in srgb, ${tierVar} 14%, transparent);color:var(--badge-${tierToken})">${esc(tierLabel)}</span>
             </div>
             <div class="card-sub">${esc(p.pluginName)}</div>
             ${ownerChipsRow(p)}
@@ -1135,7 +1164,7 @@ const roadmapCardsHtml = plannedItems
           <div style="min-width:0">
             <div class="card-title-row">
               <a class="card-title" href="${esc(issueHref)}">${esc(item.title)}</a>
-              <span class="tier-badge" style="background:color-mix(in srgb, ${tierVar} 14%, transparent);color:${tierVar}">${esc(item.tierLabel)}</span>
+              <span class="tier-badge" style="background:color-mix(in srgb, ${tierVar} 14%, transparent);color:var(--badge-${tierToken})">${esc(item.tierLabel)}</span>
               ${item.issueNumber !== null ? `<a class="facet-pill" href="${esc(issueHref)}">#${item.issueNumber}</a>` : ""}
             </div>
             <div class="card-sub">${esc(item.pluginName ?? `rcarmo.${item.slug}`)} · ${esc(item.subtitle)}</div>

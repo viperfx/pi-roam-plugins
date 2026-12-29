@@ -14,6 +14,8 @@ Call `rcarmo__powertoys__system_metrics({})` for a live sample. Compare CPU, mem
 
 The System sidebar is for owners. Personal preview options, model filters, horizontal terminal tabs and the Hydra composer icon have no agent controls. Only a person can turn on **Use the Hydra icon in the compose box** in **Your preferences → PowerToys**; it is off by default and changes only the glyph in the existing location button.
 
+The seeded **Settings → PowerToys** Global item is for people and shows the same preference controls as **Your preferences → PowerToys**. It has no agent tool; agents must not create, delete or edit its settings.
+
 ## Choose a model for a subagent
 
 `pi__providers__model_provider__models` lists the offered choices for the current tool turn, including inside children started with `pi__subagents__tools__spawn` or reached through `pi__subagents__tools__send`. A model must match every verified initiator’s enabled, nonempty selection. Disabled and empty selections leave the offers unchanged.

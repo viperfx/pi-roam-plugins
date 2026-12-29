@@ -1,32 +1,29 @@
-// Only the owner can enumerate workspaces. Workers resolve providers from their authenticated session's Use grants.
+// All provider reads are scoped to Pi's effective model Use grants. Owner UI and worker caches are separate.
 
 import {
+	type AdmitSelf,
 	allow,
 	type Context,
 	type Ctx,
 	constant,
 	defineFacet,
 	deny,
-	idOf,
 	type KindName,
-	NO_KIND,
-	PI_WORKSPACE,
+	mayMake,
 	type PiRoamPrincipal,
 	type PluginName,
-	RolePlaces,
-	type SessionId,
+	sessionOf,
 	type ThingId,
-	ThingsList,
 	until,
 	type Watchable,
-	Workspace,
 	type WorkspaceId,
 	withAbortSignal,
 } from "@earendil-works/pi-roam/v1";
-import { builtInKindOf, ModelProvider, type ProviderId, SessionModels } from "@earendil-works/pi-roam/v1/providers";
+import { builtInKindOf, type ProviderId, SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import {
-	admitOwner,
 	callerKey,
+	callerOfPrincipal,
+	givesTo,
 	OneThing,
 	OwnerAccess,
 	ServerRuntime,
@@ -37,15 +34,17 @@ import {
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { redactedAnswer } from "@earendil-works/pi-roam/v1/server/providers";
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	isSubscriptionProvider,
 	RailPanelPreference,
 	type SubscriptionProvider,
+	type SubscriptionScope,
 	Subscriptions,
 	SubscriptionsWorkerReader,
 } from "./contract.ts";
 import { SubscriptionsModelUsage, SubscriptionsModelUsageWorker } from "./model-usage.ts";
-import { createSubscriptionService, type ResolvedSubscriptionAccount } from "./service.ts";
+import { createSubscriptionService, type ResolvedSubscriptionAccount, type SubscriptionService } from "./service.ts";
 
 interface StoredSecretPayload {
 	readonly type?: string;
@@ -82,61 +81,6 @@ async function valueOnce<T>(member: Watchable<T>, ctx: Context): Promise<T> {
 	}
 }
 
-/** Resolves real UUIDv7 `WorkspaceId`s (never `""` / `PI_WORKSPACE`, which `ThingKind.contract` does not accept). */
-async function listLiveWorkspaces(callCtx: Ctx<PiRoamPrincipal>): Promise<readonly WorkspaceId[]> {
-	const ids = new Set<WorkspaceId>();
-	try {
-		const rootWs = await callCtx.get(Workspace, { workspace: PI_WORKSPACE });
-		const rootInfo = await valueOnce(rootWs.info, callCtx);
-		if (rootInfo.workspace) ids.add(rootInfo.workspace);
-	} catch {
-		// Continue to RolePlaces fallback.
-	}
-	try {
-		const places = await callCtx.get(RolePlaces, {
-			under: PI_WORKSPACE,
-			kind: "",
-			containers: true,
-			makes: "",
-			activity: false,
-		});
-		const listed = await valueOnce(places.list, callCtx);
-		for (const row of listed.rows) {
-			if (row.workspace) ids.add(row.workspace);
-		}
-	} catch {
-		// Keep already discovered root workspace.
-	}
-	return [...ids];
-}
-
-async function discoverProviderThings(callCtx: Ctx<PiRoamPrincipal>): Promise<readonly DiscoveredProviderThing[]> {
-	const workspaces = await listLiveWorkspaces(callCtx);
-	const seen = new Set<ProviderId>();
-	const found: DiscoveredProviderThing[] = [];
-
-	for (const workspace of workspaces) {
-		const things = await callCtx.get(ThingsList, { workspace, kind: NO_KIND, from: "here" }).catch(() => null);
-		if (things === null) continue;
-		const listed = await valueOnce(things.list, callCtx).catch(() => null);
-		if (listed === null) continue;
-
-		for (const row of listed.rows) {
-			const provider = idOf(ModelProvider, row);
-			if (provider === undefined || seen.has(provider)) continue;
-			seen.add(provider);
-			found.push({
-				workspace,
-				provider,
-				kind: row.kind,
-				name: row.name,
-			});
-		}
-	}
-
-	return found;
-}
-
 type ServerContext = Ctx<PiRoamPrincipal>;
 
 async function readSecretPayload(
@@ -146,6 +90,7 @@ async function readSecretPayload(
 	allowed: () => boolean,
 ): Promise<StoredSecretPayload | null> {
 	const records = await ctx.get(ThingRecords, {});
+	if (!allowed()) return null;
 	const page = await records.records.ofThing.page({ owner: SECRETS_OWNER, thing }, 8, ctx);
 	// Tokens are opaque, not chronological. Don't guess which Codex account to bill during a sign-in change.
 	if (provider === "openai-codex" && page.items.length !== 1) return null;
@@ -197,7 +142,7 @@ async function resolveAccount(
 		kind && !globalRadius
 			? await ctx.get(kind.contract, { workspace: entry.workspace, thing: entry.provider })
 			: undefined;
-	if (!globalRadius && !ref) return null;
+	if ((!globalRadius && !ref) || !allowed()) return null;
 
 	const info = ref && (await valueOnce(ref.info, ctx));
 	if (info && info.providerType !== provider) return null;
@@ -281,50 +226,75 @@ async function resolveAccount(
 	};
 }
 
-export async function resolveOwnerAccounts(
-	caller: Ctx<PiRoamPrincipal>,
-	server: ServerContext,
-	filter?: ProviderId,
-): Promise<ResolvedSubscriptionAccount[]> {
-	const accounts: ResolvedSubscriptionAccount[] = [];
-	for (const entry of await discoverProviderThings(caller)) {
-		if (filter !== undefined && entry.provider !== filter) continue;
-		const account = await resolveAccount(server, entry, () => true).catch(() => null);
-		if (account) accounts.push(account);
-	}
-	return accounts;
-}
-
-async function sessionModels(server: ServerContext, session: SessionId) {
-	const models = await server.get(SessionModels, { workspace: session, agents: "own" });
+async function scopeModels(server: ServerContext, scope: SubscriptionScope) {
+	const models = await server.get(SessionModels, scope);
 	await until(models.complete, Boolean, withAbortSignal(AbortSignal.timeout(3000), server));
 	return models;
 }
 
-export async function resolveSessionAccounts(
+export async function resolveScopedAccounts(
 	server: ServerContext,
-	session: SessionId,
+	scope: SubscriptionScope,
+	models: Awaited<ReturnType<typeof scopeModels>>,
+	allows: (provider: ProviderId) => boolean,
 	filter?: ProviderId,
 ): Promise<ResolvedSubscriptionAccount[]> {
-	try {
-		const models = await sessionModels(server, session);
-		const listed = await valueOnce(models.listed, server);
-		const accounts: ResolvedSubscriptionAccount[] = [];
-		for (const { provider, name } of listed.rows) {
-			if (filter !== undefined && provider !== filter) continue;
-			const allowed = () => models.providers.value.includes(provider);
-			if (!allowed()) continue;
-			const kind = await (await server.get(Things, {})).kindOf({ thing: provider }, server);
-			if (!kind) continue;
-			const account = await resolveAccount(server, { provider, name, kind, workspace: session }, allowed).catch(
-				() => null,
-			);
-			if (account && allowed()) accounts.push(account);
-		}
-		return accounts.filter(({ providerId }) => models.providers.value.includes(providerId));
-	} catch {
-		return [];
+	const listed = await valueOnce(models.listed, server);
+	const accounts: ResolvedSubscriptionAccount[] = [];
+	for (const { provider, name } of listed.rows) {
+		if ((filter !== undefined && provider !== filter) || !allows(provider)) continue;
+		const kind = await (await server.get(Things, {})).kindOf({ thing: provider }, server);
+		if (!kind) continue;
+		const account = await resolveAccount(server, { provider, name, kind, workspace: scope.workspace }, () =>
+			allows(provider),
+		).catch(() => null);
+		if (account && allows(provider)) accounts.push(account);
 	}
+	return accounts.filter(({ providerId }) => allows(providerId));
+}
+
+async function readScope(
+	server: ServerContext,
+	scope: SubscriptionScope,
+	service: SubscriptionService,
+	refresh: boolean,
+	providerId?: ProviderId,
+) {
+	const models = await scopeModels(server, scope);
+	const allows = (provider: ProviderId) => !server.abortSignal?.aborted && models.providers.value.includes(provider);
+	const accounts = await service(
+		providerId,
+		refresh,
+		() => resolveScopedAccounts(server, scope, models, allows, providerId),
+		{ allows, signal: server.abortSignal },
+	);
+	// Use can change while another provider polls. Check even cached and status-only rows just before returning.
+	return { accounts: accounts.filter((account) => allows(account.providerId)) };
+}
+
+export function admitSubscriptions(
+	{ workspace, agents }: SubscriptionScope,
+	principal: PiRoamPrincipal,
+	self: AdmitSelf,
+) {
+	if (principal.kind !== "person") return constant(deny("Person only"));
+	const key = callerKey(principal);
+	const { owner } = self.get(OwnerAccess, { callerKey: key });
+	if (agents === "own") {
+		const { answer } = self.get(SessionAccess, { session: sessionOf(workspace), callerKey: key });
+		return self.derive([owner, answer], ([isOwner, grant]) =>
+			isOwner && grant?.ticks.includes("read") ? allow({}) : deny("Owner with session read only"),
+		);
+	}
+	// Use the caller's live workspace answer, including the same Makes list the Start composer reads.
+	// Being present is insufficient: "new" must not be another way to read an existing session.
+	const given = givesTo(self, workspace, callerOfPrincipal(principal));
+	return self.derive([owner, given], ([isOwner, answers]) => {
+		const makes = Object.hasOwn(answers, workspace) ? answers[workspace]?.makes : undefined;
+		return isOwner && makes !== undefined && mayMake(makes, SessionWorkspace)
+			? allow({})
+			: deny("Owner who can make a session here only");
+	});
 }
 
 export default defineFacet((host, self) => {
@@ -332,24 +302,19 @@ export default defineFacet((host, self) => {
 
 	host.serve(
 		Subscriptions,
-		(_params, _principal, _admitted, objSelf) => {
+		(scope, _principal, _admitted, objSelf) => {
 			const runtime = objSelf.registry(ServerRuntime);
-
-			const service = createSubscriptionService({
-				billingDetails: true,
-				redact: redactedAnswer,
-				listAccounts: async () => [],
-			});
-
+			const service = createSubscriptionService({ billingDetails: true, redact: redactedAnswer });
 			return {
-				list: async ({ refresh, providerId }, callCtx) => ({
-					accounts: await service(providerId, refresh === true, () =>
-						runtime.value.host.root((server) => resolveOwnerAccounts(callCtx, server, providerId), callCtx),
-					),
-				}),
+				// Chord aborts this uncommitted call if its admission is withdrawn. Forward that signal to
+				// the root context so both credential resolution and outbound reads stop at the guard.
+				list: ({ refresh, providerId }, ctx) =>
+					runtime.value.host
+						.root((root) => readScope(root, scope, service, refresh === true, providerId), ctx)
+						.catch(() => ({ accounts: [] })),
 			};
 		},
-		{ admit: admitOwner },
+		{ admit: admitSubscriptions },
 	);
 
 	host.serve(
@@ -377,22 +342,20 @@ export default defineFacet((host, self) => {
 			return {
 				revision: self.derive([revision], ([value]) => value),
 				stretch: (selection, ctx) =>
-					runtime.value.host.root(
-						async (root) => (await root.get(SubscriptionsModelUsageWorker, params)).stretch(selection, root),
-						ctx,
-					),
+					runtime.value.host.root(async (root) => {
+						const { session } = params;
+						const models = await scopeModels(root, { workspace: session, agents: "own" }).catch(() => null);
+						if (root.abortSignal?.aborted || !models?.providers.value.includes(selection.provider)) return null;
+						const result = await (await root.get(SubscriptionsModelUsageWorker, params)).stretch(selection, root);
+						return !root.abortSignal?.aborted && models.providers.value.includes(selection.provider)
+							? result
+							: null;
+					}, ctx),
 			};
 		},
 		{
-			admit: ({ session }, principal, self) => {
-				if (principal.kind !== "person") return constant(deny("Person only"));
-				const key = callerKey(principal);
-				const { owner } = self.get(OwnerAccess, { callerKey: key });
-				const { answer } = self.get(SessionAccess, { session, callerKey: key });
-				return self.derive([owner, answer], ([isOwner, grant]) =>
-					isOwner && grant?.ticks.includes("read") ? allow({}) : deny("Owner with session read only"),
-				);
-			},
+			admit: ({ session }, principal, self) =>
+				admitSubscriptions({ workspace: session, agents: "own" }, principal, self),
 		},
 	);
 
@@ -400,28 +363,13 @@ export default defineFacet((host, self) => {
 		SubscriptionsWorkerReader,
 		(_params, _principal, { session }, objSelf) => {
 			const runtime = objSelf.registry(ServerRuntime);
-			const service = createSubscriptionService({
-				redact: redactedAnswer,
-				listAccounts: async () => [],
-			});
-
+			const service = createSubscriptionService({ redact: redactedAnswer });
+			const scope = { workspace: session, agents: "own" } as const;
 			return {
-				list: async ({ refresh, providerId }, callCtx) => {
-					const { host } = runtime.value;
-					const accounts = await service(providerId, refresh === true, () =>
-						host.root((server) => resolveSessionAccounts(server, session, providerId), callCtx),
-					);
-					if (accounts.length === 0) return { accounts };
-					// Use can be revoked while a slower provider is polling. Check all rows, including cached
-					// and status-only ones, against a fresh permission snapshot without resolving secrets again.
-					return host
-						.root(async (server) => {
-							const models = await sessionModels(server, session);
-							const allowed = new Set(models.providers.value);
-							return { accounts: accounts.filter((account) => allowed.has(account.providerId)) };
-						}, callCtx)
-						.catch(() => ({ accounts: [] }));
-				},
+				list: ({ refresh, providerId }, ctx) =>
+					runtime.value.host
+						.root((root) => readScope(root, scope, service, refresh === true, providerId), ctx)
+						.catch(() => ({ accounts: [] })),
 			};
 		},
 		{

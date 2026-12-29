@@ -8,7 +8,7 @@ import { useHostedRoute, useRegistry } from "@earendil-works/pi-roam/v1/web";
 import { PageRoot } from "@earendil-works/pi-roam/v1/web/kit";
 import { SessionParts } from "@earendil-works/pi-roam/v1/web/transcript";
 import { fireEvent, waitFor } from "@testing-library/dom";
-import { fixturePage, type StandIn } from "../../../shared/test/component.ts";
+import { fixturePage, type StandIn, standIn } from "../../../shared/test/component.ts";
 import {
 	ComposerResizePreference,
 	FocusTitlePreference,
@@ -17,6 +17,7 @@ import {
 	LinkPreviewsPreference,
 	LocalImagesPreference,
 	PowertoysLinkPreviews,
+	PowertoysSettingsKind,
 	SystemMetersPreference,
 	TimingPanePreference,
 } from "../contract.ts";
@@ -27,6 +28,7 @@ import { allowlistPageServices } from "./allowlist-page-services.ts";
 
 const pi = ids.workspace("pi");
 const testSession = ids.session("timing-demo");
+const settingsThing = ids.thing("powertoys-settings", PowertoysSettingsKind);
 
 const SAMPLE_TIMING_PAGE: TimingPage = {
 	more: false,
@@ -318,6 +320,7 @@ async function mountPowertoysPage(options?: {
 	readonly requests?: string[];
 	readonly renderTimingPane?: boolean;
 	readonly customTimingPage?: TimingPage;
+	readonly globalSettings?: boolean;
 }) {
 	document.title = "Pi";
 
@@ -328,6 +331,13 @@ async function mountPowertoysPage(options?: {
 				workspace: pi,
 				kind: ids.kind("pi.things.pi"),
 				name: "Root",
+				...(options?.globalSettings
+					? {
+							things: [
+								{ thing: settingsThing, kind: PowertoysSettingsKind.name, name: "PowerToys", ticks: ["view"] },
+							],
+						}
+					: {}),
 				...(options?.renderTimingPane
 					? {
 							children: [
@@ -350,6 +360,7 @@ async function mountPowertoysPage(options?: {
 				[LocalImagesPreference, false],
 			],
 			serve: [
+				...(options?.globalSettings ? [standIn(PowertoysSettingsKind, () => ({}))] : []),
 				allowlistPageServices([]),
 				{
 					serve: (host) =>
@@ -407,7 +418,11 @@ async function mountPowertoysPage(options?: {
 			],
 			builtIns: ["things", "chrome", "commands", "preferences", "sessions", "transcript", "mentions", "layout"],
 			facets: [{ name: "rcarmo.powertoys", facet: powertoysWeb }],
-			address: options?.renderTimingPane ? "/" : "/?modal=pi.chrome.me/powertoys",
+			address: options?.globalSettings
+				? `/w/${pi}/t/${settingsThing}/settings`
+				: options?.renderTimingPane
+					? "/"
+					: "/?modal=pi.chrome.me/powertoys",
 		},
 		context,
 	);
@@ -415,6 +430,27 @@ async function mountPowertoysPage(options?: {
 	page.render(options?.renderTimingPane ? <StandaloneTimingPane /> : <Root />);
 	return page;
 }
+
+it("renders preferences and the PowerToys icon in the Global settings item", async () => {
+	const page = await mountPowertoysPage({ globalSettings: true });
+	try {
+		await waitFor(() => {
+			assert.ok(document.querySelector("[data-powertoys-settings]"), "renders preferences in the Global item");
+			assert.ok(
+				document.querySelector("[data-powertoys-timing-pane-checkbox]"),
+				"renders the existing preference controls",
+			);
+			assert.ok(document.querySelector("[data-powertoys-icon]"), "uses PowertoysIcon on the Global item");
+		});
+		assert.ok(
+			document.querySelector("[data-powertoys-settings] [data-powertoys-icon]") === null,
+			"keeps the icon on the item rather than inside the preference body",
+		);
+		assert.deepEqual(page.errors, []);
+	} finally {
+		await page.close(context);
+	}
+});
 
 it("renders PowerToys preferences, resizes the composer, and tears down cleanly", async () => {
 	const activePage = await mountPowertoysPage();
