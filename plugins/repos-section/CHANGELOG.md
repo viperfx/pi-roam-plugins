@@ -1,3 +1,12 @@
+## [0.3.1]
+
+### Fixed
+
+- Removed the large vertical gap above and below the collapsed Repositories fold row. The fold line and the repo rows
+  now share one `SideNavigation.List` (as the Automations section does) instead of two sibling lists under
+  `SideNavigation.Root`, which had inserted the Root's own gap between them. The section now keeps the same tight
+  vertical rhythm as the Automations and Archive fold rows.
+
 ## [0.3.0]
 
 ### Changed

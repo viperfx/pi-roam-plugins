@@ -37,7 +37,11 @@ export function ReposSection({ root, model }: { readonly root: WorkspaceId; read
 	return (
 		<SideNavigation.Root aria-labelledby={label} data-repos-section={open ? "open" : "folded"}>
 			{level.kind === "ready" ? <HiddenInTree rows={rows} /> : null}
-			<SideNavigation.List>
+			{/* The fold line and the rows share one list, as the Automations section does: the coding rail's rows gap
+			 * (`styles.rows`: 0), so the line sits flush with the first row and the whole section keeps the rail's
+			 * rhythm. A separate list per part would take `SideNavigation.Root`'s own gap between them — the gap this
+			 * section used to show. */}
+			<SideNavigation.List className={styles.rows}>
 				<SideNavigation.Item>
 					<FoldLine
 						count={`${rows.length}`}
@@ -48,16 +52,11 @@ export function ReposSection({ root, model }: { readonly root: WorkspaceId; read
 						toggleLabel={open ? t("collapse") : t("expand")}
 					/>
 				</SideNavigation.Item>
+				{level.kind === "ready" && open
+					? rows.map((row) => <RepoRow key={row.workspace} model={model} row={row} />)
+					: null}
 			</SideNavigation.List>
-			{level.kind === "failed" ? (
-				<ErrorLine text={level.error} />
-			) : open ? (
-				<SideNavigation.List className={styles.rows}>
-					{rows.map((row) => (
-						<RepoRow key={row.workspace} model={model} row={row} />
-					))}
-				</SideNavigation.List>
-			) : null}
+			{level.kind === "failed" ? <ErrorLine text={level.error} /> : null}
 		</SideNavigation.Root>
 	);
 }
