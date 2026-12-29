@@ -1,0 +1,297 @@
+/* Unlayered PowerToys compose-box thumb dragger, height override, and solo Invite chip & dock container collapse. */
+
+[data-powertoys-composer-handle] {
+	position: absolute;
+	inset-block-start: -7px;
+	inset-inline: 0;
+	block-size: 14px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	cursor: row-resize;
+	touch-action: none;
+	-webkit-user-select: none;
+	user-select: none;
+	z-index: 2;
+}
+
+[data-powertoys-composer-handle]::before {
+	content: "";
+	inline-size: 36px;
+	block-size: 4px;
+	border-radius: 999px;
+	background: color-mix(in oklch, var(--semantic-color-border-primary) 72%, var(--semantic-color-text-secondary) 28%);
+	transition:
+		background-color var(--semantic-transition-feedback),
+		transform var(--semantic-transition-feedback);
+}
+
+[data-powertoys-composer-handle]:hover::before,
+[data-powertoys-composer-handle][data-dragging]::before,
+[data-powertoys-composer-handle]:focus-visible::before,
+[data-composer-field]:focus-within > [data-powertoys-composer-handle]::before {
+	background: var(--semantic-color-background-fill-selected);
+}
+
+[data-powertoys-composer-handle][data-dragging]::before {
+	transform: scaleX(1.08);
+}
+
+[data-powertoys-composer-handle]:focus-visible {
+	outline: none;
+}
+
+[data-powertoys-composer-handle]:focus-visible::before {
+	box-shadow: 0 0 0 var(--semantic-dimension-border-width-focus-halo) var(--semantic-color-focus-halo);
+}
+
+[data-composer-field][data-powertoys-resized] {
+	gap: 2px;
+}
+
+[data-composer-field][data-powertoys-resized] > :has([data-message]) {
+	block-size: var(--powertoys-composer-height);
+	min-block-size: 0;
+	max-block-size: min(50dvh, 520px);
+}
+
+[data-composer-field][data-powertoys-resized] [data-message] {
+	min-block-size: var(--powertoys-composer-height);
+	padding-block: min(
+		var(--composer-prompt-padding, 8px),
+		max(2px, calc((var(--powertoys-composer-height) - 1lh) / 2))
+	);
+}
+
+@media (pointer: coarse) {
+	[data-composer-field][data-powertoys-resized] > :has([data-message]) {
+		max-block-size: min(45dvh, 520px);
+	}
+}
+
+/* Built-in SessionHere styling when PowertoysSessionHere renders active collaborators or when Hide Invite is unchecked */
+.powertoys-session-here {
+	--chip-fill: var(--semantic-color-background-canvas);
+	--chip-edge: transparent;
+	--share-height: calc(1.075 * var(--semantic-dimension-size-x-small));
+	--share-padding: var(--semantic-dimension-space-padding-medium);
+	--cost-inset: calc((1 - var(--transcript-composer-hang, 0)) * var(--semantic-dimension-space-padding-xx-small));
+	--share-overhang: calc(var(--share-padding) + var(--share-height) * 30.5 / 897);
+
+	flex: none;
+	margin-inline-end: calc(var(--cost-inset) - var(--share-overhang));
+	min-block-size: var(--semantic-dimension-size-small);
+	padding-inline: var(--share-padding);
+	border-radius: calc(1.3 * var(--semantic-dimension-radius-small));
+	font: var(--semantic-typography-ui-secondary);
+	letter-spacing: var(--semantic-typography-ui-secondary-letter-spacing);
+	font-variant-numeric: tabular-nums;
+}
+
+.powertoys-session-here:has(.powertoys-here-glyph:only-child) {
+	--share-padding: var(--semantic-dimension-space-padding-x-small);
+	min-inline-size: var(--semantic-dimension-size-small);
+	justify-content: flex-end;
+}
+
+@media (hover: hover) {
+	.powertoys-session-here:hover {
+		--chip-fill: var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+}
+
+.powertoys-session-here:active {
+	--chip-fill: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+.powertoys-here-glyph {
+	inline-size: calc(var(--share-height) * 834 / 897);
+	block-size: var(--share-height);
+	color: var(--semantic-color-icon-information);
+}
+
+.powertoys-session-here[data-coding-here-share] .powertoys-here-glyph {
+	color: var(--semantic-color-text-secondary);
+}
+
+.powertoys-here-part {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+}
+
+.powertoys-here-live {
+	inline-size: 6px;
+	block-size: 6px;
+	border-radius: 50%;
+	background: var(--semantic-color-icon-positive);
+	flex: none;
+}
+
+.powertoys-here-names {
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.powertoys-here-rest {
+	flex: none;
+}
+
+/* Belt-and-braces CSS fallback: hide solo `[data-coding-here-share]` and collapse `.dockLine` + `--transcript-dock-overlap`
+ * whenever no subagent summary bar or elevation button is present. */
+:root[data-powertoys-hide-invite][data-powertoys-hide-invite] [data-coding-here-share] {
+	display: none;
+}
+
+:root[data-powertoys-hide-invite][data-powertoys-hide-invite]
+	[data-main-foot]
+	> div:has([data-coding-here-share]):not(:has([data-subagents-bar], [data-coding-elevated])) {
+	display: none;
+}
+
+:root[data-powertoys-hide-invite][data-powertoys-hide-invite]
+	[data-attach-drop]
+	> div:has([data-main-foot] [data-coding-here-share]):not(
+		:has([data-subagents-bar], [data-coding-elevated], [data-coding-here]:not([data-coding-here-share]))
+	) {
+	--transcript-dock-overlap: 0px;
+}
+
+/* Desktop pane-bar quick Zoom/Restore, Split right/down, and Move controls (`PaneControlsPreference`). */
+.rcarmo-pt-pane-controls {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	flex: none;
+	padding-inline: 2px;
+}
+
+.rcarmo-pt-pane-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	min-inline-size: 24px;
+	block-size: 24px;
+	padding-inline: 5px;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small, 6px);
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font-size: 11.5px;
+	font-weight: 500;
+	cursor: pointer;
+}
+
+.rcarmo-pt-pane-btn:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover, rgba(127, 127, 127, 0.12));
+	color: var(--semantic-color-text-primary);
+}
+
+.rcarmo-pt-pane-btn-restore {
+	padding-inline: 7px;
+	border: 1px solid var(--semantic-color-border-primary);
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+}
+
+.rcarmo-pt-restore-label {
+	line-height: 1;
+}
+
+/* Active file drag-over outline on `[data-terminal]` (`TerminalDropPastePreference`). */
+[data-terminal][data-powertoys-drop-active="true"] {
+	outline: 2px dashed var(--semantic-color-accent-primary, #3683aa);
+	outline-offset: -3px;
+}
+
+@media (forced-colors: active) {
+	[data-powertoys-composer-handle]::before {
+		background: ButtonText;
+		forced-color-adjust: none;
+	}
+
+	[data-powertoys-composer-handle]:hover::before,
+	[data-powertoys-composer-handle][data-dragging]::before,
+	[data-powertoys-composer-handle]:focus-visible::before {
+		background: Highlight;
+	}
+}
+
+[data-powertoys-upload-note] {
+	flex: none;
+	color: var(--semantic-color-text-negative);
+	font: var(--semantic-typography-body-secondary);
+}
+
+/* The built-in Terminals pane exposes these hooks. Leave its phone switcher and its
+   window/close controls in place, rather than moving DOM nodes or rebuilding the list. */
+[data-powertoys-horizontal-terminal-tabs] [data-terminals-pane]:not([data-narrow]) > :has(> [data-terminals-list]) {
+	flex-direction: column-reverse;
+}
+
+[data-powertoys-horizontal-terminal-tabs] [data-terminals-pane] [data-terminals-splitter] {
+	display: none;
+}
+
+[data-powertoys-horizontal-terminal-tabs] [data-terminals-pane] [data-terminals-list] {
+	flex-direction: row-reverse;
+	align-items: center;
+	inline-size: auto;
+	min-inline-size: 0;
+	max-inline-size: none;
+	min-block-size: var(--semantic-dimension-size-medium);
+	padding-inline: var(--semantic-dimension-space-padding-x-small);
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+}
+
+[data-powertoys-horizontal-terminal-tabs] [data-terminals-pane] [data-terminals-list] > [role="tree"] {
+	display: flex;
+	flex: 1 1 0;
+	flex-direction: row;
+	min-inline-size: 0;
+	padding-inline-end: 0;
+	overflow: auto hidden;
+}
+
+[data-powertoys-horizontal-terminal-tabs] [data-terminals-pane] [data-terminals-item] {
+	flex: none;
+	max-inline-size: min(14rem, 55cqi);
+}
+
+/* Keep the drawer's flexible spacer after the Pi logo and active-agents group. */
+[data-coding-drawer]
+	[data-coding-rail-foot]
+	> [data-coding-pi-mark]:has(+ [data-rcarmo-rail-foot-slot="powertoys-active-agents"]) {
+	margin-inline-end: 0;
+}
+
+[data-coding-drawer]
+	[data-coding-rail-foot]
+	> [data-coding-pi-mark]
+	+ [data-rcarmo-rail-foot-slot="powertoys-active-agents"] {
+	margin-inline-end: auto;
+}
+
+/* Only paint the native location SVG’s path. The path uses the computer glyph’s view box,
+   so an unrecognised host icon keeps its own drawing, size, focus ring and hit area. */
+@supports (d: path("M0 0")) {
+	@media (forced-colors: none) {
+		[data-powertoys-hydra-glyph]
+			+ button:is([data-sessions-location], [data-sessions-where])
+			> svg[aria-hidden="true"][viewBox="0 -960 960 960"]
+			> path[d^="M48-144v-72h864v72H48Z"]:only-child {
+			d: path(
+				"M160 -700 V-580 L480 -400 L800 -580 V-700 M480 -700 V-260 M320 -260 H640 Q680 -260 680 -220 V-140 Q680 -100 640 -100 H320 Q280 -100 280 -140 V-220 Q280 -260 320 -260 Z M123 -780 H197 M443 -780 H517 M763 -780 H837"
+			);
+			fill: none;
+			stroke: currentColor;
+			stroke-width: 44;
+			stroke-linecap: round;
+			stroke-linejoin: round;
+		}
+	}
+}

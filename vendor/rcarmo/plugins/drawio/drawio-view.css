@@ -1,0 +1,46 @@
+.drawio-view {
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	height: 100%;
+	min-height: min(60vh, 30rem);
+}
+.drawio-view iframe {
+	/* The embedding element's scheme drives prefers-color-scheme inside the sandbox. */
+	color-scheme: inherit;
+	flex: 1;
+	width: 100%;
+	min-height: 0;
+	border: 0;
+}
+.drawio-note {
+	margin: 0;
+	padding: 0.5rem 0.75rem;
+}
+.drawio-image {
+	display: block;
+	max-width: 100%;
+	max-height: 70vh;
+	margin-inline: auto;
+	object-fit: contain;
+}
+.drawio-toolbar,
+.drawio-page-picker {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+.drawio-toolbar {
+	flex-wrap: wrap;
+	padding-inline: var(--semantic-dimension-space-padding-small);
+}
+.drawio-toolbar > .drawio-note {
+	padding-inline: 0;
+}
+.drawio-page-picker,
+.drawio-page-picker [role="combobox"] {
+	min-inline-size: 0;
+}
+.drawio-status output:empty {
+	display: none;
+}

@@ -1,0 +1,80 @@
+# Reusable components
+
+Use a host control when it handles the interaction. For behaviour specific to this catalogue, check [shared source](#shared-source) before adding a local component.
+
+## Host controls
+
+Import Pi Roam controls from `@earendil-works/pi-roam/v1/web` and Elanor controls from `@earendil-works/elanor-react`. The host supplies both packages. Leave them out of plugin runtime dependencies.
+
+| Task | Control | Example |
+| --- | --- | --- |
+| Name a screen in a pane | Pi Roam `TitleRow`. Omit a repeated heading when the session tab or phone strip already names the pane. | [System Map](../plugins/systemmap/spec.web.tsx), [Usage](../plugins/usage/web.tsx) |
+| Space a group of controls | Elanor `Stack` with a named `gap`. | [Editor preferences](../plugins/editor/web.tsx) |
+| Group settings | Pi Roam `RowList` with `CheckRow` for a tick box, `PickRow` for a choice and `ValueRow` for a value or embedded control. Use `RowNote` for guidance. | [Editor](../plugins/editor/web.tsx) |
+| Filter a list as the person types | Pi Roam `SearchField`. Supply a translated `clearLabel` and set `autoFocus={false}` if opening the pane should leave focus elsewhere. | [Themes](../plugins/themes/web.tsx), [resource cards](resource-dashboard/resource-section.tsx) |
+| Show a small set of choices side by side | Elanor `SegmentedControl`. For a compact list of view targets, [TargetPicker](target-picker/README.md) uses Elanor `Dropdown`. | [Usage time ranges](../plugins/usage/web.tsx), [Viewer backdrops](../plugins/viewer/backdrop-picker.tsx) |
+| Label a form control | Elanor `Field.Root` and `Field.Label` with `Input` or `TextArea`. Use `Field.Control` with `type="number"` for native numeric validation. Give a group of controls a `fieldset` and `legend`. | [Telemetry ports](../plugins/telemetry/web.tsx), [refresh interval](resource-dashboard/refresh-field.tsx) |
+| Run an action | Elanor `Button` for text or `IconButton` with a translated `aria-label` for an icon or symbol. | [Office zoom controls](../plugins/office/office-controls.tsx) |
+| Confirm a destructive action | Pi Roam `ConfirmPopover` for a row action or `ConfirmSheet` when there is no row to anchor it to. | [Remove a task](../plugins/scheduler/scheduler-pane.tsx), [clear the delivery log](../plugins/notify/notify-pane.tsx) |
+| Show indeterminate loading | Use Elanor `Button` with `pending` for actions; use Pi Roam’s `WorkingMark` from `@earendil-works/pi-roam/v1/web/transcript` for data loads, or [Loading status](loading-status/README.md) to add a label. | [Usage](../plugins/usage/web.tsx), [Draw.io](../plugins/drawio/drawio-view.tsx) |
+| Show why content is missing | Pi Roam `ErrorLine` for a failed action or `NotAvailable` for unavailable content. Use Elanor `EmptyState` for a view with no content. | [Viewer](../plugins/viewer/viewer-view.tsx) |
+| Edit collaborative plain text or Markdown | Pi Roam `TextEditor` with `useCollabText`. | [Host component source](https://github.com/earendil-works/pi/blob/v1.11.0/apps/roam/src/api/v1/web/text-editor.ts) |
+
+### Search and path completion
+
+`SearchField` limits query length. [Office](../plugins/office/office-controls.tsx) uses Elanor `Search` for long document queries. [Dream](../plugins/dream/dream-pane.tsx) uses it to submit a search explicitly. [Webterm](../plugins/webterm/webterm-view.tsx) handles Enter and Shift+Enter to step through matches and Escape to return to the terminal. Use [WorkspacePathFinder](workspace-finder/README.md) for path completion.
+
+### Menus, popovers and focus
+
+Import `Menu`, `ContextMenu` and `Popover` from Pi Roam. The wrappers close on browser history changes and keep key presses out of the underlying view. Let the root manage its own state unless the caller needs to open or close it. For a controlled popup, [System Map](../plugins/systemmap/send-to-agent.web.tsx) passes the result of `usePopup()` to `<Popover.Root popup={popup}>`.
+
+After a destructive action, return focus to the trigger if it still exists. If it disappeared, focus the next row or a heading. Test cancellation, refusal, retry and repeated clicks while the request is pending.
+
+### Select All in a read-only pane
+
+Mark the visible content with `data-selectable` and enable both `user-select: text` and `-webkit-user-select: text`. The host command acts in the focused pane. Leave inputs, editors, toolbars and hidden content outside the region. See [Viewer text and Markdown](../plugins/viewer/viewer-view.tsx) and the [Notify log](../plugins/notify/notify-pane.tsx).
+
+## Shared source
+
+[Browse component previews and entry points](https://rcarmo.github.io/pi-roam-plugins/components/) or [read the generated index as JSON](https://rcarmo.github.io/pi-roam-plugins/components/index.json). The catalogue build finds each component in this directory. The plugin owns permissions, navigation and actions. Import shared source without enabling another plugin.
+
+- [Personal dashboard layout](resource-dashboard/README.md#save-a-persons-layout): section disclosure and pinned-first cards in Proxmox and Portainer.
+- [Dashboard byte readings](resource-dashboard/README.md#format-byte-readings): choose a unit for each RAM, storage or transfer reading in Proxmox and Portainer.
+- [Outbound HTTP](outbound-http/README.md): pin draft addresses, bound HTTP reads and run raw request batches on the Proxmox and Portainer servers.
+- [Pane read cache](pane-read-cache/README.md): share matching reports, histories and pending reads across authorised pane instances.
+- [Rail slots](rail-slot/README.md): mount a dock or a single footer control in the Coding rail.
+- [Saved connection guard](saved-connection/README.md): guard server transport attempts and replies against connection edits in Proxmox and Portainer.
+- [Worker write target](write-target/README.md): `resolveWriteTarget` prepares new or replacement files in Draw.io and Office.
+
+### Publish a component
+
+Keep the component’s adoption guide and example together. Add a `README.md` with a title, an opening paragraph, an example, any required permissions and a test. Put the site-only declaration in `preview/index.ts` next to the guide. For example:
+
+```ts
+export default {
+    group: "inspect",
+    summary: "Show a measurement with its unit.",
+    entry: "Web: [`Reading`](reading.tsx).",
+    caption: "A missing reading differs from zero.",
+    html: "<dl><dt>CPU</dt><dd>Not reported</dd></dl>",
+};
+```
+
+Choose `choose`, `inspect`, `collaborate` or `integrate` for the task group. Entry links resolve from the component directory. Use fictional data and meaningful initial HTML. Keep examples independent of sessions, service calls, real files and credentials. Reuse pure helpers when available. Don’t load the host to demonstrate a control.
+
+For an interactive example, export a default function taking the example’s `HTMLElement` from `preview/client.ts`. Query inside that element. Put optional styles in `preview/style.css`, scoped to the example, and use the catalogue’s scheme-aware tokens. See the [sparkline declaration](sparkline/preview/index.ts) and [sample inspector](sparkline/preview/client.ts). Never import preview files into plugin code.
+
+Run `bun run build:site` and `bun run test:repo`. CI discovers each folder, checks the declaration and entry links, derives consumers from relative TypeScript imports starting at the plugin facets, and publishes the gallery and JSON index. It does not write generated files back to `main`. There is no separate list of components to edit. The gallery shows examples of behaviour, not live Pi Roam sessions. Test the actual controls through their consumers.
+
+## Candidates to extract
+
+Use the linked plugin code as a reference, not as a shared import.
+
+- **Pane-close requests.** [Editor](../plugins/editor/pane-close.worker.ts), [Viewer](../plugins/viewer/pane-close.worker.ts), and [Plan](../plugins/plan/pane-close.worker.ts) use the same event-and-admission pattern. A helper could handle request sequencing and session admission while each plugin defines which tabs it can close.
+
+When you extract a component, document which permissions and actions the consumer must supply. Cover the shared behaviour in each consumer’s tests.
+
+## Shared wire contracts
+
+- [`plan-contract.ts`](plan-contract.ts) defines `SessionPlan` for the [Plan](../plugins/plan/) worker and [Goals](../plugins/goals/) reader. Goals uses the same wire contract without loading Plan as a runtime dependency. Plan owns access checks.
+- [`usage-contract.ts`](usage-contract.ts) defines the Usage v1 session feed and its schemas. [Dream](../plugins/dream/) can report consolidation tokens when [Usage](../plugins/usage/) is running without requiring it to load. Usage owns feed admission.

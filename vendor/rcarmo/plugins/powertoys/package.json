@@ -1,0 +1,50 @@
+{
+	"name": "@rcarmo/pi-roam-plugin-powertoys",
+	"version": "0.7.32",
+	"description": "Choose which remote links and local images to preview in the timeline. Filter the model picker, monitor system resources, inspect session timing, dictate into drafts and customise panes, terminals, the compose box and browser titles.",
+	"type": "module",
+	"license": "MIT",
+	"keywords": [
+		"pi-roam-plugin"
+	],
+	"homepage": "https://rcarmo.github.io/pi-roam-plugins/plugins/powertoys/",
+	"exports": {
+		"./contract": "./contract.ts",
+		"./contract.web": "./contract.web.ts"
+	},
+	"engines": {
+		"node": ">=26.15.1"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-roam": "^1.10.0"
+	},
+	"devDependencies": {
+		"@earendil-works/pi-roam": "^1.11.0"
+	},
+	"roam": {
+		"owner": "rcarmo",
+		"contributors": [
+			"PepijnSenders"
+		],
+		"tags": [
+			"allowlist",
+			"composer",
+			"dictation",
+			"images",
+			"links",
+			"models",
+			"powertoys",
+			"timing",
+			"title",
+			"trace",
+			"ux",
+			"waterfall"
+		]
+	},
+	"dependencies": {
+		"@earendil-works/pi-images": "0.1.1",
+		"htmlparser2": "12.0.0",
+		"image-size": "2.4.0",
+		"ipaddr.js": "2.5.0"
+	}
+}

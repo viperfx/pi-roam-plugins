@@ -1,0 +1,37 @@
+{
+	"name": "@rcarmo/pi-roam-plugin-gitea",
+	"version": "0.2.11",
+	"description": "Track recent issues, pull requests and daily activity on a self-hosted Gitea instance, and manage repositories.",
+	"type": "module",
+	"license": "MIT",
+	"keywords": [
+		"pi-roam-plugin"
+	],
+	"homepage": "https://rcarmo.github.io/pi-roam-plugins/plugins/gitea/",
+	"exports": {
+		"./contract": "./contract.ts",
+		"./contract.web": "./contract.web.ts"
+	},
+	"engines": {
+		"node": ">=26.15.1"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-roam": "^1.10.0"
+	},
+	"devDependencies": {
+		"@earendil-works/pi-roam": "^1.12.0"
+	},
+	"roam": {
+		"owner": "rcarmo",
+		"contributors": [],
+		"tags": [
+			"activity",
+			"charts",
+			"gitea",
+			"homelab",
+			"issues",
+			"pull requests",
+			"repositories"
+		]
+	}
+}

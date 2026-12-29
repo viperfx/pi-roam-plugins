@@ -1,0 +1,196 @@
+name: Hydra Linux packages
+on:
+  # The provisioning skill is part of the native archive, unlike ordinary docs.
+  pull_request:
+    paths: ['shared/**', 'scripts/lib/stage-plugin.ts', 'tools/hydra/**', 'plugins/hydra/**', '.github/workflows/hydra.yml', '.github/actions/setup-pinned-bun/**', 'package.json', 'bun.lock', 'BUN_VERSION', 'NODE_VERSION', 'LICENSE', '!**/*.md', 'plugins/hydra/skills/hydra-provision/SKILL.md']
+  push:
+    branches: [main]
+    paths: ['shared/**', 'scripts/lib/stage-plugin.ts', 'tools/hydra/**', 'plugins/hydra/**', '.github/workflows/hydra.yml', '.github/actions/setup-pinned-bun/**', 'package.json', 'bun.lock', 'BUN_VERSION', 'NODE_VERSION', 'LICENSE', '!**/*.md', 'plugins/hydra/skills/hydra-provision/SKILL.md']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the tested Hydra packages and tag this main commit.'
+        type: boolean
+        default: false
+
+# Only superseded PR runs compete. Main pushes and manual runs keep separate
+# groups, and the release job still serializes publication by tag.
+concurrency:
+  group: hydra-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  gate:
+    # This workflow releases only from main; tag pushes are not a trigger.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'rcarmo/pi-roam-plugins' && inputs.publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pinned-bun
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: NODE_VERSION
+      - name: Derive the tag from matching package versions
+        id: tag
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          version=$(bun tools/hydra/release.mjs version)
+          printf 'tag=pi-roam-hydra-v%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - run: bun install --ignore-scripts --frozen-lockfile
+      - run: bun run check
+      - run: SELECTED_PLUGINS=hydra bun run test:plugins
+
+  installer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Exercise upgrades, rollback and identity recovery without root
+        run: python3 tools/hydra/test-install.py
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: NODE_VERSION
+      - name: Exercise private delivery helpers without live hosts
+        run: node --test tools/hydra/handoff.test.ts
+
+  build:
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: '1.100.0'
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pinned-bun
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: NODE_VERSION
+      - run: bun install --ignore-scripts --frozen-lockfile
+      - name: Test release checks
+        run: bun test tools/hydra/release.test.mjs
+      - name: Verify the selected user's login environment under systemd
+        run: |
+          set -euo pipefail
+          IFS=: read -r user _ _ gid _ home shell < <(getent passwd "$(id -un)")
+          sudo systemd-run --quiet --collect --wait --pipe \
+            --property="User=$user" --property="Group=$gid" --property='WorkingDirectory=~' \
+            /bin/sh -eu -c 'test "$HOME" = "$1" && test "$PWD" = "$1" && test "$SHELL" = "$2"' \
+            hydra-login-test "$home" "$shell"
+      - name: Build and verify the native archive
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          cargo test --locked --release --manifest-path tools/hydra/Cargo.toml
+          cargo build --locked --release --manifest-path tools/hydra/Cargo.toml --example fixture-relay
+          cargo build --locked --release --manifest-path tools/hydra/Cargo.toml
+          archive="pi-roam-hydra-linux-$ARCH.tar.gz"
+          tools/hydra/pack.sh packages "$ARCH" tools/hydra/target/release/pi-roam-hydra
+          tar -xOzf "packages/$archive" SKILL.md | cmp - plugins/hydra/skills/hydra-provision/SKILL.md
+          (cd packages && sha256sum "$archive" > smoke.sha256)
+          node tools/hydra/smoke.mjs "packages/$archive"
+          node tools/hydra/smoke.mjs "packages/$archive" tools/hydra/target/release/examples/fixture-relay
+          (cd packages && sha256sum --strict -c smoke.sha256)
+      - name: Stage binaries and dependency metadata for the SBOM
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          mkdir sbom-input
+          tar -xzf "packages/pi-roam-hydra-linux-$ARCH.tar.gz" -C sbom-input pi-roam-hydra pi-env
+          cp tools/hydra/Cargo.lock sbom-input/
+          install -Dm644 node_modules/@earendil-works/pi-env/package.json sbom-input/node_modules/@earendil-works/pi-env/package.json
+      - name: Generate SPDX SBOM
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        env:
+          SYFT_SELECT_CATALOGERS: "+javascript-package-cataloger"
+        with:
+          path: sbom-input
+          format: spdx-json
+          output-file: packages/pi-roam-hydra-linux-${{ matrix.arch }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: hydra-linux-${{ matrix.arch }}-attempt-${{ github.run_attempt }}
+          path: |
+            packages/pi-roam-hydra-linux-${{ matrix.arch }}.tar.gz
+            packages/smoke.sha256
+            packages/pi-roam-hydra-linux-${{ matrix.arch }}.spdx.json
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  release:
+    needs: [gate, build, installer]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: hydra-release-${{ needs.gate.outputs.tag }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: hydra-linux-x64-attempt-${{ github.run_attempt }}
+          path: incoming/x64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: hydra-linux-arm64-attempt-${{ github.run_attempt }}
+          path: incoming/arm64
+      - name: Check and collect the tested packages
+        run: |
+          set -euo pipefail
+          mkdir dist
+          for arch in x64 arm64; do
+            archive="pi-roam-hydra-linux-$arch.tar.gz"
+            sbom="pi-roam-hydra-linux-$arch.spdx.json"
+            (cd "incoming/$arch" && sha256sum "$archive" | cmp - smoke.sha256)
+            test -s "incoming/$arch/$sbom"
+            cp -- "incoming/$arch/$archive" "incoming/$arch/$sbom" dist/
+          done
+          (cd dist && sha256sum pi-roam-hydra-linux-{x64,arm64}.{tar.gz,spdx.json} > SHA256SUMS)
+      - name: Publish the verified assets
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.gate.outputs.tag }}
+        run: |
+          set -euo pipefail
+          ref="refs/tags/$RELEASE_TAG"
+          target=$(git ls-remote --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$ref" | cut -f1)
+          if [ -z "$target" ]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="$ref" -f sha="$GITHUB_SHA" --silent
+          elif [ "$target" != "$GITHUB_SHA" ]; then
+            echo 'This Hydra version is already tagged at another commit. Bump the version; do not move the tag.' >&2
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "$RELEASE_TAG" --generate-notes --latest=false \
+            pi-roam-hydra-linux-{x64,arm64}.{tar.gz,spdx.json} SHA256SUMS

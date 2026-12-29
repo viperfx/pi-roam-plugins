@@ -1,0 +1,10 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "rcarmo.telemetry",
+	"version": "0.3.7",
+	"title": "Telemetry",
+	"description": "Remote Carbon TCP and VictoriaMetrics/Graphite exporter and multi-instance query backend for rcarmo.usage.",
+	"icon": "steps",
+	"requires": ["pi.chrome", "pi.commands", "pi.harness", "pi.preferences", "pi.transcript", "rcarmo.usage"],
+	"default": "off"
+}

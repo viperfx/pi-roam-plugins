@@ -1,0 +1,12 @@
+.draft {
+	font: var(--semantic-typography-code-primary);
+	color: var(--semantic-color-text-code);
+}
+.demo .draft strong {
+	color: var(--semantic-color-text-code-keyword);
+	font-size: 1.3em;
+	font-weight: 650;
+}
+.draft span {
+	color: var(--semantic-color-text-code-punctuation);
+}

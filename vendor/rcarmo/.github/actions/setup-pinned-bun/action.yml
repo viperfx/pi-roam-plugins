@@ -1,0 +1,32 @@
+name: Set up pinned Bun
+description: Install and verify the Bun version in BUN_VERSION.
+
+runs:
+  using: composite
+  steps:
+    - name: Read BUN_VERSION
+      id: pin
+      shell: bash
+      run: |
+        set -euo pipefail
+        version=$(cat "$GITHUB_WORKSPACE/BUN_VERSION")
+        if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo 'BUN_VERSION must contain an exact Bun release version (major.minor.patch).' >&2
+          exit 1
+        fi
+        printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: ${{ steps.pin.outputs.version }}
+    - name: Verify the installed Bun version
+      shell: bash
+      env:
+        EXPECTED_BUN_VERSION: ${{ steps.pin.outputs.version }}
+      run: |
+        set -euo pipefail
+        actual=$(bun --version)
+        if [[ "$actual" != "$EXPECTED_BUN_VERSION" ]]; then
+          printf 'Expected Bun %s from BUN_VERSION, got %s.\n' "$EXPECTED_BUN_VERSION" "$actual" >&2
+          exit 1
+        fi
+        printf 'Using Bun %s from BUN_VERSION.\n' "$actual"

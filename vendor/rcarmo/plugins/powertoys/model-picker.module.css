@@ -1,0 +1,209 @@
+/* Shared picker styles, followed by the allowlist transfer panes. */
+
+.picker {
+	display: inline-flex;
+	margin: 0;
+	border: 0;
+	padding: 0;
+	flex: 0 1 auto;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+	max-inline-size: 100%;
+}
+
+.model {
+	flex: 0 1000 auto;
+	min-inline-size: 0;
+}
+
+.thinking {
+	flex: 0 1 auto;
+	min-inline-size: 0;
+}
+
+.field {
+	inline-size: auto;
+}
+
+.ghost {
+	font: var(--semantic-typography-ui-secondary);
+	letter-spacing: var(--semantic-typography-ui-secondary-letter-spacing);
+}
+
+.ghost.text {
+	padding-inline: var(--semantic-dimension-space-control-padding-inline-small);
+}
+
+.modelLabel,
+.rowLabel {
+	display: flex;
+	align-items: center;
+	min-inline-size: 0;
+	column-gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.modelName {
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.modelProvider,
+.notAvailable {
+	flex: 0 1000 auto;
+	min-inline-size: 0;
+	overflow: hidden;
+	color: var(--semantic-color-text-secondary);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+@container (inline-size <= 40rem) {
+	.ghost .modelProvider {
+		display: none;
+	}
+
+	.ghost .levelFull {
+		display: none;
+	}
+
+	.ghost .levelShort {
+		display: inline;
+	}
+}
+
+.levelShort {
+	display: none;
+}
+
+.sheet {
+	display: flex;
+	flex-direction: column;
+	max-block-size: min(calc((100dvh - var(--drawer-keyboard-inset, 0px)) * 0.6), 36rem);
+}
+
+.rowLabel .modelProvider,
+.sheet .provider {
+	flex-shrink: 0;
+	max-inline-size: 50%;
+}
+
+.option > :last-child {
+	align-self: center;
+}
+
+.provider {
+	color: var(--semantic-color-text-secondary);
+}
+
+.none {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding: var(--semantic-dimension-space-padding-medium);
+}
+
+.noneActions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.row {
+	position: static;
+	justify-content: flex-end;
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	padding-inline: 0;
+	background: none;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.row::after {
+	position: absolute;
+	inset: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	content: "";
+}
+
+@media (hover: hover) {
+	.row:hover::after {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+}
+
+.row:active::after {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+.row:focus-visible {
+	border-color: transparent;
+	outline: none;
+}
+
+.row:focus-visible::after {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+	outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-halo));
+}
+
+.noModel {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	inline-size: 100%;
+	min-block-size: var(--semantic-dimension-size-large);
+	padding-inline: calc(
+		var(--semantic-dimension-space-padding-x-small) +
+		var(--semantic-dimension-space-control-padding-inline-small)
+	);
+	border: 0;
+	border-block-end: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+	background: none;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+	text-align: start;
+	cursor: pointer;
+}
+
+@media (hover: hover) {
+	.noModel:hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+}
+
+.noModel:active {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+.noModel:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+	outline-offset: calc(-1 * var(--semantic-dimension-border-width-focus-halo));
+}
+
+.noModel > svg {
+	inline-size: var(--semantic-dimension-size-icon);
+	block-size: var(--semantic-dimension-size-icon);
+}
+
+/* -------------------------------------------------------------------------
+ * Dual-list active-model allowlist transfer UI (`Your preferences -> PowerToys`)
+ * ------------------------------------------------------------------------- */
+
+.allowlistSection {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding-block-start: var(--semantic-dimension-space-padding-x-small);
+}
+
+.sectionTitle {
+	margin: 0;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+	font-weight: 600;
+}

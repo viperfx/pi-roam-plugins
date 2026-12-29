@@ -1,0 +1,143 @@
+.group {
+	user-select: none;
+	grid-column: 1 / -1;
+	grid-row: 3;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	inline-size: 100%;
+	min-inline-size: 0;
+	margin-block-start: var(--semantic-dimension-space-gap-small);
+}
+.group:empty {
+	display: none;
+}
+[data-transcript-user="own"] > .group {
+	justify-content: flex-end;
+}
+.card {
+	display: flex;
+	box-sizing: border-box;
+	align-items: center;
+	min-inline-size: 0;
+	gap: var(--semantic-dimension-space-gap-small);
+	--preview-card-padding: var(--semantic-dimension-space-padding-small);
+	--preview-card-max: calc(153.6px + 2 * var(--preview-card-padding) + 2px);
+	max-inline-size: min(100%, var(--preview-card-max));
+	padding: var(--preview-card-padding);
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	text-decoration: none;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+}
+.card:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+.card:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-halo);
+}
+.coverCard {
+	inline-size: var(--preview-card-max);
+	flex-direction: column;
+	align-items: stretch;
+}
+.coverImage {
+	inline-size: 100%;
+	aspect-ratio: 40 / 21;
+	object-fit: scale-down;
+	border-radius: var(--semantic-dimension-radius-small);
+}
+.coverImage[hidden] {
+	display: none;
+}
+.body {
+	display: grid;
+	min-inline-size: 0;
+	gap: 2px;
+}
+.body > * {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	min-inline-size: 0;
+}
+.body > span {
+	font: var(--semantic-typography-ui-tertiary);
+	color: var(--semantic-color-text-secondary);
+}
+.host {
+	direction: ltr;
+	unicode-bidi: isolate;
+}
+
+.previewTooltip {
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	white-space: normal;
+	overflow-wrap: anywhere;
+	user-select: text;
+	overscroll-behavior: contain;
+}
+.previewTooltip p {
+	margin: 0;
+	font: inherit;
+	color: inherit;
+}
+.previewTooltip .previewDetail {
+	color: var(--semantic-color-text-secondary);
+}
+
+/* Compact Pi's own image grids without replacing the gallery triggers, overlay or viewer. */
+[data-powertoys-local-images] [data-transcript] [data-transcript-images]:not(:has([data-transcript-image-failed])) {
+	display: flex;
+	flex-wrap: wrap;
+	inline-size: fit-content;
+	container-type: normal;
+}
+[data-powertoys-local-images]
+	[data-transcript]
+	[data-transcript-images]:not(:has([data-transcript-image-failed]))
+	> [data-image-grid-item],
+.local,
+.thumbnail {
+	flex: none;
+	min-block-size: 0;
+	inline-size: 61.44px;
+	max-inline-size: 100%;
+	aspect-ratio: 3 / 2;
+}
+.thumbnail {
+	max-inline-size: max(0px, calc(100% - var(--semantic-dimension-space-gap-small)));
+	object-fit: cover;
+	border-radius: var(--semantic-dimension-radius-small);
+}
+[data-powertoys-local-images]
+	[data-transcript]
+	[data-transcript-images]:not(:has([data-transcript-image-failed]))
+	[data-transcript-image] {
+	position: absolute;
+	min-block-size: 0;
+	block-size: 100%;
+	max-block-size: none;
+	object-fit: cover;
+}
+.local {
+	display: block;
+	cursor: pointer;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	border-radius: var(--semantic-dimension-radius-small);
+	overflow: hidden;
+}
+.local img {
+	display: block;
+	inline-size: 100%;
+	block-size: 100%;
+	object-fit: cover;
+}
+.local:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-halo);
+}

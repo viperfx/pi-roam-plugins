@@ -1,0 +1,18 @@
+@import "../path-typeahead.module.css";
+[data-example="workspace-finder"] .demo {
+	padding-block-start: var(--semantic-dimension-space-padding-x-small);
+}
+[data-example="workspace-finder"] .path-list {
+	position: static;
+}
+.path-list button {
+	width: 100%;
+	background: none;
+	border: none;
+	text-align: left;
+}
+.path-list mark {
+	background: transparent;
+	color: var(--semantic-color-text-link);
+	font-weight: 600;
+}

@@ -1,0 +1,655 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { invalid, PluginError } from "@earendil-works/pi-roam/v1";
+import type { Sealed } from "@earendil-works/pi-roam/v1/server/secrets";
+import {
+	ApiError,
+	type Collected,
+	GiteaApi,
+	inspectCertificate,
+	normalizeOrigin,
+	type Trust,
+	type Write,
+} from "./api.ts";
+import {
+	DAY,
+	type Daily,
+	type DiffTarget,
+	type Feed,
+	type Repo,
+	recentActivity,
+	type Selection,
+	type Settings,
+	type Snapshot,
+} from "./contract.ts";
+import { messages } from "./messages.ts";
+import { giteaPlugin } from "./plugin.ts";
+import { operatorCa } from "./trust.ts";
+
+export type Vault = { seal(value: Uint8Array): Promise<Sealed>; unseal(value: Sealed): Promise<Uint8Array> };
+type Connection = { origin: string; account: string; binding: string; sealed: Sealed; ca?: string };
+type Disk = {
+	connection: Connection | null;
+	settings: Settings;
+	settingsRevision: number;
+	activityVersion?: number;
+	last: number;
+	rows: Repo[];
+	failed: string[];
+};
+type Client = Pick<GiteaApi, "account" | "collect" | "discover" | "write" | "publicItem" | "details" | "diff"> & {
+	readonly rateUntil?: number;
+};
+const hour = 3_600_000;
+const ACTIVITY_VERSION = 1;
+const defaults = (): Settings => ({ repos: [], enabled: true, start: 0, end: 0 });
+const zero = (): Disk => ({
+	connection: null,
+	settings: defaults(),
+	settingsRevision: 0,
+	activityVersion: ACTIVITY_VERSION,
+	last: 0,
+	rows: [],
+	failed: [],
+});
+const keyFor = (name: string) => name.toLowerCase();
+const metadataConflict = () =>
+	new PluginError(
+		giteaPlugin.id("metadata-conflict"),
+		"Repository metadata changed. Review the current values before saving.",
+		{ message: messages.message("editConflict") },
+	);
+const utcDay = (at: number) => Math.floor(at / DAY) * DAY;
+
+export function due({ enabled, repos, start, end }: Settings, last: number, now: number) {
+	const time = new Date(now);
+	const h = time.getHours();
+	const inside = start === end || (start < end ? h >= start && h < end : h >= start || h < end);
+	// Subtract elapsed minutes rather than rounding epoch time; schedules follow local DST and fractional offsets.
+	const boundary = now - time.getMinutes() * 60_000 - time.getSeconds() * 1000 - time.getMilliseconds();
+	return enabled && repos.length > 0 && inside && (!last || last < boundary);
+}
+
+export function rowFor(now: number, find: Collected, previous?: Repo): Repo {
+	const today = utcDay(now);
+	const prior = new Map(previous?.days.map((day) => [day.day, day]));
+	const days: Daily[] = Array.from({ length: 30 }, (_, index) => {
+		const day = today - (29 - index) * DAY;
+		const old = prior.get(day);
+		const stars = day === today ? find.stars : (old?.stars ?? null);
+		const observed = day === today ? find.stars !== null : (old?.observed ?? false);
+		const created = find.items.filter((item) => utcDay(item.created) === day);
+		return {
+			day,
+			stars,
+			observed,
+			issues: find.partial ? null : created.filter((item) => !item.pr).length,
+			pulls: find.partial ? null : created.filter((item) => item.pr).length,
+			commits: find.commitTimes ? find.commitTimes.filter((at) => utcDay(at) === day).length : null,
+		};
+	});
+	const commits = find.code.commits.status === "failed" ? previous?.commits : find.commits;
+	const pushes = find.code.pushes.status === "failed" ? previous?.pushes : find.pushes;
+	const feed = (current: Feed, last: number | undefined): Feed =>
+		current.status === "failed" && last !== undefined ? { ...current, at: last } : current;
+	return {
+		name: find.repo.name,
+		description: find.repo.description,
+		website: find.repo.website,
+		public: find.repo.public,
+		at: now,
+		active: Math.max(
+			0,
+			...find.items.map(({ updated }) => updated),
+			...(commits?.rows.map(({ at }) => at) ?? []),
+			...(pushes?.rows.map(({ at }) => at) ?? []),
+			...(find.releases?.map(({ at }) => at) ?? []),
+		),
+		partial: find.partial,
+		clipped: find.items.length > 300,
+		items: find.items.slice(0, 300),
+		code: {
+			commits: feed(find.code.commits, previous?.code?.commits.at ?? (previous?.commits ? previous.at : undefined)),
+			pushes: feed(find.code.pushes, previous?.code?.pushes.at),
+		},
+		...(commits && { commits }),
+		...(pushes && { pushes }),
+		...(find.releases && { releases: find.releases }),
+		days,
+	};
+}
+
+export class Store {
+	readonly listeners = new Set<(state: Snapshot) => void>();
+	readonly file: string;
+	readonly #trustFile: string;
+	#disk: Disk;
+	#busy = false;
+	#changing = false;
+	#writing = false;
+	#reading = 0;
+	#listing?: Promise<string[]>;
+	#available = new Set<string>();
+	#catalogUntil = 0;
+	#reloadAfter = 0;
+	#manualAfter = 0;
+	#rateUntil = 0;
+	#selection = 0;
+	#fresh = new Set<string>();
+	#active = new AbortController();
+	state: Snapshot;
+
+	readonly #client: (origin: string, token: string, ca?: Trust) => Client;
+
+	constructor(
+		dir: string,
+		client: (origin: string, token: string, ca?: Trust) => Client = (o, t, ca) => new GiteaApi(o, t, undefined, ca),
+		now = Date.now(),
+	) {
+		this.#client = client;
+		mkdirSync(dir, { recursive: true, mode: 0o700 });
+		this.file = join(dir, "tracker.json");
+		this.#trustFile = join(dir, "trust.json");
+		try {
+			this.#disk = JSON.parse(readFileSync(this.file, "utf8"));
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+			this.#disk = zero();
+		}
+		this.state = this.#snapshot(now);
+	}
+
+	#snapshot(now: number): Snapshot {
+		const { connection, settings, last, failed, rows } = this.#disk;
+		return {
+			origin: connection?.origin ?? "",
+			account: connection?.account ?? "",
+			binding: connection?.binding ?? "",
+			settings,
+			settingsRevision: this.#disk.settingsRevision ?? 0,
+			last,
+			failed,
+			busy: this.#busy,
+			rateUntil: this.#rateUntil,
+			customCa: Boolean(connection?.ca),
+			zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+			rows: rows
+				.filter((row) => row.at >= now - 30 * DAY)
+				.map((row) => ({
+					...recentActivity(row, now),
+					clipped: row.clipped ?? false,
+					public: row.public === true && this.#fresh.has(keyFor(row.name)) && now - row.at < hour,
+				})),
+		};
+	}
+
+	#publish(now = Date.now()) {
+		this.state = this.#snapshot(now);
+		for (const listener of this.listeners) listener(this.state);
+	}
+
+	#commit(disk: Disk, now = Date.now()) {
+		writeFileSync(`${this.file}.tmp`, JSON.stringify(disk), { mode: 0o600 });
+		renameSync(`${this.file}.tmp`, this.file);
+		this.#disk = disk;
+		this.#publish(now);
+	}
+
+	close() {
+		this.#active.abort();
+	}
+
+	#replace(connection: Connection | null) {
+		this.#commit({ ...zero(), connection });
+		this.#active.abort();
+		this.#active = new AbortController();
+		this.#busy = false;
+		this.#writing = false;
+		this.#listing = undefined;
+		this.#available.clear();
+		this.#fresh.clear();
+		this.#catalogUntil = this.#reloadAfter = this.#manualAfter = this.#rateUntil = 0;
+		this.#selection++;
+		this.#publish();
+	}
+
+	async connect(
+		origin: string,
+		token: string,
+		vault: Vault,
+		binding: string,
+		signal?: AbortSignal,
+		allowInsecureTls = false,
+	) {
+		if ((this.#disk.connection?.binding ?? "") !== binding)
+			throw invalid("args", "The Gitea connection changed. Open the action again.");
+		if (this.#writing || this.#changing) throw invalid("args", "Wait for the current Gitea change to finish.");
+		this.#changing = true;
+		try {
+			const canonical = normalizeOrigin(origin);
+			if (!/^[!-~]{1,4096}$/.test(token)) throw new Error("Invalid token");
+			const check = signal ? AbortSignal.any([signal, this.#active.signal]) : this.#active.signal;
+			const authority = operatorCa(this.#trustFile, canonical);
+			const certificate =
+				!authority && allowInsecureTls ? (await inspectCertificate(canonical, check)).ca : undefined;
+			const client = this.#client(canonical, token, authority ?? certificate);
+			const account = await client.account(check);
+			if ((this.#disk.connection?.binding ?? "") !== binding)
+				throw invalid("args", "The Gitea connection changed. Open the action again.");
+			const value = new TextEncoder().encode(JSON.stringify({ origin: canonical, account, token, ca: certificate }));
+			try {
+				const sealed = await vault.seal(value);
+				check.throwIfAborted();
+				if ((this.#disk.connection?.binding ?? "") !== binding)
+					throw invalid("args", "The Gitea connection changed. Open the action again.");
+				this.#replace({ origin: canonical, account, binding: randomUUID(), sealed, ca: certificate });
+				if (client.rateUntil && client.rateUntil > Date.now()) {
+					this.#rateUntil = client.rateUntil;
+					this.#publish();
+				}
+			} finally {
+				value.fill(0);
+			}
+			return true;
+		} catch {
+			throw invalid(
+				"args",
+				"Could not connect to Gitea. Check the HTTPS origin, certificate, token and account access.",
+			);
+		} finally {
+			this.#changing = false;
+		}
+	}
+
+	disconnect(binding?: string) {
+		this.#connection(binding);
+		if (this.#writing || this.#changing) throw invalid("args", "Wait for the current Gitea change to finish.");
+		this.#replace(null);
+		return true;
+	}
+
+	#connection(binding?: string) {
+		const connection = this.#disk.connection;
+		if (!connection || (binding !== undefined && binding !== connection.binding))
+			throw invalid("args", "The Gitea connection changed. Open the action again.");
+		return connection;
+	}
+
+	#connectedClient(connection: Connection, token: string) {
+		return this.#client(connection.origin, token, operatorCa(this.#trustFile, connection.origin) ?? connection.ca);
+	}
+
+	async #withApi<T>(connection: Connection, vault: Vault, run: (api: Client) => Promise<T>): Promise<T> {
+		const bytes = await vault.unseal(connection.sealed);
+		try {
+			this.#connection(connection.binding);
+			const record = JSON.parse(new TextDecoder().decode(bytes));
+			if (
+				record.origin !== connection.origin ||
+				record.account !== connection.account ||
+				record.ca !== connection.ca ||
+				typeof record.token !== "string"
+			)
+				throw new Error("Credential binding mismatch");
+			const api = this.#connectedClient(connection, record.token);
+			try {
+				return await run(api);
+			} finally {
+				if (
+					this.#disk.connection?.binding === connection.binding &&
+					api.rateUntil &&
+					api.rateUntil > this.#rateUntil
+				) {
+					this.#rateUntil = api.rateUntil;
+					this.#publish();
+				}
+			}
+		} finally {
+			bytes.fill(0);
+		}
+	}
+
+	#rate(error: unknown, binding: string) {
+		if (error instanceof ApiError && error.kind === "rate" && this.#disk.connection?.binding === binding) {
+			this.#rateUntil = Math.max(this.#rateUntil, error.retryAt ?? Date.now() + 60_000);
+			this.#publish();
+		}
+	}
+
+	async discover(vault: Vault, signal?: AbortSignal, force = false) {
+		const connection = this.#connection();
+		const now = Date.now();
+		if (!this.#listing && now < this.#catalogUntil && (!force || now < this.#reloadAfter))
+			return [...this.#available];
+		if (this.#rateUntil > now)
+			throw invalid("args", "Gitea is rate limiting requests. Try again after the listed time.");
+		const active = this.#active.signal;
+		if (!this.#listing) {
+			const job = this.#withApi(connection, vault, (api) => api.discover(active))
+				.then((repos) => {
+					active.throwIfAborted();
+					this.#available = new Set(repos.map(({ name }) => name));
+					this.#catalogUntil = Date.now() + hour;
+					if (force) this.#reloadAfter = Date.now() + 30_000;
+					return [...this.#available];
+				})
+				.catch((error) => {
+					this.#rate(error, connection.binding);
+					throw invalid(
+						"args",
+						"Could not list accessible repositories. Check the Gitea connection and token scopes.",
+					);
+				})
+				.finally(() => {
+					if (this.#listing === job) this.#listing = undefined;
+				});
+			this.#listing = job;
+		}
+		const names = await this.#listing;
+		signal?.throwIfAborted();
+		this.#connection(connection.binding);
+		return names;
+	}
+
+	configure(settings: Settings, binding: string | undefined, revision: number) {
+		this.#connection(binding);
+		if (revision !== (this.#disk.settingsRevision ?? 0))
+			throw invalid("args", "Settings changed. Review the current settings before saving.");
+		const keep = new Set(settings.repos.map(keyFor));
+		if (
+			keep.size !== settings.repos.length ||
+			settings.repos.some(
+				(name) =>
+					!this.#disk.settings.repos.some((tracked) => keyFor(tracked) === keyFor(name)) &&
+					(this.#catalogUntil <= Date.now() ||
+						![...this.#available].some((available) => keyFor(available) === keyFor(name))),
+			)
+		)
+			throw invalid("args", "Choose repositories from the accessible list.");
+		this.#selection++;
+		for (const name of this.#fresh) if (!keep.has(name)) this.#fresh.delete(name);
+		this.#commit({
+			...this.#disk,
+			settings,
+			settingsRevision: (this.#disk.settingsRevision ?? 0) + 1,
+			rows: this.#disk.rows.filter(({ name }) => keep.has(keyFor(name))),
+			failed: this.#disk.failed.filter((name) => keep.has(keyFor(name))),
+		});
+		return true;
+	}
+
+	housekeep(now = Date.now()) {
+		const rows = this.#disk.rows.filter((row) => row.at >= now - 30 * DAY).map((row) => recentActivity(row, now));
+		if (
+			rows.length !== this.#disk.rows.length ||
+			rows.some((row, i) => {
+				const before = this.#disk.rows[i];
+				return (
+					row.items.length !== before?.items.length ||
+					row.commits?.rows.length !== before?.commits?.rows.length ||
+					row.pushes?.rows.length !== before?.pushes?.rows.length ||
+					row.releases?.length !== before?.releases?.length
+				);
+			})
+		)
+			this.#commit({ ...this.#disk, rows }, now);
+	}
+
+	async refresh(manual: boolean, vault: Vault, signal?: AbortSignal, now = Date.now()) {
+		this.housekeep(now);
+		const before = this.#disk;
+		const connection = before.connection;
+		if (!connection || this.#busy || (manual && signal?.aborted) || this.#active.signal.aborted) return false;
+		if (!before.settings.repos.length) return false;
+		if (this.#rateUntil > now) {
+			if (manual) throw invalid("args", "Gitea is rate limiting requests. Try again after the listed time.");
+			return false;
+		}
+		// A pre-push cache needs one full collection at the next allowed tick,
+		// even if 0.2.0 already refreshed this hour. Record the attempt (not
+		// success per feed) so denied or unsupported feeds keep normal pacing.
+		const backfill = before.activityVersion !== ACTIVITY_VERSION && due(before.settings, 0, now);
+		const all = manual || backfill || due(before.settings, before.last, now);
+		const run = all
+			? before.settings.repos
+			: due(before.settings, 0, now)
+				? before.settings.repos.filter(
+						(name) =>
+							!before.rows.some((row) => keyFor(row.name) === keyFor(name)) &&
+							!before.failed.some((failed) => keyFor(failed) === keyFor(name)),
+					)
+				: [];
+		if (!run.length) {
+			this.#publish(now);
+			return false;
+		}
+		if (manual && this.#manualAfter > now) throw invalid("args", "Wait a few seconds before refreshing again.");
+		if (manual) this.#manualAfter = now + 5000;
+		const selection = this.#selection;
+		const active = AbortSignal.any([this.#active.signal, AbortSignal.timeout(90_000), ...(signal ? [signal] : [])]);
+		this.#busy = true;
+		this.#publish(now);
+		try {
+			const outcome = new Map<string, Collected | "lost" | "failed">();
+			try {
+				await this.#withApi(connection, vault, async (api) => {
+					const pending = [...run];
+					await Promise.all(
+						Array.from({ length: Math.min(3, pending.length) }, async () => {
+							for (let name = pending.shift(); name && !active.aborted; name = pending.shift()) {
+								if (this.#rateUntil > now) break;
+								try {
+									outcome.set(name, await api.collect(name, now, active));
+								} catch (error) {
+									this.#rate(error, connection.binding);
+									outcome.set(
+										name,
+										error instanceof ApiError && (error.kind === "denied" || error.kind === "missing")
+											? "lost"
+											: "failed",
+									);
+								}
+							}
+						}),
+					);
+				});
+			} catch {
+				/* An unavailable vault leaves the existing rows stale. */
+			}
+			if (this.#disk.connection?.binding !== connection.binding || selection !== this.#selection || signal?.aborted)
+				return false;
+			const old = new Map(before.rows.map((row) => [keyFor(row.name), row]));
+			const failed = new Map(before.failed.map((name) => [keyFor(name), name]));
+			for (const name of run) {
+				const result = outcome.get(name);
+				if (result && typeof result !== "string") {
+					old.set(keyFor(name), { ...rowFor(now, result, old.get(keyFor(name))), name });
+					failed.delete(keyFor(name));
+					this.#fresh.add(keyFor(name));
+				} else {
+					failed.set(keyFor(name), name);
+					this.#fresh.delete(keyFor(name));
+					if (result === "lost") {
+						old.delete(keyFor(name));
+						for (const available of this.#available)
+							if (keyFor(available) === keyFor(name)) this.#available.delete(available);
+						this.#catalogUntil = 0;
+					}
+				}
+			}
+			this.#commit(
+				{
+					...this.#disk,
+					...(all && { activityVersion: ACTIVITY_VERSION }),
+					last: all ? now : before.last,
+					failed: [...failed.values()],
+					rows: [...old.values()].filter((row) => row.at >= now - 30 * DAY),
+				},
+				now,
+			);
+			return true;
+		} finally {
+			if (this.#disk.connection?.binding === connection.binding) {
+				this.#busy = false;
+				this.#publish(now);
+			}
+		}
+	}
+
+	async write(binding: string, change: Write, vault: Vault, signal?: AbortSignal) {
+		const connection = this.#connection(binding);
+		if (this.#writing || this.#changing) throw invalid("args", "Wait for the current Gitea change to finish.");
+		if (this.#rateUntil > Date.now())
+			throw invalid("args", "Gitea is rate limiting requests. Try again after the listed time.");
+		if (
+			(change.kind === "edit" &&
+				!this.#disk.settings.repos.some((name) => keyFor(name) === keyFor(`${change.owner}/${change.name}`))) ||
+			(change.kind === "fork" &&
+				!this.#disk.settings.repos.some((name) => keyFor(name) === keyFor(change.source ?? "")))
+		)
+			throw invalid("args", "Choose the source repository from your tracked repositories.");
+		if (change.kind === "edit") {
+			const row = this.#disk.rows.find((row) => keyFor(row.name) === keyFor(`${change.owner}/${change.name}`));
+			if (
+				!row ||
+				(change.description !== undefined &&
+					(change.expectedDescription === undefined || row.description !== change.expectedDescription)) ||
+				(change.website !== undefined &&
+					(change.expectedWebsite === undefined || row.website !== change.expectedWebsite))
+			)
+				throw metadataConflict();
+		}
+		this.#writing = true;
+		try {
+			const active = signal ? AbortSignal.any([this.#active.signal, signal]) : this.#active.signal;
+			const result = await this.#withApi(connection, vault, (api) => api.write(change, active));
+			this.#catalogUntil = this.#reloadAfter = 0;
+			if (change.kind === "edit") {
+				// Force a new sample and a fresh public eligibility decision after changing metadata.
+				this.#selection++;
+				this.#fresh.delete(keyFor(result));
+				this.#commit({
+					...this.#disk,
+					last: 0,
+					rows: this.#disk.rows.map((row) =>
+						keyFor(row.name) === keyFor(result)
+							? {
+									...row,
+									description: change.description ?? row.description,
+									website: change.website ?? row.website,
+								}
+							: row,
+					),
+				});
+			}
+			return result;
+		} catch (error) {
+			this.#rate(error, connection.binding);
+			if (error instanceof ApiError) {
+				if (error.kind === "conflict") {
+					if (change.kind === "edit") throw metadataConflict();
+					throw invalid("args", "Gitea reported a conflict. Check the destination before retrying.");
+				}
+				if (error.kind === "denied" || error.kind === "missing")
+					throw invalid("args", "Gitea refused the change. Check repository permissions.");
+				if (error.kind === "invalid")
+					throw invalid("args", "Gitea rejected the repository details. Check the proposed change.");
+			}
+			throw invalid("args", "Gitea did not confirm the change. Check the destination before trying again.");
+		} finally {
+			this.#writing = false;
+		}
+	}
+
+	async #readSelected<T>(
+		binding: string,
+		repo: string,
+		matches: (row: Repo, cutoff: number) => boolean,
+		vault: Vault,
+		signal: AbortSignal | undefined,
+		read: (api: Client, name: string, active: AbortSignal) => Promise<T>,
+	): Promise<T> {
+		const connection = this.#connection(binding);
+		const key = keyFor(repo);
+		const revision = this.#selection;
+		const selected = () => {
+			if (
+				this.#disk.connection?.binding !== binding ||
+				revision !== this.#selection ||
+				!this.#disk.settings.repos.some((name) => keyFor(name) === key) ||
+				this.#disk.failed.some((name) => keyFor(name) === key)
+			)
+				return undefined;
+			const cutoff = Date.now() - DAY;
+			return this.#disk.rows.find((row) => keyFor(row.name) === key && matches(row, cutoff));
+		};
+		const row = selected();
+		if (!row) throw invalid("args", "Choose a current item from a tracked repository.");
+		if (this.#rateUntil > Date.now())
+			throw invalid("args", "Gitea is rate limiting requests. Try again after the listed time.");
+		if (this.#reading >= 4) throw invalid("args", "Wait for an open Gitea read to finish.");
+		const active = AbortSignal.any([this.#active.signal, AbortSignal.timeout(25_000), ...(signal ? [signal] : [])]);
+		this.#reading++;
+		try {
+			const result = await this.#withApi(connection, vault, (api) => {
+				active.throwIfAborted();
+				if (!selected()) throw new ApiError("missing");
+				return read(api, row.name, active);
+			});
+			active.throwIfAborted();
+			if (!selected()) throw new ApiError("missing");
+			return result;
+		} catch (error) {
+			this.#rate(error, binding);
+			throw invalid("args", "Could not read the selected Gitea item.");
+		} finally {
+			this.#reading--;
+		}
+	}
+
+	details({ binding, repo, number, pr }: Selection, vault: Vault, signal?: AbortSignal) {
+		return this.#readSelected(
+			binding,
+			repo,
+			(row, cutoff) => row.items.some((item) => item.number === number && item.pr === pr && item.updated >= cutoff),
+			vault,
+			signal,
+			(api, name, active) => api.details(name, number, pr, active),
+		);
+	}
+
+	diff(target: DiffTarget, vault: Vault, signal?: AbortSignal) {
+		return this.#readSelected(
+			target.binding,
+			target.repo,
+			(row, cutoff) =>
+				"pull" in target
+					? row.items.some((item) => item.number === target.pull && item.pr && item.updated >= cutoff)
+					: row.commits?.rows.some((commit) => commit.sha === target.commit && commit.at >= cutoff) === true,
+			vault,
+			signal,
+			(api, repo, active) => api.diff({ ...target, repo }, active),
+		);
+	}
+
+	async checkPublic(binding: string, name: string, number: number, pr: boolean, signal?: AbortSignal) {
+		const connection = this.#connection(binding);
+		const allowed = () =>
+			this.#disk.connection?.binding === binding &&
+			this.#fresh.has(keyFor(name)) &&
+			this.#disk.rows.some(
+				(row) =>
+					keyFor(row.name) === keyFor(name) &&
+					row.public === true &&
+					Date.now() - row.at < hour &&
+					row.items.some((item) => item.number === number && item.pr === pr && Date.now() - item.updated < DAY),
+			);
+		if (!allowed()) return false;
+		try {
+			return (await this.#connectedClient(connection, "").publicItem(name, number, pr, signal)) && allowed();
+		} catch {
+			return false;
+		}
+	}
+}

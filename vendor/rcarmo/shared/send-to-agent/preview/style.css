@@ -1,0 +1,9 @@
+@import "../send-to-agent.module.css";
+#review-sample {
+	justify-self: end;
+	max-inline-size: 100%;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-surface);
+	box-shadow: var(--semantic-shadow-popup);
+}

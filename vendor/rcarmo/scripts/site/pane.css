@@ -1,0 +1,99 @@
+/* As in Pi Roam's page.css and reset.css. Keep catalogue type outside the specimen. */
+:root {
+	--semantic-font-family-ui: var(--primitive-font-family-sans-serif);
+}
+.demo {
+	grid-template-columns: minmax(0, 1fr);
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+	margin: 0;
+	padding: var(--semantic-dimension-space-padding-large);
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+	font-variant-numeric: tabular-nums;
+}
+.demo > * {
+	min-width: 0;
+}
+.demo :is(select, input[type="checkbox"], .map-viewport, .path-list button):focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: 1px;
+}
+.demo :is(small, output) {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+.demo :is(strong, b) {
+	font-weight: var(--semantic-font-weight-ui-selected);
+}
+.demo-row,
+.demo-line,
+.demo-inline {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	flex-wrap: wrap;
+}
+.demo-row,
+.demo-line {
+	justify-content: space-between;
+}
+.demo-line + .demo-line {
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+	padding-block-start: var(--semantic-dimension-space-padding-small);
+}
+.demo-inline {
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+.demo code {
+	font: var(--semantic-typography-code-secondary);
+	background: transparent;
+	padding: 0;
+}
+.demo .trace {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: var(--semantic-dimension-space-gap-x-small) var(--semantic-dimension-space-gap-medium);
+	margin: 0;
+	font: var(--semantic-typography-ui-secondary);
+}
+.trace dt {
+	color: var(--semantic-color-text-secondary);
+}
+.trace dd {
+	margin: 0;
+}
+[data-search] > span,
+.repos > span {
+	inline-size: 100%;
+}
+/* Keep the OS choice list and keyboard support without a hydrated popup. */
+.demo-choice {
+	position: relative;
+	max-width: 100%;
+}
+.demo-choice select {
+	appearance: none;
+	max-width: 100%;
+	padding: 0 2rem 0 var(--semantic-dimension-space-control-padding-inline-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-edge);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-fill-secondary);
+	color: inherit;
+	font: var(--semantic-typography-ui-primary);
+	cursor: pointer;
+}
+.demo-choice select:hover {
+	background: var(--semantic-color-background-fill-secondary-hover);
+}
+.demo-choice svg {
+	position: absolute;
+	inset-inline-end: var(--semantic-dimension-space-control-padding-inline-small);
+	inset-block-start: 50%;
+	transform: translateY(-50%);
+	pointer-events: none;
+}

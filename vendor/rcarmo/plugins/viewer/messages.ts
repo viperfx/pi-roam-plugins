@@ -1,0 +1,63 @@
+// Localized message catalog for `rcarmo.viewer` (sentence case per `docs/names.md`).
+
+import { sendLabels } from "../../shared/send-to-agent/messages.ts";
+import { viewerPlugin } from "./plugin.ts";
+
+export const messages = viewerPlugin.messages({
+	en: {
+		...sendLabels,
+		paneTitle: "Viewer",
+		shareReference: (path: string, machine: string, kind: string) =>
+			`Path: ${path}\nMachine: ${machine}\nPreview type: ${kind}`,
+		sectionTitle: "Viewer",
+		sectionLead:
+			"Preview SVG diagrams, STEP/IGES/STL and glTF 3D models, interactive Three.js HTML scenes, and filtered directory trees with live file watch.",
+		viewerVector: "Vector",
+		viewerCad: "3D model",
+		viewerScene: "Interactive",
+		commandOpenPane: "Open viewer pane",
+		commandOpenSettings: "Open viewer settings…",
+		commandReload: "Reload viewer",
+		prefPaneLabel: "Show Viewer in session + menu",
+		prefPaneNote: "Adds the live-reloading Viewer side-pane to session + menus.",
+		prefWatchLabel: "Watch open files for changes",
+		prefWatchNote: "Automatically reloads SVG, CAD, HTML scene, and media previews when files change on disk.",
+		prefWatchIntervalLabel: "File watch poll interval",
+		prefBackdropLabel: "Default vector and image backdrop",
+		backdropLabel: "Backdrop",
+		backdropTheme: "Theme",
+		backdropLight: "Light",
+		backdropDark: "Dark",
+		backdropGrid: "Checkerboard",
+		interval1s: "1s",
+		interval2s: "2s",
+		interval5s: "5s",
+		typeaheadFolder: "Folder",
+		typeaheadNoMatches: "No matching files in workspace.",
+		pathPlaceholder: "Find file in workspace or enter /path…",
+		filterPlaceholder: "Filter files…",
+		clearFilter: "Clear file filter",
+		openButton: "Open",
+		watchToggle: "Watch",
+		reloadButton: "Reload",
+		openExternal: "Open in new tab",
+		fitToggle: "Fit",
+		actualSizeToggle: "1:1",
+		loadingPreview: "Loading preview…",
+		waitingHeading: "Waiting for file…",
+		waitingDetail: (path: string) => `${path} has not been written yet. Keep Watch enabled to load it automatically.`,
+		emptyHeading: "Open a workspace file or folder",
+		emptyDetail:
+			"Preview SVG diagrams, STEP/IGES/STL and glTF 3D models, interactive Three.js HTML scenes, images, PDFs, or a filtered directory tree.",
+		emptyDirectory: "Directory is empty.",
+		noFilterMatches: "No directory entries match the filter.",
+		parentDirectory: "Parent directory",
+		wireToggle: "Wire",
+		spinToggle: "Spin",
+		resetCamera: "Reset",
+		targetPaneLabel: "Target pane",
+		targetAuto: "→ Preview",
+		targetFiles: "→ File pane",
+		targetNewTab: "→ New tab",
+	},
+});

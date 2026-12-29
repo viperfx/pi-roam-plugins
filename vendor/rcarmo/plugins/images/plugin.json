@@ -1,0 +1,10 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "rcarmo.images",
+	"version": "0.1.0",
+	"title": "Images",
+	"description": "Offline image inspection, editing, SVG rasterisation and GIF tools for session agents.",
+	"icon": "image",
+	"requires": ["pi.harness"],
+	"default": "off"
+}
