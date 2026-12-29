@@ -7,7 +7,7 @@ else's work, it is listed here with the original, the author and the licence, an
 
 | What | Where | From | Licence |
 | --- | --- | --- | --- |
-| — | — | — | — |
+| rcarmo suite (whole repo) | [`vendor/rcarmo`](vendor/rcarmo), enabled plugins linked into [`plugins/`](plugins) | git subtree of [rcarmo/pi-roam-plugins](https://github.com/rcarmo/pi-roam-plugins) by Rui Carmo, pinned to `4631b7d` | MIT ([`vendor/rcarmo/LICENSE`](vendor/rcarmo/LICENSE)) |
 
 ## Also running, not included
 
@@ -19,6 +19,5 @@ the links.
 - **Projects** by Ben Vinegar
 - **Bots** by Ty Richards
 - **Home Screen sign-in** by Brian Scott
-- The **rcarmo** plugin suite by Rui Carmo
 
 Pi Roam is [Earendil](https://earendil.com)'s. This isn't an official project of theirs, nor of anyone named here.

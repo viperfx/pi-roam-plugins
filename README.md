@@ -12,6 +12,15 @@ Plugins in [`plugins/`](plugins) — authored or modified here.
 | Plugin | What it does | Original |
 | --- | --- | --- |
 | [Quote Actions](plugins/quote-actions) | Cite a highlighted passage of an assistant message into the composer | |
+| [Draw.io](plugins/drawio) | Open and edit Draw.io diagrams in Files; validate/inspect mxGraph XML from Code Mode | Vendored from [rcarmo](https://github.com/rcarmo/pi-roam-plugins) |
+| [Plan](plugins/plan) | Session Plan checklist side-pane with 3-state agent tools | Vendored from [rcarmo](https://github.com/rcarmo/pi-roam-plugins) |
+| [PowerToys](plugins/powertoys) | Timeline previews, model-picker filter, resource meters, session timing, pane and composer tweaks | Vendored from [rcarmo](https://github.com/rcarmo/pi-roam-plugins) |
+| [Subscriptions](plugins/subscriptions) | Provider subscription, pacing and prepaid-credit meters with a sidebar dock and session pane | Vendored from [rcarmo](https://github.com/rcarmo/pi-roam-plugins) |
+
+The four rcarmo plugins are **vendored whole** under [`vendor/rcarmo/`](vendor/rcarmo) (git subtree, pinned to
+`4631b7d`) and enabled by symlinking their folders into [`plugins/`](plugins). The other 20+ plugins in that suite sit
+inert in `vendor/rcarmo/plugins/` — enable one with `vendor/add.sh link rcarmo plugins/<name>`, update the suite with
+`vendor/add.sh pull rcarmo https://github.com/rcarmo/pi-roam-plugins <ref>`.
 
 ## Also running (external, unmodified)
 
@@ -26,7 +35,6 @@ below. If I ever fork one to change it, a copy moves into [`plugins/`](plugins) 
 | Projects | An orchestrator session splits work into subagent threads, listed in a panel beside it | [benvinegar/pi-roam-projects](https://github.com/benvinegar/pi-roam-projects) | Ben Vinegar |
 | Bots | Turns the coding sidebar into a roster of bots with avatars, status and a bubble-chat look | [TyRichards/pi-roam-grok-bots](https://github.com/TyRichards/pi-roam-grok-bots) | Ty Richards |
 | Home Screen sign-in | Paste a one-time device link on the signed-out screen of a standalone web app | [bscott/pi-device-sign-in](https://github.com/bscott/pi-device-sign-in) | Brian Scott |
-| rcarmo suite | 24 plugins: Plan, PowerToys, Subscriptions, Usage, Office, System Map, Draw.io, Themes, Editor, and more | [rcarmo/pi-roam-plugins](https://github.com/rcarmo/pi-roam-plugins) | Rui Carmo |
 
 See each source's README for the current install command.
 
