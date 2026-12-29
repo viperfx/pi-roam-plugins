@@ -1,44 +1,87 @@
-/* The Repositories section of the coding sidebar. Elanor's tokens only; the look mirrors the Projects section. */
+/* The Repositories section of the coding sidebar. Elanor's tokens only; the fold line mirrors the coding rail's Archive
+ * and badlogic.automation's Automations line — a quiet row, not a bold section heading. */
 
-.sectionHead {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	min-block-size: var(--semantic-dimension-size-medium);
-	padding-inline: var(--rail-row-start, var(--semantic-dimension-space-padding-small))
-		var(--rail-row-end, var(--semantic-dimension-space-padding-small));
-}
-
-/* The heading doubles as the fold control: a chevron, then the label, the same colour and font as Projects' label. */
+/* The section's one line: a folder icon, the label in the rows' own weight, the count and a caret at its end, over the
+ * rail's columns. `--rail-row-start`/`--rail-row-end` are the coding rail's (0.5rem in a rail that sets none); its
+ * hover and press fill neutral, as the rail's rows'. 32 px tall on a desktop, 40 px on a phone, the rows' own type. */
 .fold {
-	display: inline-flex;
-	flex: 1;
-	align-items: center;
-	gap: 0.125rem;
-	min-inline-size: 0;
-	padding: 0;
-	border: 0;
-	background: transparent;
+	--semantic-color-background-fill-ghost-hover: var(--semantic-color-background-fill-ghost-neutral-hover);
+	--semantic-color-background-fill-ghost-active: var(--semantic-color-background-fill-ghost-neutral-active);
+	inline-size: 100%;
+	justify-content: flex-start;
+	gap: var(--semantic-dimension-space-control-gap-large);
+	min-block-size: var(--semantic-dimension-size-medium);
+	padding-block: 0;
+	padding-inline: var(--rail-row-start, 0.5rem) var(--rail-row-end, 0.5rem);
 	color: var(--semantic-color-text-secondary);
 	font: var(--semantic-typography-ui-secondary);
 	text-align: start;
-	cursor: pointer;
 }
 
-.fold svg {
-	flex: none;
-	inline-size: 1rem;
-	block-size: 1rem;
-}
-
-.fold:focus-visible {
-	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
-}
-
-@media (hover: hover) {
-	.fold:hover {
-		color: var(--semantic-color-text-primary);
+@media (width < 48rem) {
+	.fold {
+		min-block-size: var(--semantic-dimension-size-large);
+		font: var(--semantic-typography-ui-primary);
 	}
+}
+
+/* The leading folder icon's box, in the icon column. */
+.lead {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	inline-size: var(--semantic-dimension-size-icon);
+	block-size: var(--semantic-dimension-size-icon);
+	color: var(--semantic-color-icon-secondary);
+}
+
+.lead svg,
+.chevron svg {
+	inline-size: 100%;
+	block-size: 100%;
+}
+
+/* The label, between the icon and the end, on one line, ending in an ellipsis when longer than its room. */
+.name {
+	display: block;
+	flex: 1;
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* The line's end: the count, then the caret. */
+.foldEnd {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+/* The count of repositories, as the Automations line's count: the rail's tertiary type, secondary colour. */
+.count {
+	flex: none;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	font-variant-numeric: tabular-nums;
+}
+
+/* The caret: ⌄ open, › folded (turned when the line is collapsed), with the disclosure's transition. */
+.chevron {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	inline-size: var(--semantic-dimension-size-icon);
+	block-size: var(--semantic-dimension-size-icon);
+	color: var(--semantic-color-icon-secondary);
+	transition: rotate var(--semantic-transition-movement-disclosure);
+}
+
+[aria-expanded="false"] > .foldEnd > .chevron {
+	rotate: -90deg;
 }
 
 .rows {

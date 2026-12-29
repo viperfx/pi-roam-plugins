@@ -1,11 +1,13 @@
 // The Repositories section of the coding app's sidebar: the coding-project workspaces right below the rail root, each
 // the sidebar's own row (its link, its status, its menu), and each hidden from the tree below so it shows only once.
 // The section folds; its open state is kept per person on this device in a stored page slot, per rail root, so it
-// sticks across reloads (the coding app's rail folds work the same way).
+// sticks across reloads (the coding app's rail folds work the same way). Its head is a quiet fold line, as the coding
+// rail's Archive and badlogic.automation's Automations are: a folder icon, the label in the rows' own weight, the
+// count of repositories, and a caret at its end (› folded, ⌄ open).
 
-import { SideNavigation, Text } from "@earendil-works/elanor-react";
+import { Button, SideNavigation } from "@earendil-works/elanor-react";
 import { bool, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { ChevronRightIcon, ErrorLine, ExpandMoreIcon, useMessages, usePageSlot } from "@earendil-works/pi-roam/v1/web";
+import { ErrorLine, FolderIcon, KeyboardArrowDownIcon, useMessages, usePageSlot } from "@earendil-works/pi-roam/v1/web";
 import { type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
 import { memo, useId, useLayoutEffect, useMemo } from "react";
 import { messages } from "../messages.ts";
@@ -33,34 +35,75 @@ export function ReposSection({ root, model }: { readonly root: WorkspaceId; read
 	if (level.kind === "loading" || level.kind === "unavailable") return null;
 	if (level.kind === "ready" && rows.length === 0) return null;
 	return (
-		<SideNavigation.Root aria-labelledby={label} data-repos-section="">
+		<SideNavigation.Root aria-labelledby={label} data-repos-section={open ? "open" : "folded"}>
 			{level.kind === "ready" ? <HiddenInTree rows={rows} /> : null}
-			<SideNavigation.Group aria-labelledby={label} role="group">
-				<div className={styles.sectionHead}>
-					<button
-						aria-expanded={open}
-						aria-label={open ? t("collapse") : t("expand")}
-						className={styles.fold}
-						onClick={() => setOpen((was) => !was)}
-						type="button"
-					>
-						{open ? <ExpandMoreIcon /> : <ChevronRightIcon />}
-						<Text id={label} render={<span />}>
-							{t("repositories")}
-						</Text>
-					</button>
-				</div>
-				{level.kind === "failed" ? (
-					<ErrorLine text={level.error} />
-				) : open ? (
-					<SideNavigation.List className={styles.rows}>
-						{rows.map((row) => (
-							<RepoRow key={row.workspace} model={model} row={row} />
-						))}
-					</SideNavigation.List>
-				) : null}
-			</SideNavigation.Group>
+			<SideNavigation.List>
+				<SideNavigation.Item>
+					<FoldLine
+						count={`${rows.length}`}
+						labelId={label}
+						onToggle={setOpen}
+						open={open}
+						title={t("repositories")}
+						toggleLabel={open ? t("collapse") : t("expand")}
+					/>
+				</SideNavigation.Item>
+			</SideNavigation.List>
+			{level.kind === "failed" ? (
+				<ErrorLine text={level.error} />
+			) : open ? (
+				<SideNavigation.List className={styles.rows}>
+					{rows.map((row) => (
+						<RepoRow key={row.workspace} model={model} row={row} />
+					))}
+				</SideNavigation.List>
+			) : null}
 		</SideNavigation.Root>
+	);
+}
+
+/**
+ * The section's one line, a quiet fold control over its whole width, as the coding rail's Archive and the Automations
+ * section are: a folder icon, the label in the rows' own weight, the count, and a caret (› folded, ⌄ open) at its end.
+ * The whole line toggles the fold; it keeps `aria-expanded` and names the action it does.
+ */
+function FoldLine({
+	title,
+	count,
+	open,
+	onToggle,
+	labelId,
+	toggleLabel,
+}: {
+	readonly title: string;
+	readonly count: string;
+	readonly open: boolean;
+	readonly onToggle: (open: boolean) => void;
+	readonly labelId: string;
+	readonly toggleLabel: string;
+}) {
+	return (
+		<Button
+			aria-expanded={open}
+			aria-label={toggleLabel}
+			className={styles.fold}
+			hierarchy="tertiary"
+			onClick={() => onToggle(!open)}
+			type="button"
+		>
+			<span className={styles.lead}>
+				<FolderIcon />
+			</span>
+			<span className={styles.name} id={labelId}>
+				{title}
+			</span>
+			<span className={styles.foldEnd}>
+				<span className={styles.count}>{count}</span>
+				<span aria-hidden className={styles.chevron}>
+					<KeyboardArrowDownIcon />
+				</span>
+			</span>
+		</Button>
 	);
 }
 

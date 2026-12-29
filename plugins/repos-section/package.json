@@ -1,6 +1,6 @@
 {
 	"name": "viperfx-repos-section",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"description": "A collapsible Repositories section in the coding sidebar listing every coding-project workspace directly under the rail root, each hidden from the tree below so it shows only once.",
 	"keywords": [
 		"pi-roam-plugin"
