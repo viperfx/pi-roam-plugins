@@ -23,7 +23,7 @@ Plugins in [`plugins/`](plugins) — authored or modified here.
 Vendored suites are **pulled whole** under [`vendor/`](vendor) (git subtree, pinned) and enabled by symlinking the
 folders I want into [`plugins/`](plugins) — the symlink is the switch; the rest sit inert.
 
-- [`vendor/rcarmo/`](vendor/rcarmo) — [rcarmo/pi-roam-plugins](https://github.com/rcarmo/pi-roam-plugins) @ `4631b7d`;
+- [`vendor/rcarmo/`](vendor/rcarmo) — [rcarmo/pi-roam-plugins](https://github.com/rcarmo/pi-roam-plugins) @ `f75585c0`;
   enabled: drawio, plan, powertoys, subscriptions.
 - [`vendor/jalco/`](vendor/jalco) — [jal-co/pi-roam-stuff](https://github.com/jal-co/pi-roam-stuff) @ `dc007ca`;
   enabled: primitives, onepassword, roam-secrets. (1Password and Roam Secrets both require Primitives.)
