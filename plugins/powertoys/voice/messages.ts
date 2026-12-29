@@ -1,0 +1,56 @@
+import { powertoysPlugin } from "../plugin.ts";
+
+export const messages = powertoysPlugin.messages(
+	{
+		en: {
+			setting: "Enable voice dictation",
+			settingDescription:
+				"Show a microphone in the composer. It starts only when pressed. Your browser may send audio to its speech service.",
+			dictate: "Dictate",
+			privacy: "Your browser may send microphone audio to its speech service.",
+			ready: "Start dictation.",
+			starting: "Starting dictation. Check for a microphone permission prompt.",
+			listening: "Listening. Press to stop dictation.",
+			processing: "Processing speech. Press to stop dictation.",
+			finishing: "Finishing dictation. Press again to cancel.",
+			stopped: "Dictation stopped.",
+			draftChanged: "Dictation stopped because the draft changed.",
+			permission: "Speech recognition was blocked. Check your browser microphone and speech permissions.",
+			microphone: "No microphone is available. Check your microphone or use your keyboard’s dictation.",
+			service: "The browser speech service is unavailable. Try again or use your keyboard’s dictation.",
+			language: "The browser speech service does not support this language.",
+			silence: "The browser returned no words. Press Dictate to try again.",
+			timeout: "Dictation stopped after 30 seconds without progress. Press Dictate to try again.",
+			failed: "Speech recognition failed. Try again or use your keyboard’s dictation.",
+			unsupported: "This browser does not support speech recognition. Try your device’s keyboard dictation.",
+			insecure: "Dictation needs a secure connection (HTTPS or localhost). Try your device’s keyboard dictation.",
+			unavailable: "Dictation is unavailable while the composer cannot be edited.",
+		},
+		pt: {
+			setting: "Ativar o ditado por voz",
+			settingDescription:
+				"Mostra um microfone na caixa de mensagem. Só é ativado ao premir o botão. O navegador pode enviar áudio para o seu serviço de reconhecimento de voz.",
+			dictate: "Ditar",
+			privacy: "O navegador pode enviar áudio do microfone para o seu serviço de reconhecimento de voz.",
+			ready: "Iniciar o ditado.",
+			starting: "A iniciar o ditado. Verifique se o navegador pede acesso ao microfone.",
+			listening: "A ouvir. Prima para parar o ditado.",
+			processing: "A processar a fala. Prima para parar o ditado.",
+			finishing: "A concluir o ditado. Prima novamente para cancelar.",
+			stopped: "O ditado terminou.",
+			draftChanged: "O ditado parou porque o rascunho mudou.",
+			permission: "O reconhecimento de voz foi bloqueado. Verifique as permissões no navegador.",
+			microphone: "Não há microfone disponível. Verifique o microfone ou use o ditado do teclado.",
+			service: "O serviço de voz do navegador está indisponível. Tente novamente ou use o ditado do teclado.",
+			language: "O serviço de voz do navegador não suporta este idioma.",
+			silence: "O navegador não devolveu palavras. Prima Ditar para tentar novamente.",
+			timeout: "O ditado parou após 30 segundos sem progresso. Prima Ditar para tentar novamente.",
+			failed: "O reconhecimento de voz falhou. Tente novamente ou use o ditado do teclado.",
+			unsupported:
+				"Este navegador não suporta reconhecimento de voz. Experimente o ditado do teclado do dispositivo.",
+			insecure: "O ditado precisa de uma ligação segura (HTTPS ou localhost). Experimente o ditado do teclado.",
+			unavailable: "O ditado não está disponível enquanto não puder editar a mensagem.",
+		},
+	},
+	"voice",
+);

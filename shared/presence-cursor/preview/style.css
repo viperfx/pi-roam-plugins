@@ -1,0 +1,18 @@
+@import "../presence-cursor.module.css";
+.pointer-plane {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	justify-items: center;
+	position: relative;
+	padding-block-end: 48px;
+}
+.pointer-plane > span:not([data-presence-cursor]) {
+	padding: var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-medium);
+	border: 1px solid var(--semantic-color-border-primary);
+	background: var(--semantic-color-background-surface);
+	border-radius: var(--semantic-dimension-radius-medium);
+}
+.pointer-plane [data-presence-cursor] {
+	left: 25%;
+	top: calc(100% - 52px);
+}

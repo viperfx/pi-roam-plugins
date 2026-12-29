@@ -1,0 +1,15 @@
+[data-example="rail-slot"] label {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	accent-color: var(--semantic-color-text-primary);
+	cursor: pointer;
+}
+.rail-sample {
+	background: var(--semantic-color-background-surface);
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+.rail-sample .demo-line {
+	padding: var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-medium);
+}

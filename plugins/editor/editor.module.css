@@ -1,0 +1,220 @@
+/*
+ * Theme-native Elanor styles for `rcarmo.editor` (`FileViewers` `Edit` + `~side/rcarmo.editor.pane`).
+ * Pure `--semantic-*` tokens and `color-mix(in oklch, ...)` — zero hardcoded `#hex` or `rgb(...)`.
+ */
+
+.view {
+	display: flex;
+	flex: 1 1 0;
+	flex-direction: column;
+	min-block-size: 0;
+	min-inline-size: 0;
+}
+
+.bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-block-size: var(--semantic-dimension-size-medium);
+	padding-block: var(--semantic-dimension-space-padding-xx-small);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	background-color: var(--semantic-color-background-canvas);
+}
+
+.metaCluster {
+	min-inline-size: 0;
+}
+.cursorPos {
+	color: var(--semantic-color-text-secondary);
+}
+
+/* The status switches share the position readout's metrics even when pressed. */
+.cursorPos,
+.preference {
+	font: var(--semantic-typography-code-secondary);
+	font-size: var(--semantic-typography-ui-tertiary-font-size);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.stateText {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+.stateDirty {
+	color: var(--semantic-color-text-warning);
+}
+
+.stateSaved {
+	color: var(--semantic-color-text-positive);
+}
+
+.headTools {
+	min-inline-size: 0;
+	margin-inline-start: auto;
+}
+
+.bar [data-editor-mode],
+.action {
+	font: var(--semantic-typography-ui-secondary);
+	min-block-size: var(--semantic-dimension-size-small);
+	white-space: nowrap;
+}
+.bar [data-editor-mode] {
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+.preference {
+	min-block-size: var(--semantic-dimension-size-small);
+}
+
+.liveProperties {
+	flex: none;
+	max-block-size: 45%;
+	overflow: auto;
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	font: var(--semantic-typography-ui-primary);
+	font-size: var(--editor-font-size, 0.875rem);
+}
+.liveProperties [data-editor-frontmatter] {
+	margin: 0;
+	border-block-start: none;
+}
+
+.conflictBanner {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-small);
+	margin: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small) 0;
+	padding: var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-warning);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background-color: var(--semantic-color-background-fill-secondary-warning);
+	color: var(--semantic-color-text-on-secondary-fill-warning);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.conflictActions {
+	display: flex;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.cmHost {
+	position: relative;
+	flex: 1 1 0;
+	min-block-size: 0;
+	min-inline-size: 0;
+}
+
+/* Frontmatter property editing: Elanor Input fills the value cell; date/datetime/number
+ * use the native picker below (Elanor has no date picker and Input is text-only), styled
+ * with the same semantic tokens as telemetry's Field.Control number pattern. */
+.frontmatterField {
+	flex: 1 1 auto;
+	min-inline-size: 0;
+}
+
+.frontmatterInput {
+	flex: 1 1 0;
+	min-inline-size: 0;
+}
+
+.frontmatterKey {
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.frontmatterNative {
+	box-sizing: border-box;
+	inline-size: 100%;
+	min-inline-size: 0;
+	padding-block: calc(
+		var(--semantic-dimension-space-control-padding-block-small) -
+		var(--semantic-dimension-border-width-default)
+	);
+	padding-inline: calc(
+		var(--semantic-dimension-space-control-padding-inline-small) -
+		var(--semantic-dimension-border-width-default)
+	);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-edge);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-fill-secondary);
+	color: var(--semantic-color-text-primary);
+	color-scheme: inherit;
+	font: var(--semantic-typography-ui-primary);
+	font-variant-numeric: tabular-nums;
+}
+
+@media (hover: hover) {
+	.frontmatterNative:enabled:hover {
+		background: var(--semantic-color-background-fill-secondary-hover);
+	}
+}
+
+.frontmatterNative:focus {
+	border-color: var(--semantic-color-focus-ring);
+}
+
+.frontmatterNative:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+	outline-offset: 0;
+}
+
+.frontmatterNative:user-invalid {
+	border-color: var(--semantic-color-focus-ring-negative);
+	outline-color: var(--semantic-color-focus-halo-negative);
+}
+
+@media (forced-colors: active) {
+	.frontmatterNative {
+		border-color: ButtonBorder;
+	}
+
+	.frontmatterNative:focus-visible {
+		outline-color: Highlight;
+	}
+}
+
+.propertyHeader {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+}
+.propertyValue {
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	height: auto;
+	white-space: normal;
+	text-align: start;
+	overflow-wrap: anywhere;
+}
+
+.buffer {
+	display: flex;
+	flex: 1 1 0;
+	min-block-size: 0;
+	min-inline-size: 0;
+}
+.fileInfo,
+.footer {
+	min-inline-size: 0;
+}
+.fileInfo {
+	flex: 1 1 auto;
+}
+.footer {
+	padding: var(--semantic-dimension-space-padding-xx-small) var(--semantic-dimension-space-padding-small);
+	border-block-start: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+}
+.propertyHeader button {
+	color: var(--semantic-color-text-secondary);
+}
+.propertyValue[data-editor-frontmatter-edit] {
+	color: var(--semantic-color-text-primary);
+	font-weight: 400;
+}

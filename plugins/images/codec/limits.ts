@@ -1,0 +1,11 @@
+export const MAX_INPUT = 16 * 1024 * 1024;
+export const MAX_SVG = 5 * 1024 * 1024;
+export const MAX_OUTPUT = 32 * 1024 * 1024;
+export const MAX_EDGE = 16_384;
+export const MAX_PIXELS = 16_000_000;
+export const MAX_JPEG_PIXELS = 32_000_000;
+export const MAX_FRAMES = 64;
+export const MAX_HEADER = 64 * 1024;
+export const JOB_TIMEOUT_MS = 15_000;
+export const formats = ["jpeg", "png", "webp", "gif", "tiff", "avif"] as const;
+export type RasterFormat = (typeof formats)[number];

@@ -1,0 +1,37 @@
+.body,
+.group,
+.field {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	overflow-wrap: anywhere;
+}
+.body {
+	max-inline-size: var(--semantic-dimension-size-max-width-content-medium);
+	padding-block-start: var(--semantic-dimension-space-padding-medium);
+}
+.group {
+	gap: var(--semantic-dimension-space-gap-small);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+}
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+.value {
+	user-select: all;
+	padding-inline: var(--semantic-dimension-space-padding-small);
+}
+.panel > h3 {
+	padding-block-start: 0;
+}
+
+.field {
+	inline-size: min(100%, 24rem);
+}
+.codeField {
+	inline-size: min(100%, 12rem);
+}

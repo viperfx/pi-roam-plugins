@@ -1,0 +1,62 @@
+{
+	"name": "@rcarmo/pi-roam-plugin-turnstile",
+	"version": "0.1.1",
+	"type": "module",
+	"description": "Passkey and authenticator-code sign-in for existing Pi Roam accounts.",
+	"keywords": [
+		"pi-roam-plugin"
+	],
+	"license": "MIT",
+	"engines": {
+		"node": ">=26.15.1"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-roam": "^1.12.0"
+	},
+	"dependencies": {
+		"@simplewebauthn/browser": "14.2.0",
+		"@simplewebauthn/server": "14.2.1",
+		"otplib": "13.6.0"
+	},
+	"devDependencies": {
+		"@earendil-works/pi-roam": "1.12.0",
+		"playwright": "1.59.1"
+	},
+	"exports": {
+		"./contract": "./contract.ts"
+	},
+	"homepage": "https://rcarmo.github.io/pi-roam-plugins/plugins/turnstile/",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/rcarmo/pi-roam-plugins.git",
+		"directory": "plugins/turnstile"
+	},
+	"bugs": {
+		"url": "https://github.com/rcarmo/pi-roam-plugins/issues"
+	},
+	"files": [
+		"plugin.json",
+		"*.ts",
+		"*.tsx",
+		"*.module.css",
+		"icon.svg",
+		"docs/",
+		"CHANGELOG.md",
+		"SECURITY.md",
+		"!*.test.ts",
+		"!*.test.tsx",
+		"!tsconfig.json"
+	],
+	"roam": {
+		"owner": "rcarmo",
+		"contributors": [],
+		"tags": [
+			"authenticator",
+			"passkeys",
+			"security",
+			"sign-in",
+			"totp",
+			"webauthn"
+		]
+	}
+}

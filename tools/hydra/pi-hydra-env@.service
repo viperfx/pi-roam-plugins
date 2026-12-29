@@ -1,0 +1,19 @@
+[Unit]
+Description=Hydra pi-env channel
+RequiresMountsFor=/var /usr/local/lib/pi-hydra
+[Service]
+# Hydra execution account v1
+# A kept pi-env terminal lives beyond the serving daemon. Keep its unit until the holder exits.
+ExitType=cgroup
+Environment=SHELL=/bin/sh
+User=pi-hydra
+Group=pi-hydra
+WorkingDirectory=/var/lib/pi-hydra
+Environment=HOME=/var/lib/pi-hydra
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+ExecStart=/usr/local/lib/pi-hydra/current/run-env

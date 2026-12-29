@@ -1,0 +1,242 @@
+/*
+ * Theme-native Elanor styles for `rcarmo.plan` (`~side/rcarmo.plan.pane`), aligned directly
+ * with Pi Roam's built-in `markdown-documents` (`documents.module.css`) and `vcs` (`vcs.module.css`).
+ * Elanor semantic tokens only — zero hardcoded `#hex` or `rgb(...)`.
+ */
+
+.view {
+	display: flex;
+	flex: 1 1 0;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-block-size: 0;
+	min-inline-size: 0;
+}
+
+.bar {
+	position: sticky;
+	inset-block-start: 0;
+	z-index: 1;
+	background-color: var(--semantic-color-background-canvas);
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-block-size: var(--semantic-dimension-size-medium);
+}
+
+.metaCluster {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+}
+
+.progress {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	font-variant-numeric: tabular-nums;
+}
+
+.progressBar {
+	inline-size: 4rem;
+	block-size: 1rem;
+	accent-color: var(--semantic-color-text-positive, AccentColor);
+}
+
+.progressText {
+	font: var(--semantic-typography-code-secondary, var(--semantic-typography-ui-secondary));
+	color: var(--semantic-color-text-secondary);
+	white-space: nowrap;
+}
+
+.statusInline {
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+
+.statusInlineWarning {
+	color: var(--semantic-color-text-warning);
+}
+
+.statusInlineOk {
+	color: var(--semantic-color-text-positive);
+}
+
+.headTools {
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	margin-inline-start: auto;
+	max-inline-size: 100%;
+}
+
+.quiet {
+	--semantic-color-background-fill-ghost-hover: var(--semantic-color-background-fill-ghost-neutral-hover);
+	--semantic-color-background-fill-ghost-active: var(--semantic-color-background-fill-ghost-neutral-active);
+	min-block-size: var(--semantic-dimension-size-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+@media (hover: hover) {
+	.quiet:enabled:hover {
+		color: var(--semantic-color-text-primary);
+	}
+}
+
+@media (width < 48rem) {
+	.quiet {
+		min-block-size: var(--semantic-dimension-size-large);
+		min-inline-size: var(--semantic-dimension-size-x-large);
+	}
+}
+
+.conflictBanner {
+	padding: var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-warning);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background-color: var(--semantic-color-background-fill-secondary-warning);
+	color: var(--semantic-color-text-on-secondary-fill-warning);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.overwritePreview {
+	max-block-size: 30dvh;
+	overflow: auto;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+	user-select: text;
+	-webkit-user-select: text;
+	font: var(--semantic-typography-code-secondary);
+}
+
+.scrollBody {
+	flex: 1 1 0;
+	min-block-size: 0;
+	overflow: auto;
+}
+
+.readingMeasure {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	max-inline-size: var(--semantic-dimension-size-max-width-text);
+	padding-block: var(--semantic-dimension-space-padding-x-small);
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.quote {
+	margin: 0;
+	padding-inline-start: var(--semantic-dimension-space-padding-small);
+	border-inline-start: var(--semantic-dimension-border-width-medium) solid var(--semantic-color-border-secondary);
+	color: var(--semantic-color-text-secondary);
+}
+
+.list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.empty {
+	margin: 0;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.item {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding-block: 6px;
+	border-block-end: var(--semantic-dimension-border-width-default) solid
+		color-mix(in oklch, var(--semantic-color-border-secondary) 48%, transparent);
+}
+
+.item:last-child {
+	border-block-end: none;
+}
+
+.itemCompleted {
+	opacity: 0.76;
+}
+
+.statusBtn {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	inline-size: 20px;
+	block-size: 20px;
+	margin-block-start: 1px;
+	padding: 0;
+	border: none;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: transparent;
+	cursor: pointer;
+}
+
+.statusBtn:disabled {
+	cursor: default;
+}
+
+@media (hover: hover) {
+	.statusBtn:hover:not(:disabled) {
+		background-color: var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+}
+
+.statusBtn:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+}
+
+.statusBtn svg {
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+.iconPending {
+	color: var(--semantic-color-text-secondary);
+}
+
+.iconInProgress {
+	color: var(--semantic-color-text-warning, AccentColor);
+}
+
+.iconCompleted {
+	color: var(--semantic-color-text-positive, AccentColor);
+}
+
+.stepText {
+	flex: 1;
+	min-inline-size: 0;
+	color: var(--semantic-color-text-primary);
+	overflow-wrap: anywhere;
+}
+
+.itemInProgress .stepText {
+	font-weight: 550;
+}
+
+.stepTextCompleted {
+	text-decoration: line-through;
+	color: var(--semantic-color-text-secondary);
+}
+
+/* Full-size Markdown source editor host. */
+.source {
+	position: relative;
+	flex: 1 1 0;
+	min-block-size: 50dvh;
+	margin-block: var(--semantic-dimension-space-padding-x-small);
+}

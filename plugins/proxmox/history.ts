@@ -1,0 +1,95 @@
+import { sparklinePath } from "../../shared/sparkline/path.ts";
+
+export const NODE_KEYS = ["cpu", "memused", "memtotal", "rootused", "roottotal", "iowait", "netin", "netout"];
+export const GUEST_KEYS = ["cpu", "mem", "maxmem", "diskread", "diskwrite", "netin", "netout"];
+export const WIDTH = 160;
+export const HEIGHT = 24;
+
+function reading(value: unknown) {
+	return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+}
+export function fraction(used: unknown, total: unknown) {
+	const n = reading(used),
+		d = reading(total);
+	return n !== null && d && n <= d ? n / d : null;
+}
+
+type Point = Record<string, unknown> & { time: number };
+function isPoint(point: unknown): point is Point {
+	return (
+		!!point &&
+		typeof point === "object" &&
+		"time" in point &&
+		typeof point.time === "number" &&
+		point.time > 0 &&
+		point.time < 8.64e12
+	);
+}
+
+// PVE reports timestamps in seconds. Use each bucket's own capacity, not today's configuration.
+export function buildHistory(raw: unknown, guest: boolean) {
+	let points: Point[] = Array.isArray(raw) ? raw.filter(isPoint).sort((a, b) => a.time - b.time) : [];
+	const intervals = points
+		.slice(1)
+		.map((point, i) => point.time - points[i]!.time)
+		.filter((delta) => delta > 0);
+	const step = intervals.length ? Math.min(...intervals) : 0;
+	const first = points[0]?.time ?? 0;
+	const end = points.at(-1)?.time ?? 0;
+	// Let the inspector land on an omitted bucket without inventing a reading. Only fill a bounded, regular grid.
+	const count = step ? (end - first) / step + 1 : 0;
+	if (count > points.length && count <= 1024 && points.every(({ time }) => (time - first) % step === 0)) {
+		const byTime = new Map(points.map((point) => [point.time, point]));
+		points = Array.from({ length: count }, (_, i) => {
+			const time = first + i * step;
+			return byTime.get(time) ?? { time };
+		});
+	}
+	const times = points.map((p) => p.time);
+	const cpu = points.map((p) => fraction(p.cpu, 1));
+	// PVE reports used bytes as `memused` on nodes and `mem` on guests. Total is a scale, not a denominator.
+	const ram = points.map((p) => reading(guest ? p.mem : p.memused));
+	const ramTotal = points.map((p) => reading(guest ? p.maxmem : p.memtotal));
+	const root = points.map((p) => reading(p.rootused));
+	const rootTotal = points.map((p) => reading(p.roottotal));
+	const io = points.map((p) => fraction(p.iowait, 1));
+	const rx = points.map((p) => reading(p.netin)),
+		tx = points.map((p) => reading(p.netout));
+	const reads = points.map((p) => reading(p.diskread)),
+		writes = points.map((p) => reading(p.diskwrite));
+	const ceiling = (a: typeof rx, b: typeof rx) => Math.max(1, ...a.concat(b).map((n) => n ?? 0));
+	const network = ceiling(rx, tx),
+		disk = ceiling(reads, writes);
+	function line(
+		label: "cpu" | "ram" | "rootDisk" | "ioWait" | "netIn" | "netOut" | "diskRead" | "diskWrite",
+		values: typeof rx,
+		max = 1,
+		unit: "ratio" | "bytes" | "bytesPerSecond" = "ratio",
+	) {
+		const valid = values.filter((v) => v !== null);
+		return {
+			label,
+			unit,
+			max,
+			values,
+			mean: valid.length ? valid.reduce((sum, n) => sum + n, 0) / valid.length : null,
+			peak: valid.length ? Math.max(...valid) : null,
+			last: times[values.findLastIndex((v) => v !== null)] ?? 0,
+			path: sparklinePath(values, WIDTH, HEIGHT, { min: 0, max, times, step }),
+		};
+	}
+	const usage = [
+		line("cpu", cpu),
+		line("ram", ram, ceiling(ram, ramTotal), "bytes"),
+		...(guest ? [] : [line("rootDisk", root, ceiling(root, rootTotal), "bytes")]),
+	];
+	const extra = [
+		...(guest
+			? [line("diskRead", reads, disk, "bytesPerSecond"), line("diskWrite", writes, disk, "bytesPerSecond")]
+			: [line("ioWait", io)]),
+		line("netIn", rx, network, "bytesPerSecond"),
+		line("netOut", tx, network, "bytesPerSecond"),
+	];
+	const last = Math.max(...[...usage, ...extra].map((s) => s.last));
+	return { usage, extra, times, step, first, end, last };
+}

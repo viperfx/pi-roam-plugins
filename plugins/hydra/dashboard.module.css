@@ -1,0 +1,67 @@
+.view {
+	flex: 1 1 0;
+	min-block-size: 0;
+	min-inline-size: 0;
+	overflow: auto;
+	padding: var(--semantic-dimension-space-padding-small);
+}
+.head,
+.status {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+.head {
+	justify-content: space-between;
+}
+.actions {
+	display: flex;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	margin-inline-start: auto;
+}
+.head strong {
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+.status,
+.meta {
+	color: var(--semantic-color-text-secondary);
+}
+.dot {
+	background: currentColor;
+	inline-size: 0.55em;
+	block-size: 0.55em;
+	border-radius: 50%;
+}
+.dot[data-path="direct"],
+.dot[data-path="relay"] {
+	background: var(--semantic-color-text-positive);
+}
+.dot[data-path="offline"] {
+	background: var(--semantic-color-text-negative);
+}
+.view > .head {
+	margin-block-end: var(--semantic-dimension-space-gap-small);
+}
+.history {
+	--sparkline-height: 24px;
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+	padding-block-start: var(--semantic-dimension-space-padding-small);
+}
+.line {
+	display: grid;
+	grid-template-columns: minmax(0, 7.5em) minmax(34px, 1fr) minmax(0, 4em) minmax(0, 4em);
+	gap: 4px;
+	align-items: center;
+	padding-block: 2px;
+	text-align: end;
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+.line > :first-child {
+	text-align: start;
+}
+.scale {
+	grid-column: span 2;
+}

@@ -1,0 +1,7 @@
+{
+	"name": "fixture.model-selection",
+	"version": "1.0.0",
+	"title": "Model selection test controls",
+	"description": "A deterministic queue barrier and direct-call stand-in for synthetic model selection tests.",
+	"requires": ["pi.harness", "pi.providers"]
+}

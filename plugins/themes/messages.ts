@@ -1,0 +1,36 @@
+// English strings for `rcarmo.themes`.
+
+import { themesPlugin } from "./plugin.ts";
+
+export const messages = themesPlugin.messages({
+	en: {
+		paletteLabel: "Colour palette",
+		paletteDescription: "Apply any of 56 colour palettes across UI surfaces, code blocks, and terminals.",
+		tintLabel: "Default accent tint",
+		tintDescription: "Override the accent colour while keeping Pi Roam's default light and dark surfaces.",
+		stripedTablesLabel: "Striped tables",
+		stripedTablesDescription: "Shade alternating rows in tables, including Markdown tables.",
+		sectionTitle: "Themes",
+		sectionLead: "Choose from 56 colour palettes, or tint the default Pi Roam appearance.",
+		commandPalette: "Choose colour palette…",
+		commandOpenGallery: "Open theme gallery…",
+		filterPlaceholder: "Palette name or ID…",
+		filterClear: "Clear palette search",
+		filterNoMatches: "No matching palettes.",
+		modeLabel: "Palette mode",
+		modeAll: "All",
+		modeDark: "Dark",
+		modeLight: "Light",
+		modeAuto: "Auto",
+		badgeAuto: "Auto",
+		badgeDark: "Dark",
+		badgeLight: "Light",
+		badgeGlow: "Neon",
+		badgeMono: "Mono",
+		customTintHeading: "Default accent tint",
+		customTintInputLabel: "Custom hex (#RRGGBB)",
+		customTintApply: "Apply",
+		customTintClear: "Reset tint",
+		activeBadge: "Active",
+	},
+});

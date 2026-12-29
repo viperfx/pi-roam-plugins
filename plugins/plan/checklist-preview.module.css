@@ -1,0 +1,101 @@
+.card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	box-sizing: border-box;
+	inline-size: 100%;
+	min-inline-size: 0;
+	padding: var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.header {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-x-small) var(--semantic-dimension-space-gap-small);
+}
+
+.title,
+.heading,
+.count {
+	margin: 0;
+}
+
+.title {
+	font: var(--semantic-typography-ui-primary);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
+}
+
+.heading {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
+	overflow-wrap: anywhere;
+}
+
+.count {
+	color: var(--semantic-color-text-secondary);
+	font-variant-numeric: tabular-nums;
+}
+
+.action {
+	margin-inline-start: auto;
+}
+
+.list {
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.item {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.item[aria-current="step"] {
+	font-weight: var(--semantic-font-weight-ui-emphasis);
+}
+
+.glyph {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	min-block-size: 1lh;
+	color: var(--semantic-color-text-secondary);
+}
+
+.glyph svg {
+	inline-size: 1rem;
+	block-size: 1rem;
+}
+
+.item[data-checklist-status="completed"] .glyph {
+	color: var(--semantic-color-text-positive);
+}
+
+.item[data-checklist-status="in_progress"] .glyph {
+	color: var(--semantic-color-text-warning);
+}
+
+.label {
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+.visuallyHidden {
+	position: absolute;
+	inline-size: 1px;
+	block-size: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}

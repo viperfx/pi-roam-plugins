@@ -1,0 +1,95 @@
+.typeaheadWrap {
+	position: relative;
+	z-index: var(--semantic-number-layer-floating);
+}
+
+.pathBar {
+	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
+	border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	background: var(--semantic-color-background-canvas);
+}
+
+.inputShell {
+	flex: 1;
+	min-block-size: var(--semantic-dimension-size-small);
+}
+
+.pathInput,
+.option {
+	font: var(--semantic-typography-code-secondary);
+}
+.openButton {
+	font: var(--semantic-typography-ui-secondary);
+	min-block-size: var(--semantic-dimension-size-small);
+}
+
+.dropdown {
+	position: absolute;
+	inset-block-start: 100%;
+	inset-inline: var(--semantic-dimension-space-padding-small);
+	max-block-size: min(260px, 48dvh);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	margin: 0;
+	padding: var(--semantic-dimension-space-padding-x-small);
+	list-style: none;
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background-color: var(--semantic-color-background-surface);
+	box-shadow: var(--semantic-shadow-popup);
+}
+
+.option {
+	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
+	border-radius: var(--semantic-dimension-radius-small);
+	color: var(--semantic-color-text-primary);
+	cursor: pointer;
+	user-select: none;
+}
+
+.optionActive,
+.option:hover {
+	background-color: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.optionIcon {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	color: var(--semantic-color-icon-secondary);
+}
+
+.optionIcon svg {
+	inline-size: 14px;
+	block-size: 14px;
+}
+
+.optionFolderIcon {
+	color: var(--semantic-color-icon-information, var(--semantic-color-icon-secondary));
+}
+
+.optionLabel {
+	flex: 1;
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.matchMark {
+	background: transparent;
+	color: var(--semantic-color-text-link, var(--semantic-color-text-primary));
+	font-weight: 600;
+}
+
+.optionMeta {
+	flex: none;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+.dropdownEmpty {
+	padding: var(--semantic-dimension-space-padding-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
