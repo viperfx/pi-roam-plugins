@@ -1,0 +1,86 @@
+// The Repositories section of the coding app's sidebar: the coding-project workspaces right below the rail root, each
+// the sidebar's own row (its link, its status, its menu), and each hidden from the tree below so it shows only once.
+// The section folds; its open state is local (not remembered across reloads in this version).
+
+import { SideNavigation, Text } from "@earendil-works/elanor-react";
+import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { ChevronRightIcon, ErrorLine, ExpandMoreIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
+import { memo, useId, useLayoutEffect, useMemo, useState } from "react";
+import { messages } from "../messages.ts";
+import styles from "./repos.module.css";
+import { hideCss, isCodingProjectRow } from "./repos.ts";
+
+/** The section; nothing where there are no coding projects right below the root. */
+export function ReposSection({ root, model }: { readonly root: WorkspaceId; readonly model: RailModel }) {
+	const { t } = useMessages(messages);
+	const label = useId();
+	const [open, setOpen] = useState(true);
+	const level = model.source.useLevel(root, model.rootPath);
+	// The coding projects right below the root, in the rail's own order; the same objects while the level is unchanged.
+	const rows = useMemo<readonly RailRow[]>(
+		() => (level.kind === "ready" ? model.level(level.value).places.filter(isCodingProjectRow) : []),
+		[level, model],
+	);
+	if (level.kind === "loading" || level.kind === "unavailable") return null;
+	if (level.kind === "ready" && rows.length === 0) return null;
+	return (
+		<SideNavigation.Root aria-labelledby={label} data-repos-section="">
+			{level.kind === "ready" ? <HiddenInTree rows={rows} /> : null}
+			<SideNavigation.Group aria-labelledby={label} role="group">
+				<div className={styles.sectionHead}>
+					<button
+						aria-expanded={open}
+						aria-label={open ? t("collapse") : t("expand")}
+						className={styles.fold}
+						onClick={() => setOpen((was) => !was)}
+						type="button"
+					>
+						{open ? <ExpandMoreIcon /> : <ChevronRightIcon />}
+						<Text id={label} render={<span />}>
+							{t("repositories")}
+						</Text>
+					</button>
+				</div>
+				{level.kind === "failed" ? (
+					<ErrorLine text={level.error} />
+				) : open ? (
+					<SideNavigation.List className={styles.rows}>
+						{rows.map((row) => (
+							<RepoRow key={row.workspace} model={model} row={row} />
+						))}
+					</SideNavigation.List>
+				) : null}
+			</SideNavigation.Group>
+		</SideNavigation.Root>
+	);
+}
+
+/**
+ * Leaves the coding projects listed here out of the tree below, as the Projects section does with its sessions. The
+ * sidebar offers plugins no way to say so, so this hides those rows by the ids the tree marks them with; if a later Pi
+ * Roam changes the marks, a project shows in both places again and nothing else breaks. Cleaned up on unmount.
+ */
+function HiddenInTree({ rows }: { readonly rows: readonly RailRow[] }) {
+	const css = useMemo(() => hideCss(rows.map((row) => row.workspace)), [rows]);
+	useLayoutEffect(() => {
+		if (css === "") return;
+		// The page's content policy takes no style element.
+		const sheet = new CSSStyleSheet();
+		sheet.replaceSync(css);
+		document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+		return () => {
+			document.adoptedStyleSheets = document.adoptedStyleSheets.filter((each) => each !== sheet);
+		};
+	}, [css]);
+	return null;
+}
+
+/** One coding project: the sidebar's own row (its link, its status, its menu). */
+const RepoRow = memo(function RepoRow({ row, model }: { readonly row: RailRow; readonly model: RailModel }) {
+	return (
+		<SideNavigation.Item data-repos-row={row.workspace}>
+			<RailRowView model={model} row={row} />
+		</SideNavigation.Item>
+	);
+});

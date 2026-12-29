@@ -12,6 +12,7 @@ Plugins in [`plugins/`](plugins) — authored or modified here.
 | Plugin | What it does | Original |
 | --- | --- | --- |
 | [Quote Actions](plugins/quote-actions) | Cite a highlighted passage of an assistant message into the composer | |
+| [Repositories](plugins/repos-section) | A collapsible "Repositories" section in the coding sidebar listing every coding-project workspace under the rail root, each hidden from the tree below | |
 | [Draw.io](plugins/drawio) | Open and edit Draw.io diagrams in Files; validate/inspect mxGraph XML from Code Mode | Vendored from [rcarmo](https://github.com/rcarmo/pi-roam-plugins) |
 | [Plan](plugins/plan) | Session Plan checklist side-pane with 3-state agent tools | Vendored from [rcarmo](https://github.com/rcarmo/pi-roam-plugins) |
 | [PowerToys](plugins/powertoys) | Timeline previews, model-picker filter, resource meters, session timing, pane and composer tweaks | Vendored from [rcarmo](https://github.com/rcarmo/pi-roam-plugins) |
