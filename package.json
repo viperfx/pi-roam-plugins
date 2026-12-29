@@ -1,0 +1,7 @@
+{
+	"name": "viperfx-pi-roam-plugins",
+	"private": true,
+	"chord": {
+		"plugins": ["plugins/*"]
+	}
+}

@@ -28,12 +28,27 @@ below. If I ever fork one to change it, a copy moves into [`plugins/`](plugins) 
 | Home Screen sign-in | Paste a one-time device link on the signed-out screen of a standalone web app | [bscott/pi-device-sign-in](https://github.com/bscott/pi-device-sign-in) | Brian Scott |
 | rcarmo suite | 24 plugins: Plan, PowerToys, Subscriptions, Usage, Office, System Map, Draw.io, Themes, Editor, and more | [rcarmo/pi-roam-plugins](https://github.com/rcarmo/pi-roam-plugins) | Rui Carmo |
 
-See each source's README for the current install command. Mine install with:
+See each source's README for the current install command.
+
+## Installing mine
+
+This repository declares its plugins in the root `package.json` (`chord.plugins`), so **one** install picks up every
+plugin in [`plugins/`](plugins) at once. Each plugin ships `"default": "off"` unless noted, so nothing is enabled
+automatically — turn on the ones you want from the Plugins page.
+
+```sh
+pi-roam plugin install git:github.com/viperfx/pi-roam-plugins
+# then enable the plugins you want from the Plugins page
+```
+
+To pin a version, add a tag or commit: `git:github.com/viperfx/pi-roam-plugins@v1.0.0`.
+
+Hacking on a plugin locally instead? Clone and install specific folders as dir sources with the helper:
 
 ```sh
 git clone https://github.com/viperfx/pi-roam-plugins
 cd pi-roam-plugins
-pi-roam plugin install "$PWD/plugins/quote-actions"
+./install.sh quote-actions        # one or more plugin folder names
 ```
 
 ## Licence

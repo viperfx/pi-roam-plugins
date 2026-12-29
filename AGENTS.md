@@ -7,15 +7,24 @@ copied in.
 ## Layout
 
 ```
-plugins/<name>/   one self-contained plugin (plugin.json, package.json, source, tests)
+package.json      root: "chord": { "plugins": ["plugins/*"] } — lets one git install pick up every plugin
+plugins/<name>/   one plugin (plugin.json, package.json, source, tests)
 README.md         "Mine" table + "Also running (external)" table
 CREDITS.md        originals, authors and licences of anything vendored
 LICENSE           MIT, unless a plugin folder carries its own
 ```
 
+Because of the root `chord.plugins`, the whole repo installs in one
+`pi-roam plugin install git:github.com/viperfx/pi-roam-plugins`. Keep plugins **self-contained within the
+repository**: share code through a committed `shared/` folder imported by relative path (`../shared/x.ts`), never a
+build or copy step — a `git:` install runs no lifecycle scripts, so a build would break the one-shot flow and force a
+clone-and-install-each dance. Give each plugin `"default": "off"` in its `plugin.json` unless it should enable on
+install (mine, like `quote-actions`, are `"on"`).
+
 ## Adding a plugin I wrote
 
-1. Create `plugins/<name>/` with `plugin.json` (`name: "viperfx.<name>"`), `package.json`, source and tests.
+1. Create `plugins/<name>/` with `plugin.json` (`name: "viperfx.<name>"`, a `"default"` of `"on"` or `"off"`),
+   `package.json`, source and tests.
 2. Add a row to the **Mine** table in `README.md`.
 
 ## Vendoring a plugin I'm forking to modify

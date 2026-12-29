@@ -5,5 +5,6 @@
 	"title": "Quote Actions",
 	"description": "Cite a highlighted passage of an assistant message into the composer.",
 	"icon": "description",
+	"default": "on",
 	"requires": ["pi.mentions", "pi.transcript", "pi.sessions", "pi.harness", "pi.coding", "pi.providers"]
 }
