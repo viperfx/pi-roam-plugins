@@ -16,11 +16,20 @@ Plugins in [`plugins/`](plugins) — authored or modified here.
 | [Plan](plugins/plan) | Session Plan checklist side-pane with 3-state agent tools | Vendored from [rcarmo](https://github.com/rcarmo/pi-roam-plugins) |
 | [PowerToys](plugins/powertoys) | Timeline previews, model-picker filter, resource meters, session timing, pane and composer tweaks | Vendored from [rcarmo](https://github.com/rcarmo/pi-roam-plugins) |
 | [Subscriptions](plugins/subscriptions) | Provider subscription, pacing and prepaid-credit meters with a sidebar dock and session pane | Vendored from [rcarmo](https://github.com/rcarmo/pi-roam-plugins) |
+| [Primitives](plugins/primitives) | Shared buttons, dialogs, menus and tabs other plugins draw with (dependency of the two below) | Vendored from [jal-co](https://github.com/jal-co/pi-roam-stuff) |
+| [1Password](plugins/onepassword) | Agents use what's in your 1Password without seeing it — name an item, allow it once, the value goes into the command | Vendored from [jal-co](https://github.com/jal-co/pi-roam-stuff) |
+| [Roam Secrets](plugins/roam-secrets) | An agent asks for a password or token in a dialog and uses it without ever seeing it | Vendored from [jal-co](https://github.com/jal-co/pi-roam-stuff) |
 
-The four rcarmo plugins are **vendored whole** under [`vendor/rcarmo/`](vendor/rcarmo) (git subtree, pinned to
-`4631b7d`) and enabled by symlinking their folders into [`plugins/`](plugins). The other 20+ plugins in that suite sit
-inert in `vendor/rcarmo/plugins/` — enable one with `vendor/add.sh link rcarmo plugins/<name>`, update the suite with
-`vendor/add.sh pull rcarmo https://github.com/rcarmo/pi-roam-plugins <ref>`.
+Vendored suites are **pulled whole** under [`vendor/`](vendor) (git subtree, pinned) and enabled by symlinking the
+folders I want into [`plugins/`](plugins) — the symlink is the switch; the rest sit inert.
+
+- [`vendor/rcarmo/`](vendor/rcarmo) — [rcarmo/pi-roam-plugins](https://github.com/rcarmo/pi-roam-plugins) @ `4631b7d`;
+  enabled: drawio, plan, powertoys, subscriptions.
+- [`vendor/jalco/`](vendor/jalco) — [jal-co/pi-roam-stuff](https://github.com/jal-co/pi-roam-stuff) @ `dc007ca`;
+  enabled: primitives, onepassword, roam-secrets. (1Password and Roam Secrets both require Primitives.)
+
+Enable another with `vendor/add.sh link <suite> plugins/<name>`; update a suite with
+`vendor/add.sh pull <suite> <git-url> <ref>`.
 
 ## Also running (external, unmodified)
 

@@ -8,6 +8,8 @@ else's work, it is listed here with the original, the author and the licence, an
 | What | Where | From | Licence |
 | --- | --- | --- | --- |
 | rcarmo suite (whole repo) | [`vendor/rcarmo`](vendor/rcarmo), enabled plugins linked into [`plugins/`](plugins) | git subtree of [rcarmo/pi-roam-plugins](https://github.com/rcarmo/pi-roam-plugins) by Rui Carmo, pinned to `4631b7d` | MIT ([`vendor/rcarmo/LICENSE`](vendor/rcarmo/LICENSE)) |
+| jal-co suite (whole repo) | [`vendor/jalco`](vendor/jalco), enabled plugins linked into [`plugins/`](plugins) | git subtree of [jal-co/pi-roam-stuff](https://github.com/jal-co/pi-roam-stuff) by jal-co, pinned to `dc007ca` | MIT ([`vendor/jalco/LICENSE`](vendor/jalco/LICENSE), and per-plugin `LICENSE` files) |
+|  └ Roam Secrets' origin | [`vendor/jalco/plugins/roam-secrets`](vendor/jalco/plugins/roam-secrets) | jal-co's change of [haytham818/pi-roam-plugins](https://github.com/haytham818/pi-roam-plugins) by haytham | MIT |
 
 ## Also running, not included
 
