@@ -1,0 +1,943 @@
+/* The Projects section of the sidebar and the threads panel. Elanor's tokens only. */
+
+.sectionHead {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	min-block-size: var(--semantic-dimension-size-medium);
+	padding-inline: var(--rail-row-start, var(--semantic-dimension-space-padding-small))
+		var(--rail-row-end, var(--semantic-dimension-space-padding-small));
+}
+
+.sectionLabel {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.rows {
+	gap: 0;
+}
+
+/* The dot stands in the row's own start padding, so a project's name lines up with every other row's. The phone's
+ * drawer has too little of it for the dot: there a project's name starts as far in as on a desktop. */
+.project {
+	--projects-row-start: max(var(--rail-row-start, var(--semantic-dimension-space-padding-small)), 0.875rem);
+
+	position: relative;
+}
+
+.projectRow {
+	--rail-row-start: var(--projects-row-start);
+
+	min-inline-size: 0;
+}
+
+.dotSlot {
+	position: absolute;
+	inset-block: 0;
+	inset-inline-start: 0;
+	z-index: 1;
+	display: grid;
+	inline-size: var(--projects-row-start);
+	place-items: center start;
+	padding-inline-start: 0.1875rem;
+	pointer-events: none;
+}
+
+.needsDot {
+	display: inline-block;
+	inline-size: 0.5rem;
+	block-size: 0.5rem;
+	border-radius: var(--semantic-dimension-radius-full);
+	background: var(--semantic-color-text-warning);
+}
+
+@media (forced-colors: active) {
+	.needsDot {
+		background: Highlight;
+	}
+}
+
+/* Smaller than the panel's, so it stands clear of the name. */
+.dotSlot .needsDot {
+	inline-size: 0.375rem;
+	block-size: 0.375rem;
+}
+
+.form {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+}
+
+.panel {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-block-size: 0;
+	min-inline-size: 0;
+	block-size: 100%;
+}
+
+.panelHead {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-block-size: var(--semantic-dimension-size-large);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+}
+
+/* The tabs scroll sideways where they don't fit; the buttons beside them keep their size. */
+.tabs {
+	display: flex;
+	flex: 0 1 auto;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+	padding-block: var(--semantic-dimension-border-width-focus-halo);
+	overflow-x: auto;
+	scrollbar-width: none;
+}
+
+.tab {
+	flex: none;
+	color: var(--semantic-color-text-secondary);
+}
+
+.tabName {
+	display: block;
+	max-inline-size: 10rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.headEnd {
+	display: flex;
+	flex: none;
+	margin-inline-start: auto;
+}
+
+.customView {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-block-size: 0;
+	min-inline-size: 0;
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	overflow: auto;
+}
+
+.viewNothing {
+	display: grid;
+	flex: 1;
+	min-block-size: 0;
+	padding: var(--semantic-dimension-space-padding-medium);
+	overflow-y: auto;
+	place-items: center;
+}
+
+.viewWords {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	max-inline-size: 22rem;
+	text-align: center;
+}
+
+.viewIcon {
+	inline-size: 2rem;
+	block-size: 2rem;
+	color: var(--semantic-color-icon-secondary);
+}
+
+.viewTitle {
+	margin: 0;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-label);
+}
+
+.viewActs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-small);
+	justify-content: center;
+	padding-block-start: var(--semantic-dimension-space-padding-x-small);
+}
+
+.picker {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.tab[aria-pressed="true"] {
+	color: var(--semantic-color-text-primary);
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+.search {
+	flex: none;
+	padding: var(--semantic-dimension-space-padding-small);
+}
+
+.list,
+.context {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	min-block-size: 0;
+	padding: var(--semantic-dimension-space-padding-small);
+	overflow-y: auto;
+}
+
+.group,
+.field {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+}
+
+.field {
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.groupTitle,
+.fieldTitle {
+	margin: 0;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.groupTitle {
+	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
+}
+
+.fold {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.125rem;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.fold svg {
+	inline-size: 1rem;
+	block-size: 1rem;
+}
+
+.thread {
+	display: grid;
+	grid-template-columns: var(--semantic-dimension-size-icon) minmax(0, 1fr) auto;
+	column-gap: var(--semantic-dimension-space-gap-small);
+	inline-size: 100%;
+	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	text-align: start;
+	cursor: pointer;
+}
+
+.thread:focus-visible,
+.artifact:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+@media (hover: hover) {
+	.thread:hover,
+	.artifact:hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+}
+
+.threadMark {
+	display: grid;
+	place-items: center;
+}
+
+.threadName {
+	overflow-wrap: anywhere;
+}
+
+.threadTime,
+.threadLine,
+.hint,
+.empty {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.threadLine {
+	display: -webkit-box;
+	grid-column: 2 / -1;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+
+.empty {
+	padding-inline: var(--semantic-dimension-space-padding-small);
+}
+
+.artifacts {
+	display: flex;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding: 0.125rem var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-x-small);
+	overflow-x: auto;
+	scroll-snap-type: x proximity;
+	scrollbar-width: thin;
+}
+
+.artifact {
+	position: relative;
+	flex: none;
+	inline-size: 9.75rem;
+	padding: 0;
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	text-align: start;
+	cursor: pointer;
+	overflow: hidden;
+	scroll-snap-align: start;
+}
+
+.artifactView {
+	position: relative;
+	display: grid;
+	block-size: 4.875rem;
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-icon-secondary);
+	overflow: hidden;
+	place-items: center;
+}
+
+/* The artifact's own view, drawn at a page's size and shrunk to the card. */
+.artifactPage {
+	position: absolute;
+	inset-block-start: 0;
+	inset-inline-start: 0;
+	display: flex;
+	flex-direction: column;
+	inline-size: 390px;
+	block-size: 195px;
+	padding: 12px 20px;
+	background: var(--semantic-color-background-canvas);
+	pointer-events: none;
+	transform: scale(0.4);
+	transform-origin: 0 0;
+}
+
+.artifactFoot {
+	display: flex;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	justify-content: space-between;
+	padding: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
+	border-block-start: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+}
+
+.artifactNew {
+	position: absolute;
+	inset-block-start: 0.375rem;
+	inset-inline-end: 0.375rem;
+	padding-inline: 0.375rem;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-fill-primary-information);
+	color: var(--semantic-color-text-on-primary-fill);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+.artifactName {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.threadTitle {
+	flex: 1;
+	margin: 0;
+	overflow: hidden;
+	min-inline-size: 0;
+	font: var(--semantic-typography-ui-label);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* The transcript scrolls its own rows, so its box takes the panel's size and never its content's. */
+.conversation {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+	contain: size;
+}
+
+.notProject {
+	display: flex;
+	flex-direction: column;
+	align-items: start;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+}
+
+.badge {
+	display: inline-grid;
+	min-inline-size: 1.25rem;
+	block-size: 1.25rem;
+	margin-inline-start: var(--semantic-dimension-space-gap-x-small);
+	border-radius: var(--semantic-dimension-radius-full);
+	background: var(--semantic-color-background-fill-primary-information);
+	color: var(--semantic-color-text-on-primary-fill);
+	font: var(--semantic-typography-ui-tertiary);
+	place-items: center;
+}
+
+.instructions {
+	field-sizing: content;
+	max-block-size: 16rem;
+}
+
+.whole {
+	max-block-size: none;
+}
+
+.dropZone {
+	display: grid;
+	min-block-size: calc(var(--semantic-dimension-size-large) * 1.5);
+	padding: var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) dashed var(--semantic-color-border-primary);
+	border-radius: var(--semantic-dimension-radius-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	text-align: center;
+	place-items: center;
+}
+
+.dropZone[data-over] {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.filesHead {
+	display: flex;
+	align-items: center;
+}
+
+.filesHead > :first-child {
+	flex: 1;
+}
+
+.columns {
+	display: flex;
+	justify-content: space-between;
+	border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+}
+
+.sort {
+	min-block-size: var(--semantic-dimension-size-medium);
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	cursor: pointer;
+}
+
+.sort[aria-pressed="true"] {
+	color: var(--semantic-color-text-primary);
+}
+
+.items {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.item {
+	display: flex;
+	align-items: center;
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+.itemOpen {
+	display: grid;
+	flex: 1;
+	grid-template-columns: 2.25rem minmax(0, 1fr) auto;
+	align-items: center;
+	column-gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+	padding: var(--semantic-dimension-space-padding-x-small) 0;
+	border: 0;
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	text-align: start;
+	cursor: pointer;
+}
+
+.itemOpen:disabled {
+	color: var(--semantic-color-text-secondary);
+	cursor: default;
+}
+
+.itemOpen:focus-visible,
+.sort:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+.thumbnail {
+	display: grid;
+	grid-row: 1 / 3;
+	overflow: hidden;
+	inline-size: 2.25rem;
+	block-size: 2.25rem;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	color: var(--semantic-color-icon-secondary);
+	place-items: center;
+}
+
+.picture {
+	inline-size: 100%;
+	block-size: 100%;
+}
+
+.picture[hidden] {
+	display: none;
+}
+
+.itemName,
+.itemAbout {
+	grid-column: 2;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.itemAbout,
+.itemTime {
+	color: var(--semantic-color-text-secondary);
+}
+
+.itemTime {
+	grid-row: 1 / 3;
+	grid-column: 3;
+	padding-inline: var(--semantic-dimension-space-gap-x-small);
+}
+
+.itemActions {
+	display: flex;
+	flex: none;
+}
+
+/* A pointer sees a row's actions in its time's place, on that row; the keyboard's focus too. A finger always does. */
+@media (hover: hover) {
+	.item {
+		position: relative;
+	}
+
+	.itemActions {
+		position: absolute;
+		inset-inline-end: 0;
+	}
+
+	.item:hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	}
+
+	.item:not(:hover, :focus-within) .itemActions {
+		opacity: 0;
+	}
+
+	.item:is(:hover, :focus-within) .itemTime {
+		visibility: hidden;
+	}
+}
+
+/* What a thread made hangs from its mark by a line: down from the mark, a turn into each row. */
+.outputs {
+	--mark: var(--semantic-dimension-size-icon);
+	--line: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+
+	display: flex;
+	flex-direction: column;
+	padding-block-end: var(--semantic-dimension-space-padding-x-small);
+	padding-inline: calc(var(--semantic-dimension-space-padding-small) + var(--mark) / 2)
+		var(--semantic-dimension-space-padding-small);
+}
+
+.output {
+	position: relative;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small) var(--semantic-dimension-space-gap-medium);
+	padding-block: 0.1875rem;
+	padding-inline-start: calc(var(--mark) / 2 + var(--semantic-dimension-space-gap-small));
+}
+
+.output::before {
+	position: absolute;
+	inset-block: 0 50%;
+	inset-inline-start: 0;
+	inline-size: calc(var(--mark) / 2);
+	border-block-end: var(--line);
+	border-inline-start: var(--line);
+	border-end-start-radius: 0.375rem;
+	content: "";
+}
+
+.output:not(:last-child)::after {
+	position: absolute;
+	inset-block: 0;
+	inset-inline-start: 0;
+	border-inline-start: var(--line);
+	content: "";
+}
+
+.outputChip {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3125rem;
+	max-inline-size: 100%;
+	min-block-size: 1.5rem;
+	padding: 0;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.outputChip svg {
+	flex: none;
+	inline-size: 0.875rem;
+	block-size: 0.875rem;
+	color: var(--semantic-color-icon-secondary);
+}
+
+.outputMissing {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3125rem;
+	max-inline-size: 100%;
+	min-block-size: 1.5rem;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.outputMissing > * {
+	flex: none;
+}
+
+.outputMissing > .artifactName {
+	flex: 0 1 auto;
+}
+
+.outputMissing svg {
+	inline-size: 0.875rem;
+	block-size: 0.875rem;
+	color: var(--semantic-color-icon-secondary);
+}
+
+.ready.ready {
+	color: var(--semantic-color-text-positive);
+}
+
+.bad.bad {
+	color: var(--semantic-color-text-negative);
+}
+
+.outputChip:is([data-projects-pull="merged"], [data-projects-pull="closed"]) {
+	color: var(--semantic-color-text-secondary);
+}
+
+.outputChip[data-projects-pull="closed"] .pullNumber {
+	text-decoration: line-through;
+}
+
+.pullMark.pullMark {
+	inline-size: 1rem;
+	block-size: 1rem;
+	color: var(--semantic-color-text-secondary);
+}
+
+.pullMark.pullMark[data-pull="open"] {
+	color: var(--semantic-color-text-positive);
+}
+
+.pullMark.pullMark[data-pull="merged"] {
+	color: light-dark(var(--primitive-color-amethyst-violet-600), var(--primitive-color-amethyst-violet-400));
+}
+
+.mark {
+	inline-size: 1rem;
+	block-size: 1rem;
+	color: var(--semantic-color-text-secondary);
+}
+
+.mark[data-stand="ready"] {
+	color: var(--semantic-color-text-positive);
+}
+
+.mark[data-stand="needs"] {
+	color: var(--semantic-color-text-warning);
+}
+
+.newDot {
+	align-self: center;
+	inline-size: 0.5rem;
+	block-size: 0.5rem;
+	border-radius: var(--semantic-dimension-radius-full);
+	background: var(--semantic-color-text-link);
+}
+
+.runningDot {
+	inline-size: 0.5rem;
+	block-size: 0.5rem;
+	border-radius: var(--semantic-dimension-radius-full);
+}
+
+.runningDot {
+	background: var(--semantic-color-text-warning);
+}
+
+.preview {
+	flex: 0 1 7.5rem;
+	min-inline-size: 0;
+	padding: 0;
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: transparent;
+	overflow: hidden;
+	cursor: pointer;
+}
+
+.thumbnailLarge {
+	display: grid;
+	aspect-ratio: 8 / 5;
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	color: var(--semantic-color-icon-secondary);
+	place-items: center;
+}
+
+.outputChip:focus-visible,
+.preview:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+@media (hover: hover) {
+	.outputChip:hover {
+		text-decoration: underline;
+	}
+
+	.preview:hover {
+		border-color: var(--semantic-color-border-primary);
+	}
+}
+
+.starters {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	inline-size: 100%;
+	padding-block: var(--semantic-dimension-space-padding-large);
+}
+
+.starterRow {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.starter {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-block-size: var(--semantic-dimension-size-medium);
+	padding-inline: 0.625rem 0.75rem;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	cursor: pointer;
+}
+
+.starter svg {
+	flex: none;
+	color: var(--semantic-color-icon-secondary);
+}
+
+.starter:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+@media (hover: hover) {
+	.starter:hover {
+		background: var(--semantic-color-background-fill-ghost-neutral-active);
+	}
+}
+
+@media (width < 48rem) {
+	.starter {
+		min-block-size: var(--semantic-dimension-size-large);
+	}
+}
+
+.noThreads {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: var(--semantic-dimension-space-gap-medium);
+	max-inline-size: 16rem;
+	margin-inline: auto;
+	text-align: center;
+}
+
+.tiles {
+	display: flex;
+	gap: var(--semantic-dimension-space-gap-medium);
+}
+
+.tile {
+	position: relative;
+	display: grid;
+	inline-size: 2.5rem;
+	block-size: 2.5rem;
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	color: var(--semantic-color-icon-secondary);
+	place-items: center;
+}
+
+/* The badge, over the tile's corner. */
+.tile > :last-child {
+	position: absolute;
+	inset-block-end: -0.375rem;
+	inset-inline-end: -0.375rem;
+	inline-size: 1.125rem;
+	block-size: 1.125rem;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-link);
+}
+
+.tile[data-tile="done"] > :last-child {
+	color: var(--semantic-color-text-positive);
+}
+
+.tile[data-tile="needs"] > :last-child {
+	color: var(--semantic-color-text-warning);
+}
+
+.gear[aria-pressed="true"] {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+/* A machine: its tick and name, and under them where threads start and what they use. */
+.place {
+	display: flex;
+	flex-direction: column;
+}
+
+.placeMore {
+	display: flex;
+	flex-direction: column;
+	align-items: start;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+	padding-block-end: var(--semantic-dimension-space-padding-small);
+	padding-inline-start: var(--semantic-dimension-space-padding-large);
+}
+
+.machineLine {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-block-size: var(--semantic-dimension-size-large);
+}
+
+.tick {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.folder,
+.quietLink {
+	min-block-size: 1.75rem;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	cursor: pointer;
+}
+
+.folder {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.25rem;
+	max-inline-size: 100%;
+	padding: 0;
+}
+
+.folder svg {
+	flex: none;
+	inline-size: 1rem;
+	block-size: 1rem;
+}
+
+.quietLink {
+	align-self: start;
+	padding: 0;
+}
+
+.folder:disabled {
+	cursor: default;
+}
+
+:is(.folder, .quietLink):focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+@media (hover: hover) {
+	:is(.folder, .quietLink):hover:not(:disabled) {
+		color: var(--semantic-color-text-primary);
+		text-decoration: underline;
+	}
+}
+
+.machine {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3125rem;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.machine svg {
+	inline-size: 1rem;
+	block-size: 1rem;
+}
