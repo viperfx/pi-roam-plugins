@@ -1,19 +1,23 @@
 // The Repositories section of the coding app's sidebar: the coding-project workspaces right below the rail root, each
 // the sidebar's own row (its link, its status, its menu), and each hidden from the tree below so it shows only once.
-// The section folds; its open state is kept per person on this device in a stored page slot, per rail root, so it
-// sticks across reloads (the coding app's rail folds work the same way). Its head is a quiet fold line, as the coding
-// rail's Archive and badlogic.automation's Automations are: a folder icon, the label in the rows' own weight, the
-// count of repositories, and a caret at its end (› folded, ⌄ open).
+// Each project folds open to the sessions and sub-places living directly under it (so a session made under a folder is
+// never lost), the same rows the coding tree draws, read through the rail model's level API and indented one rail
+// level; a sub-place folds the same way (the recursion runs as deep as the tree). The per-project fold is the coding
+// row view's own disclosure (over the rail model's open state, kept per person on this device), so it looks and
+// behaves exactly as an expandable place in the tree. The section itself folds too; its open state is a stored page
+// slot, per rail root, so it sticks across reloads. Its head is a quiet fold line, as the coding rail's Archive and
+// badlogic.automation's Automations are: a folder icon, the label in the rows' own weight, the count of repositories,
+// and a caret at its end (› folded, ⌄ open).
 
-import { Button, SideNavigation } from "@earendil-works/elanor-react";
+import { Button, SideNavigation, Text } from "@earendil-works/elanor-react";
 import { bool, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, FolderIcon, KeyboardArrowDownIcon, useMessages, usePageSlot } from "@earendil-works/pi-roam/v1/web";
 import { type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
-import { memo, useId, useLayoutEffect, useMemo } from "react";
+import { type CSSProperties, memo, type ReactNode, useId, useLayoutEffect, useMemo } from "react";
 import { messages } from "../messages.ts";
 import { reposWeb } from "../web-plugin.ts";
 import styles from "./repos.module.css";
-import { hideCss, isCodingProjectRow } from "./repos.ts";
+import { childRows, hideCss, isCodingProjectRow, isExpandablePlaceRow, rowKey } from "./repos.ts";
 
 /** Whether the Repositories section stands open, kept per person and device, per rail root; open until folded. */
 const Open = reposWeb.pageSlot<boolean>("section-open", {
@@ -53,7 +57,7 @@ export function ReposSection({ root, model }: { readonly root: WorkspaceId; read
 					/>
 				</SideNavigation.Item>
 				{level.kind === "ready" && open
-					? rows.map((row) => <RepoRow key={row.workspace} model={model} row={row} />)
+					? rows.map((row) => <RepoRow depth={0} key={row.workspace} model={model} row={row} top />)
 					: null}
 			</SideNavigation.List>
 			{level.kind === "failed" ? <ErrorLine text={level.error} /> : null}
@@ -126,11 +130,99 @@ function HiddenInTree({ rows }: { readonly rows: readonly RailRow[] }) {
 	return null;
 }
 
-/** One coding project: the sidebar's own row (its link, its status, its menu). */
-const RepoRow = memo(function RepoRow({ row, model }: { readonly row: RailRow; readonly model: RailModel }) {
+/**
+ * One workspace row in the section: a coding project at the top (`top`), or a session or sub-place shown below an open
+ * project (its `depth` its rail indent). Its line is the coding row view, so it opens, has the row menu and — for a
+ * place — the view's own disclosure control (its chevron, its `aria-expanded` and its "Show/Hide what is in …" label).
+ * A place that folds draws its own children below it, one rail level in, while it stands open; a session is a leaf.
+ */
+const RepoRow = memo(function RepoRow({
+	row,
+	model,
+	depth,
+	top = false,
+}: {
+	readonly row: RailRow;
+	readonly model: RailModel;
+	readonly depth: number;
+	readonly top?: boolean;
+}) {
+	// The row view's disclosure toggles this same open state (`model.toggle`); folded until the person opens it.
+	// Called unconditionally for every row (a thing row carries its level as `workspace`); only a place ever opens.
+	const open = model.state.useOpening(row.workspace) !== "folded";
+	// Only a place opens to its children here; a session is a leaf (its own things fold stays the coding tree's).
+	const expandable = model.folds(row) && isExpandablePlaceRow(row);
+	const marker = top ? { "data-repos-row": row.workspace } : { "data-repos-child": rowKey(row) };
 	return (
-		<SideNavigation.Item data-repos-row={row.workspace}>
+		<SideNavigation.Item {...marker}>
 			<RailRowView model={model} row={row} />
+			{expandable && open && row.kind === "workspace" ? (
+				<RepoChildren depth={depth + 1} model={model} path={row.path} workspace={row.workspace} />
+			) : null}
 		</SideNavigation.Item>
 	);
 });
+
+/**
+ * The sessions and sub-places living directly under an open place, one rail level in (`depth`), read through the rail
+ * model's level API — the same rows the coding tree draws, so none of a folder's children are lost. Mounted only while
+ * its place stands open, so a folded project reads nothing. Each child is a `RepoRow`: a session a leaf, a sub-place a
+ * fold of its own (the recursion runs as deep as the tree).
+ */
+function RepoChildren({
+	workspace,
+	path,
+	depth,
+	model,
+}: {
+	readonly workspace: WorkspaceId;
+	readonly path: readonly WorkspaceId[];
+	readonly depth: number;
+	readonly model: RailModel;
+}) {
+	const { t } = useMessages(messages);
+	const answer = model.source.useLevel(workspace, path);
+	// A row's content indents by `--rail-depth` levels (the coding rail's own custom property, read by its row lines);
+	// set here so the children start under their place's name, as the tree's nested rows do.
+	const style = { "--rail-depth": depth } as CSSProperties;
+	if (answer.kind === "loading") return null;
+	if (answer.kind === "unavailable")
+		return (
+			<Nested style={style}>
+				<Text className={styles.note}>{t("notAvailable")}</Text>
+			</Nested>
+		);
+	if (answer.kind === "failed")
+		return (
+			<Nested style={style}>
+				<ErrorLine text={answer.error} />
+			</Nested>
+		);
+	const children = childRows(model.level(answer.value));
+	if (children.length === 0)
+		return (
+			<Nested style={style}>
+				<Text className={styles.note}>{t("empty")}</Text>
+			</Nested>
+		);
+	return (
+		<Nested style={style}>
+			<SideNavigation.Root className={styles.rows}>
+				<SideNavigation.List className={styles.rows}>
+					{children.map((child) => (
+						<RepoRow depth={depth} key={rowKey(child)} model={model} row={child} />
+					))}
+				</SideNavigation.List>
+			</SideNavigation.Root>
+		</Nested>
+	);
+}
+
+/** One rail level in: the block the children (or a note) sit in, carrying their `--rail-depth` indent. */
+function Nested({ children, style }: { readonly children: ReactNode; readonly style: CSSProperties }) {
+	return (
+		<div className={styles.nested} style={style}>
+			{children}
+		</div>
+	);
+}

@@ -11,9 +11,41 @@ import type { RailRow } from "@earendil-works/pi-roam/v1/web/coding";
  */
 export const CODING_PROJECT_KIND = "pi.coding.project" as KindName;
 
+/**
+ * The session workspace kind (`pi.sessions.session`), the same string `SessionWorkspace.name` carries; named here so
+ * the pure parts can tell a session row from a place row without importing the sessions runtime.
+ */
+export const SESSION_KIND = "pi.sessions.session" as KindName;
+
 /** Whether a rail row is a coding-project workspace (the places listed in the Repositories section). */
 export function isCodingProjectRow(row: RailRow): boolean {
 	return row.kind === "workspace" && row.workspaceKind === CODING_PROJECT_KIND;
+}
+
+/**
+ * Whether a child rail row is a place that opens to show its own children (a non-session workspace): its fold shows
+ * the sessions and sub-places below it. A session row is a leaf here (its own things fold is the coding tree's); a
+ * thing row never folds in this section.
+ */
+export function isExpandablePlaceRow(row: RailRow): boolean {
+	return row.kind === "workspace" && row.workspaceKind !== SESSION_KIND;
+}
+
+/** A rail row's stable key: its workspace's id, or a thing's id. */
+export function rowKey(row: RailRow): string {
+	return row.kind === "workspace" ? row.workspace : row.thing;
+}
+
+/**
+ * The child rows an open project (or sub-place) fold shows, in the rail's own order: its sessions first (newest first,
+ * as the level gives them), then its sub-places by name. Mirrors the coding tree's level, which lists sessions before
+ * places.
+ */
+export function childRows(level: {
+	readonly sessions: readonly RailRow[];
+	readonly places: readonly RailRow[];
+}): readonly RailRow[] {
+	return [...level.sessions, ...level.places];
 }
 
 /**

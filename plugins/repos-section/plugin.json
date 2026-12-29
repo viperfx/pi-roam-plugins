@@ -1,9 +1,9 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "viperfx.repos",
-	"version": "0.3.1",
+	"version": "0.4.0",
 	"title": "Repositories",
-	"description": "A collapsible Repositories section in the coding sidebar listing every coding-project workspace directly under the rail root, each hidden from the tree below so it shows only once.",
+	"description": "A collapsible Repositories section in the coding sidebar listing every coding-project workspace directly under the rail root, each hidden from the tree below so it shows only once and expandable to the sessions and sub-places living under it.",
 	"icon": "folder",
 	"default": "on",
 	"requires": ["pi.coding"]

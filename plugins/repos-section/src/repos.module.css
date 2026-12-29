@@ -87,3 +87,30 @@
 .rows {
 	gap: 0;
 }
+
+/* What an open place shows below it, one rail level in: the block carrying its children's `--rail-depth` indent (set
+ * inline in rail.tsx). The coding rail's row lines read `--rail-depth` themselves, so the rows need no padding here;
+ * the block only holds them and their note. */
+.nested {
+	display: block;
+}
+
+/* The note below an open place with nothing to show, or whose children can't be read: where a child's name would
+ * start (its depth's indent, past the lead column), a step quieter than a row, as the coding tree's own empty note.
+ * `--rail-step` and `--rail-row-start` are the coding rail's, set on its scroller above this section. */
+.note {
+	display: block;
+	padding-block: 0;
+	padding-inline-start: calc(var(--rail-row-start, 0.5rem) + (var(--rail-depth, 0) + 1) * var(--rail-step, 1.75rem));
+	padding-inline-end: var(--rail-row-end, 0.5rem);
+	min-block-size: var(--semantic-dimension-size-medium);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+@media (width < 48rem) {
+	.note {
+		min-block-size: var(--semantic-dimension-size-large);
+		font: var(--semantic-typography-ui-secondary);
+	}
+}

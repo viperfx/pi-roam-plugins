@@ -1,3 +1,20 @@
+## [0.4.0]
+
+### Fixed
+
+- A session (or sub-place) created under a coding-project folder was invisible: the section hid each project's whole
+  subtree from the main tree, and listed only the folder row, so anything made under it was lost. Each project row is
+  now **expandable** (collapsed by default): opening it shows the sessions and sub-places living directly under it,
+  each a normal sidebar row, so nothing under a folder is lost. The folders stay hidden from the main tree.
+
+### Added
+
+- A per-project disclosure, the coding row view's own fold control (its chevron, `aria-expanded` and "Show/Hide what
+  is in …" label), over the rail model's open state. Its children are read through the rail model's level API — the
+  same rows the coding tree draws — and indented one rail level. A sub-place folds the same way, so the expansion
+  recurses as deep as the tree. An open folder with nothing to show, or whose children can't be read, says so in a
+  quiet note.
+
 ## [0.3.1]
 
 ### Fixed
