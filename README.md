@@ -19,6 +19,7 @@ Plugins in [`plugins/`](plugins) — authored or modified here.
 | [Primitives](plugins/primitives) | Shared buttons, dialogs, menus and tabs other plugins draw with (dependency of the two below) | Vendored from [jal-co](https://github.com/jal-co/pi-roam-stuff) |
 | [1Password](plugins/onepassword) | Agents use what's in your 1Password without seeing it — name an item, allow it once, the value goes into the command | Vendored from [jal-co](https://github.com/jal-co/pi-roam-stuff) |
 | [Roam Secrets](plugins/roam-secrets) | An agent asks for a password or token in a dialog and uses it without ever seeing it | Vendored from [jal-co](https://github.com/jal-co/pi-roam-stuff) |
+| [Projects](plugins/benv-projects) | Orchestrator session that splits work into subagent threads. **Patched** to also hide a promoted project's folder from the tree | Vendored + patched from [benvinegar](https://github.com/benvinegar/pi-roam-projects) |
 
 Vendored suites are **pulled whole** under [`vendor/`](vendor) (git subtree, pinned) and enabled by symlinking the
 folders I want into [`plugins/`](plugins) — the symlink is the switch; the rest sit inert.
@@ -27,6 +28,8 @@ folders I want into [`plugins/`](plugins) — the symlink is the switch; the res
   enabled: drawio, plan, powertoys, subscriptions.
 - [`vendor/jalco/`](vendor/jalco) — [jal-co/pi-roam-stuff](https://github.com/jal-co/pi-roam-stuff) @ `dc007ca`;
   enabled: primitives, onepassword, roam-secrets. (1Password and Roam Secrets both require Primitives.)
+- [`vendor/benv/`](vendor/benv) — [benvinegar/pi-roam-projects](https://github.com/benvinegar/pi-roam-projects) @ `69a551aa` (0.8.0),
+  **locally patched**: `src/rail.tsx` `HiddenInTree` also hides a promoted project's parent folder from the tree.
 
 Enable another with `vendor/add.sh link <suite> plugins/<name>`; update a suite with
 `vendor/add.sh pull <suite> <git-url> <ref>`.
@@ -41,7 +44,6 @@ below. If I ever fork one to change it, a copy moves into [`plugins/`](plugins) 
 | --- | --- | --- | --- |
 | Threads | A sidebar that groups sessions into Inbox, Working, Snoozed, Settled and Archived | [@dbachelder/pi-roam-threads](https://www.npmjs.com/package/@dbachelder/pi-roam-threads) (npm) | Dan Bachelder |
 | Automation | Timers that wake a session's agent; each run's input is the task, its answer the report | [badlogic/pi-roam-automation](https://github.com/badlogic/pi-roam-automation) | Mario Zechner |
-| Projects | An orchestrator session splits work into subagent threads, listed in a panel beside it | [benvinegar/pi-roam-projects](https://github.com/benvinegar/pi-roam-projects) | Ben Vinegar |
 | Bots | Turns the coding sidebar into a roster of bots with avatars, status and a bubble-chat look | [TyRichards/pi-roam-grok-bots](https://github.com/TyRichards/pi-roam-grok-bots) | Ty Richards |
 | Home Screen sign-in | Paste a one-time device link on the signed-out screen of a standalone web app | [bscott/pi-device-sign-in](https://github.com/bscott/pi-device-sign-in) | Brian Scott |
 

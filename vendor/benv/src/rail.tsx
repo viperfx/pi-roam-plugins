@@ -40,7 +40,7 @@ export function ProjectsSection({ root, model }: { readonly root: WorkspaceId; r
 	if (projects.kind === "ready" && projects.rows.length === 0 && !makes) return null;
 	return (
 		<SideNavigation.Root aria-labelledby={label} data-projects-section="">
-			{projects.kind === "ready" ? <HiddenInTree rows={projects.rows} /> : null}
+			{projects.kind === "ready" ? <HiddenInTree rows={projects.rows} root={root} /> : null}
 			<SideNavigation.Group aria-labelledby={label} role="group">
 				<div className={styles.sectionHead}>
 					<Text className={styles.sectionLabel} id={label} render={<span />}>
@@ -76,9 +76,18 @@ export function ProjectsSection({ root, model }: { readonly root: WorkspaceId; r
  * Leaves the projects listed here out of the tree below, as the sidebar does with its pinned sessions. The sidebar
  * offers plugins no way to say so, so this hides those rows by the ids it marks them with; if a later Pi Roam changes
  * the marks, a project shows in both places again and nothing else breaks.
+ *
+ * Also hides a project's own folder (its parent place), so a promoted project doesn't leave a duplicate folder in the
+ * tree below — only its entry in the Projects section remains. The rail root is never hidden (a project right at the
+ * root has no folder to hide).
  */
-function HiddenInTree({ rows }: { readonly rows: readonly Row[] }) {
-	const css = rows.map(({ row }) => `[data-coding-places] [data-coding-item="${CSS.escape(row)}"]`).join(",");
+function HiddenInTree({ rows, root }: { readonly rows: readonly Row[]; readonly root: WorkspaceId }) {
+	const ids = new Set<string>();
+	for (const { row, parent } of rows) {
+		ids.add(row);
+		if (parent !== root) ids.add(parent);
+	}
+	const css = [...ids].map((id) => `[data-coding-places] [data-coding-item="${CSS.escape(id)}"]`).join(",");
 	useLayoutEffect(() => {
 		if (css === "") return;
 		// The page's content policy takes no style element.
