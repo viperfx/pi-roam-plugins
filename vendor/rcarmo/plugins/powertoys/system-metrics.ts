@@ -214,6 +214,43 @@ export function parseLinuxRamMeminfo(text: string): RamUsageReading | null {
 	return { totalBytes, usedBytes, percent, bufferCacheBytes, dirtyBytes, writebackBytes };
 }
 
+function parseVmStatPageCount(text: string, label: string): number | null {
+	const match = text.match(new RegExp(`^${label}:\\s+(\\d+)\\.$`, "m"));
+	if (!match) return null;
+	const pages = Number(match[1]);
+	return Number.isFinite(pages) && pages >= 0 ? pages : null;
+}
+
+/**
+ * Darwin analogue of `MemAvailable`: `os.freemem()` counts only truly free
+ * pages, while macOS keeps reclaimable pages in the inactive/speculative
+ * queues, so total-minus-freemem saturates at ~99% on any long-lived Mac.
+ * Available here is free + inactive + speculative (purgeable pages are a
+ * property of pages already in those queues, so they are not added again).
+ */
+export function parseDarwinVmStatRam(text: string, totalBytes: number): RamUsageReading | null {
+	if (!Number.isFinite(totalBytes) || totalBytes <= 0) return null;
+	const pageSizeMatch = text.match(/page size of (\d+) bytes/);
+	const pageSizeBytes = pageSizeMatch ? Number(pageSizeMatch[1]) : Number.NaN;
+	if (!Number.isFinite(pageSizeBytes) || pageSizeBytes <= 0) return null;
+	const freePages = parseVmStatPageCount(text, "Pages free");
+	const inactivePages = parseVmStatPageCount(text, "Pages inactive");
+	if (freePages === null || inactivePages === null) return null;
+	const speculativePages = parseVmStatPageCount(text, "Pages speculative") ?? 0;
+
+	const availableBytes = Math.min(totalBytes, (freePages + inactivePages + speculativePages) * pageSizeBytes);
+	const usedBytes = Math.max(0, totalBytes - availableBytes);
+	const percent = roundPercent((usedBytes / totalBytes) * 100);
+	return {
+		totalBytes,
+		usedBytes,
+		percent,
+		bufferCacheBytes: (inactivePages + speculativePages) * pageSizeBytes,
+		dirtyBytes: null,
+		writebackBytes: null,
+	};
+}
+
 export function parseLinuxSwapMeminfo(text: string): SwapUsageReading | null {
 	const totalBytes = parseKbLine(text, "SwapTotal");
 	const freeBytes = parseKbLine(text, "SwapFree");
@@ -273,8 +310,33 @@ export function readStorageUsage(
 	}
 }
 
-function readHostRamAndSwap(): { readonly ram: RamUsageReading; readonly swap: SwapUsageReading | null } {
-	if (process.platform === "linux") {
+export type VmStatProbe = (signal?: AbortSignal) => Promise<string>;
+
+export interface HostRamReadOptions {
+	readonly platform?: NodeJS.Platform;
+	readonly probeVmStat?: VmStatProbe;
+}
+
+/**
+ * Async `vm_stat` probe: the sidebar polls every couple of seconds, so a slow
+ * child must never block the server event loop. The 1s timeout and the caller's
+ * abort signal both terminate the child.
+ */
+function probeVmStat(signal?: AbortSignal): Promise<string> {
+	return new Promise((resolve, reject) => {
+		execFile("vm_stat", { encoding: "utf8", timeout: 1000, signal }, (error, stdout) => {
+			if (error) reject(error);
+			else resolve(stdout);
+		});
+	});
+}
+
+export async function readHostRamAndSwap(
+	signal?: AbortSignal,
+	options: HostRamReadOptions = {},
+): Promise<{ readonly ram: RamUsageReading; readonly swap: SwapUsageReading | null }> {
+	const platform = options.platform ?? process.platform;
+	if (platform === "linux") {
 		try {
 			const meminfo = fs.readFileSync("/proc/meminfo", "utf8");
 			const ram = parseLinuxRamMeminfo(meminfo);
@@ -282,6 +344,16 @@ function readHostRamAndSwap(): { readonly ram: RamUsageReading; readonly swap: S
 			if (ram) return { ram, swap };
 		} catch {
 			// Fall back to os counters below.
+		}
+	}
+	if (platform === "darwin") {
+		try {
+			const output = await (options.probeVmStat ?? probeVmStat)(signal);
+			const ram = parseDarwinVmStatRam(output, os.totalmem());
+			if (ram) return { ram, swap: null };
+		} catch (error) {
+			// Cancellation propagates; a failed, timed-out or unparseable probe falls back to os counters below.
+			if (signal?.aborted) throw signal.reason ?? error;
 		}
 	}
 	const totalBytes = os.totalmem();
@@ -2056,6 +2128,7 @@ export class SystemMetricsSampler {
 	readonly #maxSamples: number;
 	readonly #sampleIntervalMs: number;
 	readonly #storagePath: () => string;
+	readonly #hostRam: HostRamReadOptions;
 
 	constructor(options?: {
 		readonly maxSamples?: number;
@@ -2064,6 +2137,7 @@ export class SystemMetricsSampler {
 		readonly cpu?: CpuMetricsHistory;
 		readonly gpu?: LinuxGpuCollector;
 		readonly topologyFs?: BlockTopologyFs;
+		readonly hostRam?: HostRamReadOptions;
 	}) {
 		this.#maxSamples = options?.maxSamples ?? MAX_METER_SAMPLES;
 		this.#sampleIntervalMs = options?.sampleIntervalMs ?? 2000;
@@ -2071,19 +2145,21 @@ export class SystemMetricsSampler {
 		this.#cpu = options?.cpu ?? new CpuMetricsHistory(this.#sampleIntervalMs, this.#maxSamples);
 		this.#gpu = options?.gpu ?? new LinuxGpuCollector(this.#sampleIntervalMs, this.#maxSamples);
 		this.#io = new IoMetricsCollector(this.#maxSamples, options?.topologyFs);
+		this.#hostRam = options?.hostRam ?? {};
 	}
 
-	read(
+	async read(
 		hostname = os.hostname(),
 		workerFleetInput?: {
 			readonly states?: Readonly<Record<string, WorkerRunnerStateLike>>;
 			readonly pids?: readonly number[];
 		},
-	): SystemMetricsSnapshot {
+		signal?: AbortSignal,
+	): Promise<SystemMetricsSnapshot> {
 		const nowMono = performance.now();
 		this.#cpu.renew();
 		const { cpuPercent, cpuSeries } = this.#cpu.peek();
-		const { ram, swap } = readHostRamAndSwap();
+		const { ram, swap } = await readHostRamAndSwap(signal, this.#hostRam);
 		const targetPath = this.#storagePath();
 		const storage = readStorageUsage(targetPath);
 		const cgroupDir = readLinuxCgroupRelPath();

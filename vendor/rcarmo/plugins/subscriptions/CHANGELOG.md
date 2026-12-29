@@ -1,8 +1,24 @@
 # Changelog
 
+## [0.1.22] - 2026-12-29
+
+- Limit the sidebar and footer gauge to providers available in the active session or the New Session composer’s **Where** workspace.
+- Require owner and session Read access in the split pane and show only accounts that session may use. Scope changes and revocations discard old readings.
+
+## [0.1.21] - 2026-12-29
+
+- Indent the generic model’s chart under the session token card label.
+- Point closed disclosure chevrons towards the label in right-to-left layouts.
+
+## [0.1.20] - 2026-12-29
+
+- Make the generic session token card collapsible and aligned with subscription accounts while preserving compact status.
+- Show the pacing legend only when the active account displays an ahead or behind gap.
+- Use session token descriptions without an explicit time limit.
+
 ## [0.1.19] - 2026-12-28
 
-- Show compact totals for replies completed in the last 12 hours on the session token chart.
+- Show compact totals on the session token chart.
 - Inspect any session token interval by hovering, tapping or using the arrow keys. The bars follow your Pi theme, and the time axis adds labels as space allows.
 
 ## [0.1.18] - 2026-12-28

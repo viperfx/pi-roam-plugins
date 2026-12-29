@@ -2,11 +2,30 @@
 // roam-test: server shared/test/scheme.node.ts
 import assert from "node:assert/strict";
 import { it, type TestContext } from "node:test";
-import { allow, constant, BACKGROUND_CONTEXT as context, deny, type KindName } from "@earendil-works/pi-roam/v1";
+import {
+	allow,
+	bool,
+	constant,
+	BACKGROUND_CONTEXT as context,
+	deny,
+	type KindName,
+	listOf,
+	obj,
+	plugin,
+	Server,
+	str,
+} from "@earendil-works/pi-roam/v1";
 import { PiKeys } from "@earendil-works/pi-roam/v1/commands";
 import { ControlPlugins } from "@earendil-works/pi-roam/v1/control";
 import type { ConversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
-import { type ModelId, ModelProvider } from "@earendil-works/pi-roam/v1/providers";
+import {
+	type ModelId,
+	ModelInfo,
+	ModelProvider,
+	ModelsRefreshedAt,
+	ProviderId,
+	SessionModels,
+} from "@earendil-works/pi-roam/v1/providers";
 import { ConversationChoice } from "@earendil-works/pi-roam/v1/sessions";
 import { DESKTOP, ids, PHONE, ROOT_CONVERSATION } from "@earendil-works/pi-roam/v1/testing";
 import { useHostedRoute, useRegistry } from "@earendil-works/pi-roam/v1/web";
@@ -14,7 +33,13 @@ import { PageRoot } from "@earendil-works/pi-roam/v1/web/kit";
 import { waitFor, within } from "@testing-library/dom";
 import { sendStandIn } from "../../../shared/send-to-agent/test/stand-in.ts";
 import { type FixturePageOptions, fixturePage, standInValue } from "../../../shared/test/component.ts";
-import { MISTRAL_VIBE_FEATURE, RailPanelPreference, type SubscriptionAccount, Subscriptions } from "../contract.ts";
+import {
+	MISTRAL_VIBE_FEATURE,
+	RailPanelPreference,
+	type SubscriptionAccount,
+	type SubscriptionScope,
+	Subscriptions,
+} from "../contract.ts";
 import { type ModelUsageStretch, SubscriptionsModelUsage } from "../model-usage.ts";
 import subscriptionsWeb, { readFocusedSubagent, SubscriptionsSidePane, selectFeaturedAccount } from "../web.tsx";
 
@@ -66,6 +91,29 @@ const RADIUS_ACCOUNT: SubscriptionAccount = {
 	},
 };
 
+// The host's ModelPicker reads model rows for the providers in this fixture's roster.
+const ModelProviderModels = plugin("pi.providers").remote("model-provider-models", {
+	version: 2,
+	params: { provider: ProviderId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: { providerName: str(), refreshedAt: ModelsRefreshedAt, defined: str(), models: listOf(ModelInfo) },
+});
+const FixtureAdmission = plugin("test.services").local("subscription-admission", {
+	version: 1,
+	params: {},
+	members: { allowed: bool() },
+});
+const modelName = "Fixture model";
+const addFakeComposer = async () => {
+	const root = await waitFor(() => {
+		const start = document.querySelector("[data-coding-start-composer]");
+		assert.ok(start);
+		return start;
+	});
+	return root.appendChild(document.createElement("div"));
+};
+
 function Root() {
 	const Page = useRegistry(PageRoot);
 	return Page === undefined ? null : <Page />;
@@ -74,7 +122,7 @@ function Root() {
 async function startPage(
 	t: TestContext,
 	accounts: SubscriptionAccount[],
-	address = "/",
+	address: FixturePageOptions["address"] = "/",
 	viewport?: FixturePageOptions["viewport"],
 	sessionFixture?: {
 		session: ReturnType<typeof ids.session>;
@@ -85,12 +133,28 @@ async function startPage(
 		};
 	},
 	colorScheme?: FixturePageOptions["colorScheme"],
+	options?: {
+		owner?: boolean;
+		mayRead?: (scope: SubscriptionScope) => boolean;
+		listed?: (scope: SubscriptionScope) => SubscriptionAccount[];
+		list?: (
+			scope: SubscriptionScope,
+			providerId: ProviderId | undefined,
+			refresh: boolean,
+		) => Promise<SubscriptionAccount[]>;
+	},
 ) {
 	let servedAccounts = accounts;
 	let listCalls = 0;
+	const admission = standInValue<boolean>(true);
+	const rosters = new Map<
+		string,
+		ReturnType<typeof standInValue<{ rows: { provider: ProviderId; name: string; at: number }[]; moreAfter: false }>>
+	>();
+	const keyOf = ({ workspace, agents }: SubscriptionScope) => `${workspace}:${agents}`;
 	const page = await fixturePage(
 		{
-			as: { person: ownerPerson, name: "Alex", owner: true },
+			as: { person: ownerPerson, name: "Alex", owner: options?.owner ?? true },
 			tree: {
 				workspace: pi,
 				kind: ids.kind("pi.things.pi"),
@@ -111,6 +175,46 @@ async function startPage(
 				...(sessionFixture ? [sendStandIn(sessionFixture.session)] : []),
 				{
 					serve: (host) => {
+						host.serve(
+							SessionModels,
+							(scope, _principal, _grant, self) => {
+								const rows = (options?.listed?.(scope) ?? accounts).map((a, at) => ({
+									provider: a.providerId,
+									name: a.accountName,
+									at,
+								}));
+								if (sessionFixture && scope.agents === "own") {
+									const provider = sessionFixture.model.value?.provider;
+									if (provider && !rows.some((row) => row.provider === provider))
+										rows.push({ provider, name: modelName, at: rows.length });
+								}
+								const roster = standInValue({ rows, moreAfter: false as const });
+								rosters.set(keyOf(scope), roster);
+								return {
+									complete: constant(true),
+									providers: constant(rows.map(({ provider }) => provider)),
+									listed: roster.watch(self),
+									definition: async () => {
+										throw new Error("Unexpected definition");
+									},
+									list: async () => [],
+									typed: async () => [],
+								};
+							},
+							{ admit: () => constant(allow({})) },
+						);
+						host.serve(
+							ModelProviderModels,
+							({ provider }) => ({
+								providerName: constant(
+									accounts.find((a) => a.providerId === provider)?.accountName ?? modelName,
+								),
+								refreshedAt: constant({ kind: "none" } as const),
+								defined: constant(""),
+								models: constant({ rows: [], moreAfter: false }),
+							}),
+							{ admit: () => constant(allow({})) },
+						);
 						if (sessionFixture) {
 							host.serve(
 								ConversationChoice,
@@ -146,11 +250,14 @@ async function startPage(
 							},
 							{ admit: () => constant(deny("Plugin management is outside this fixture")) },
 						);
+						host.serve(FixtureAdmission, (_params, self) => ({ allowed: admission.watch(self) }));
 						host.serve(
 							Subscriptions,
-							() => ({
-								list: async ({ providerId }) => {
+							(scope) => ({
+								list: async ({ providerId, refresh }) => {
 									listCalls++;
+									if (options?.list)
+										return { accounts: await options.list(scope, providerId, refresh === true) };
 									const filtered =
 										providerId !== undefined
 											? servedAccounts.filter((a) => a.providerId === providerId)
@@ -158,7 +265,12 @@ async function startPage(
 									return { accounts: filtered };
 								},
 							}),
-							{ admit: () => constant(allow({})) },
+							{
+								admit: (scope, _principal, self) =>
+									self.derive([self.get(FixtureAdmission, {}).allowed], ([allowed]) =>
+										allowed && options?.mayRead?.(scope) !== false ? allow({}) : deny("No scope access"),
+									),
+							},
 						);
 					},
 				},
@@ -188,8 +300,17 @@ async function startPage(
 	return {
 		...page,
 		listCalls: () => listCalls,
+		setAdmission: admission.set,
 		setAccounts(next: SubscriptionAccount[]) {
 			servedAccounts = next;
+		},
+		setRoster(scope: SubscriptionScope, accounts: SubscriptionAccount[]) {
+			const roster = rosters.get(keyOf(scope));
+			assert.ok(roster);
+			roster.set({
+				rows: accounts.map((a, at) => ({ provider: a.providerId, name: a.accountName, at })),
+				moreAfter: false,
+			});
 		},
 	};
 }
@@ -281,11 +402,63 @@ it("separates Codex monthly amounts, banked expiries and a zero-use Vibe allowan
 	assert.deepEqual(page.errors, []);
 });
 
+it("shows the pacing legend only for gaps displayed by the active account", async (t) => {
+	const baseWindow = { ...COPILOT_ACCOUNT.usage!.windows[0]!, resetsAt: null };
+	const untimed = Array.from({ length: 3 }, (_, i) => ({ ...baseWindow, limitName: `Untimed ${i + 1}` }));
+	const account = {
+		...COPILOT_ACCOUNT,
+		usage: { ...COPILOT_ACCOUNT.usage!, windows: untimed },
+	};
+	const page = await startPage(t, [account]);
+	const card = await waitFor(() => {
+		const details = document.querySelector<HTMLDetailsElement>(
+			"[data-subscriptions-rail] [data-subscription-active]",
+		);
+		assert.ok(details);
+		return details;
+	});
+	const rail = card.closest<HTMLElement>("[data-subscriptions-rail]")!;
+	const legend = rail.querySelector<HTMLElement>("[data-subscriptions-legend]")!;
+	assert.equal(legend.checkVisibility(), false, "untimed windows do not draw a gap");
+	const summary = card.querySelector("summary")!;
+	await page.user.click(summary);
+	await waitFor(() => assert.equal(card.open, false));
+
+	// The fourth window has a coloured gap even when its pace text says “On pace”.
+	const shortWindow = {
+		...baseWindow,
+		limitName: "Short window",
+		durationSeconds: 60,
+		resetsAt: new Date(Date.now() + 55_000).toISOString(),
+		usedPercent: 75,
+	};
+	page.setAccounts([{ ...account, usage: { ...account.usage, windows: [...untimed, shortWindow] } }]);
+	await page.user.click(rail.querySelector<HTMLElement>("[data-subscriptions-refresh]")!);
+	await waitFor(() => {
+		const window = card.querySelector('[data-subscription-window="Short window"]');
+		assert.match(window?.textContent ?? "", /On pace/);
+		assert.equal(legend.checkVisibility(), false, "the fourth window is not shown in the collapsed summary");
+	});
+	await page.user.click(summary);
+	await waitFor(() => assert.equal(legend.checkVisibility(), true));
+	assert.equal(legend.textContent?.trim(), "ahead of pace · behind pace");
+	rail.style.inlineSize = "160px";
+	await waitFor(() => {
+		const lastLabel = legend.querySelector(".subscription-behind")!;
+		const labelBox = lastLabel.getBoundingClientRect();
+		const legendBox = legend.getBoundingClientRect();
+		assert.ok(labelBox.right <= legendBox.right && labelBox.bottom <= legendBox.bottom, "the legend wraps");
+	});
+	await page.user.click(summary);
+	await waitFor(() => assert.equal(legend.checkVisibility(), false));
+	assert.deepEqual(page.errors, []);
+});
+
 it("hides the sidebar dock, footer gauge, and pacing legend when no supported provider is connected", async (t) => {
 	const activePage = await startPage(t, [], "/?modal=pi.chrome.me/subscriptions");
 	await waitFor(() => {
 		assert.ok(document.querySelector("[data-subscriptions-settings]") !== null);
-		assert.equal(activePage.listCalls(), 1);
+		assert.equal(activePage.listCalls(), 0);
 	});
 
 	assert.ok(document.querySelector("[data-subscriptions-rail]") === null, "no empty sidebar pane when 0 accounts");
@@ -303,8 +476,8 @@ it("docks at the bottom of the sidebar, mounts a permanent rich-popover gauge be
 		assert.ok(rail !== null, "renders fixed bottom sidebar pane");
 		assert.equal(rail.querySelectorAll("[data-subscription-account]").length, 2, "renders both connected providers");
 		assert.ok(
-			rail.querySelector("[data-subscriptions-legend]") !== null,
-			"renders legend when window provider connected",
+			rail.querySelector("[data-subscriptions-legend]")?.checkVisibility() === false,
+			"an inactive account's pacing ring does not trigger the legend",
 		);
 	});
 
@@ -339,10 +512,9 @@ it("docks at the bottom of the sidebar, mounts a permanent rich-popover gauge be
 	assert.equal(radius.open, false, "a person can collapse the featured account");
 
 	// Simulate active chat composer switching its selected model/provider to GitHub Copilot
-	const fakeComposer = document.createElement("div");
+	const fakeComposer = await addFakeComposer();
 	fakeComposer.setAttribute("data-focused", "");
 	fakeComposer.innerHTML = `<div data-composer-root=""><span><span data-providers-name="">Claude Sonnet</span><span>(GitHub Copilot)</span></span></div>`;
-	document.body.append(fakeComposer);
 
 	await waitFor(() => {
 		assert.equal(railCard(copilotId).hasAttribute("data-subscription-active"), true);
@@ -355,6 +527,7 @@ it("docks at the bottom of the sidebar, mounts a permanent rich-popover gauge be
 	assert.equal(cards[0] === copilot && cards[1] === radius, true, "moves the same cards");
 	assert.equal(copilot.open, false, "switching providers keeps the new featured card collapsed");
 	assert.equal(radius.open, false, "keeps the previous featured card collapsed");
+	assert.ok(dock.querySelector("[data-subscriptions-legend]")?.checkVisibility(), "active ring has a gap");
 
 	await activePage.user.click(copilot.querySelector("summary")!);
 	assert.equal(copilot.open, true);
@@ -364,6 +537,7 @@ it("docks at the bottom of the sidebar, mounts a permanent rich-popover gauge be
 		assert.equal(radius.hasAttribute("data-subscription-active"), true);
 		assert.equal(radius.open, false, "returning to this provider does not reopen it");
 		assert.equal(copilot.open, true, "a manually opened card stays open when inactive");
+		assert.ok(dock.querySelector("[data-subscriptions-legend]")?.checkVisibility() === false);
 	});
 	providerLabel.textContent = "(GitHub Copilot)";
 	await waitFor(() => assert.equal(copilot.hasAttribute("data-subscription-active"), true));
@@ -522,10 +696,9 @@ for (const [width, viewport, scheme] of [
 			});
 			await activePage.user.click(openRail);
 		}
-		const composer = document.createElement("div");
+		const composer = await addFakeComposer();
 		composer.setAttribute("data-focused", "");
 		composer.innerHTML = `<div data-composer-root><span><span data-providers-name>Model</span><span>(OpenCode Go)</span></span></div>`;
-		document.body.append(composer);
 		try {
 			const gauge = await activePage.screen.findByRole("button", { name: /Weekly · 7d · Limit reached.*Stale/ });
 			gauge.focus();
@@ -622,10 +795,9 @@ it("drops a newly unmetered account on targeted refresh and keeps a neutral foot
 		assert.equal(rail.querySelectorAll("[data-subscription-account]").length, 2);
 	});
 	activePage.setAccounts([RADIUS_ACCOUNT]);
-	const composer = document.createElement("div");
+	const composer = await addFakeComposer();
 	composer.setAttribute("data-focused", "");
 	composer.innerHTML = `<div data-composer-root=""><span><span data-providers-name="">Claude Sonnet</span><span>(GitHub Copilot)</span></span></div>`;
-	document.body.append(composer);
 	try {
 		await waitFor(() => {
 			const rail = document.querySelector<HTMLElement>("[data-subscriptions-rail]");
@@ -651,7 +823,7 @@ it("ignores streaming and meter changes but tracks edits to the selected provide
 		assert.ok(el);
 		return el;
 	});
-	const composer = document.body.appendChild(document.createElement("div"));
+	const composer = await addFakeComposer();
 	composer.setAttribute("data-focused", "");
 	composer.innerHTML = `<div data-composer-root><span data-providers-name>Model</span><span>(GitHub Copilot)</span></div>`;
 	const transcript = document.body.appendChild(document.createElement("article"));
@@ -660,7 +832,6 @@ it("ignores streaming and meter changes but tracks edits to the selected provide
 	meter.setAttribute("data-powertoys-meter-value", "cpu");
 	try {
 		await waitFor(() => assert.equal(gauge.dataset.subscriptionsFootGauge, copilotId));
-		const one = t.mock.method(document, "querySelector");
 		const many = t.mock.method(document, "querySelectorAll");
 		for (let i = 0; i < 30; i++) {
 			const paragraph = transcript.appendChild(document.createElement("p"));
@@ -672,11 +843,8 @@ it("ignores streaming and meter changes but tracks edits to the selected provide
 		}
 		const scans = [
 			many.mock.calls.filter(({ arguments: [selector] }) => selector === "[data-coding-rail-foot]").length,
-			one.mock.calls.filter(
-				({ arguments: [selector] }) => selector === "[data-focused] [data-composer-root] [data-providers-name]",
-			).length,
+			many.mock.calls.filter(({ arguments: [selector] }) => selector === "[data-coding-app] > main").length,
 		];
-		one.mock.restore();
 		many.mock.restore();
 		assert.deepEqual(scans, [0, 0], "no whole-document footer or picker scans");
 		composer.querySelector("[data-providers-name]")!.nextElementSibling!.firstChild!.nodeValue =
@@ -709,7 +877,7 @@ it("does not write the account list scroll position on provider changes", async 
 			offset = value;
 		},
 	});
-	const composer = document.body.appendChild(document.createElement("div"));
+	const composer = await addFakeComposer();
 	composer.setAttribute("data-focused", "");
 	composer.innerHTML = `<div data-composer-root><span data-providers-name>Model</span><span></span></div>`;
 	const select = async (account: SubscriptionAccount) => {
@@ -861,6 +1029,101 @@ it("selects a visible subagent by conversation key in both layout forms", () => 
 	assert.equal(readFocusedSubagent(session), undefined);
 });
 
+function assertTokenPlotAlignment(graph: Element) {
+	const plot = graph.querySelector(".subscriptions-token-plot");
+	const label = graph.querySelector("summary .subscription-name");
+	assert.ok(plot && label);
+	const start = getComputedStyle(label).direction === "rtl" ? "right" : "left";
+	const box = plot.getBoundingClientRect();
+	assert.ok(box.width > 0);
+	assert.ok(Math.abs(box[start] - label.getBoundingClientRect()[start]) < 0.75, "plot aligns with its label");
+}
+
+it("keeps the compact generic-model status in the footer and collapsible rail card", async (t) => {
+	const session = ids.session("unmetered-footer-fixture");
+	const choice = {
+		provider: ids.thing("unmetered-footer", ModelProvider),
+		model: "Small model" as ModelId,
+		thinking: "off",
+	} as const;
+	const revision = standInValue<number>(0);
+	const model = standInValue<ModelChoice | null>(choice);
+	const activePage = await startPage(
+		t,
+		[COPILOT_ACCOUNT],
+		async ({ pi, team }, things) => {
+			const actual = await things.makeWorkspace({
+				workspace: team,
+				kind: ids.kind("pi.sessions.session"),
+				name: "Generic quota fixture",
+				input: {},
+				by: { kind: "plugin", plugin: ids.plugin("test.services") },
+			});
+			return `/w/${pi}/${team}/${actual}?app=pi.coding.app`;
+		},
+		DESKTOP,
+		{
+			session,
+			model,
+			usage: {
+				revision,
+				stretch: async () => ({
+					histogram: {
+						start: 1798448820000,
+						end: 1798448850000,
+						bars: [{ total: 90, cacheRead: 30 }],
+						total: 90,
+					},
+					partial: false,
+					refreshAfterMs: null,
+				}),
+			},
+		},
+	);
+	const graph = await waitFor(() => {
+		const element = document.querySelector<HTMLDetailsElement>(
+			"[data-subscriptions-rail] [data-subscriptions-model-usage]",
+		);
+		assert.ok(element);
+		return element;
+	});
+	assert.equal(graph.open, false, "compact rail starts with the fallback card collapsed");
+	const rail = graph.closest<HTMLElement>("[data-subscriptions-rail]")!;
+	assert.ok(rail.querySelector("[data-subscription-account]"), "other accounts remain available");
+	assert.ok(rail.querySelector("[data-subscriptions-legend]") === null, "an unmatched model has no active meter");
+	await waitFor(() => {
+		assert.match(graph.querySelector("[data-subscriptions-model-status]")?.textContent ?? "", /90 tokens recorded/);
+		const gauge = document.querySelector<HTMLElement>("[data-subscriptions-foot-gauge]");
+		assert.ok(gauge);
+		assert.match(gauge.getAttribute("aria-label") ?? "", /90 tokens for Small model/);
+		assert.ok(gauge.querySelector("[data-subscriptions-foot-bars]"));
+	});
+	await activePage.user.click(graph.querySelector("summary")!);
+	await waitFor(() => assert.equal(graph.open, true));
+	await waitFor(() => assertTokenPlotAlignment(graph));
+	rail.dir = "rtl";
+	rail.style.inlineSize = "160px";
+	await waitFor(() => assertTokenPlotAlignment(graph));
+	assert.ok(rail.querySelector("[data-subscriptions-legend]") === null);
+	model.set({ ...choice, model: "Different model" as ModelId });
+	await waitFor(() => {
+		assert.match(graph.querySelector("summary")?.textContent ?? "", /Different model/);
+		assert.equal(graph.open, true, "changing the unmatched model keeps the disclosure open");
+		assert.match(
+			document.querySelector("[data-subscriptions-foot-gauge]")?.getAttribute("aria-label") ?? "",
+			/90 tokens for Different model/,
+		);
+	});
+	const footer = document.querySelector<HTMLElement>("[data-subscriptions-foot-gauge]")!;
+	await activePage.user.click(footer);
+	await waitFor(() => {
+		const popup = document.querySelector("[data-subscriptions-popover] [data-subscriptions-model-usage]");
+		assert.ok(popup);
+		assertTokenPlotAlignment(popup);
+	});
+	assert.deepEqual(activePage.errors, []);
+});
+
 it(
 	"shows the unmatched model’s own bars and ignores a late result after switching models",
 	{ timeout: 25_000 },
@@ -933,13 +1196,15 @@ it(
 			await screen.findByText("Checking session token usage…");
 			await waitFor(() => assert.deepEqual(requests, ["Small model"]));
 			model.set({ ...choice, model: "Large model" as ModelId });
-			await screen.findByText("90 tokens in the last 12 hours");
-			await secondScreen.findByText("90 tokens in the last 12 hours");
+			await screen.findByText("90 tokens recorded");
+			await secondScreen.findByText("90 tokens recorded");
 			slow.resolve(stretch(42));
 			await slow.promise;
 			await activePage.loaded();
-			assert.ok(!screen.queryByText("42 tokens in the last 12 hours"));
+			assert.ok(!screen.queryByText("42 tokens recorded"));
 			assert.ok(!screen.queryByText("Small model"));
+			assert.ok(first.querySelector("[data-subscriptions-legend]") === null);
+			assertTokenPlotAlignment(graph()!);
 			const bars = graph()?.querySelectorAll("[data-token-bin]");
 			assert.equal(bars?.length, 2, "the empty time interval stays blank");
 			assert.ok(
@@ -962,11 +1227,12 @@ it(
 			const drawing = graph();
 			await activePage.behavior.setViewport(DESKTOP, "light");
 			assert.equal(graph() === drawing, true);
-			assert.ok(screen.getByText("90 tokens in the last 12 hours"));
+			assertTokenPlotAlignment(drawing!);
+			assert.ok(screen.getByText("90 tokens recorded"));
 			total = 120;
 			revision.set(1);
-			await screen.findByText("120 tokens in the last 12 hours");
-			await secondScreen.findByText("120 tokens in the last 12 hours");
+			await screen.findByText("120 tokens recorded");
+			await secondScreen.findByText("120 tokens recorded");
 			assert.deepEqual(requests, ["Small model", "Large model", "Large model"]);
 			model.set({ ...choice, provider: copilotId });
 			await waitFor(() => assert.equal(Boolean(graph()), false));
@@ -980,7 +1246,7 @@ it(
 );
 
 it(
-	"expires the 12-hour chart once, skips clock reads in hidden panes and resumes on reveal",
+	"expires the bounded chart once, skips clock reads in hidden panes and resumes on reveal",
 	{ timeout: 35_000 },
 	async (t) => {
 		const session = ids.session("rolling-window-fixture");
@@ -1022,7 +1288,7 @@ it(
 		}
 		activePage.render(<VisiblePane />);
 		const { screen } = activePage;
-		await screen.findByText("17 tokens in the last 12 hours");
+		await screen.findByText("17 tokens recorded");
 		const chart = document.querySelector<HTMLElement>("[data-rolling-chart]")!;
 		const dates = Array.from(chart.querySelectorAll<HTMLTimeElement>(".subscriptions-model-tick time"));
 		assert.equal(Date.parse(dates[0]!.dateTime), cutoff);
@@ -1031,13 +1297,193 @@ it(
 		await new Promise((resolve) => setTimeout(resolve, 1450));
 		assert.equal(calls, 1, "a hidden pane must not refresh when its deadline passes");
 		chart.style.removeProperty("display");
-		await screen.findByText("At least 1.9K tokens in the last 12 hours");
+		await screen.findByText("At least 1.9K tokens recorded");
 		assert.match(screen.getByRole("slider").getAttribute("aria-valuetext") ?? "", /^1,999 tokens/);
 		assert.equal(calls, 2);
-		await screen.findByText("No observed tokens in the last 12 hours.");
+		await screen.findByText("No observed session tokens in the available history.");
 		assert.equal(calls, 3, "a visible pane expires without a new reply or manual refresh");
 		assert.equal(Boolean(screen.queryByText(/Earlier history not included|At least/)), false);
 		assert.equal(Boolean(screen.queryByRole("slider")), false);
 		assert.deepEqual(activePage.errors, []);
 	},
 );
+
+it(
+	"switches sidebar and footer with the start composer's Where, drops late replies and withdraws a revoked roster",
+	{ timeout: 25_000 },
+	async (t) => {
+		const other = ids.workspace("other-project");
+		const slow = Promise.withResolvers<SubscriptionAccount[]>();
+		const held = Promise.withResolvers<void>();
+		const refreshStarted = Promise.withResolvers<void>();
+		const calls: { scope: SubscriptionScope; refresh: boolean }[] = [];
+		const page = await startPage(t, [COPILOT_ACCOUNT, RADIUS_ACCOUNT], "/", DESKTOP, undefined, "light", {
+			listed: (scope) => [scope.workspace === other ? RADIUS_ACCOUNT : COPILOT_ACCOUNT],
+			list: async (scope, _target, refresh) => {
+				calls.push({ scope, refresh });
+				if (scope.workspace === other) {
+					await held.promise;
+					// A defensive check at the browser boundary as well: ignore rows outside the live roster.
+					return [RADIUS_ACCOUNT, COPILOT_ACCOUNT];
+				}
+				if (refresh) {
+					refreshStarted.resolve();
+					return slow.promise;
+				}
+				return [COPILOT_ACCOUNT];
+			},
+		});
+		const railIds = () =>
+			[...document.querySelectorAll<HTMLElement>("[data-subscriptions-rail] [data-subscription-account]")].map(
+				(card) => card.dataset.subscriptionAccount,
+			);
+		const gauge = () => document.querySelector<HTMLElement>("[data-subscriptions-foot-gauge]");
+		try {
+			await waitFor(() => assert.deepEqual(railIds(), [copilotId]));
+			assert.equal(gauge()?.dataset.subscriptionsFootGauge, copilotId);
+			await page.user.click(gauge()!);
+			await waitFor(() =>
+				assert.ok(Boolean(document.querySelector(`[data-subscriptions-pop-account="${copilotId}"]`))),
+			);
+			const popover = document.querySelector<HTMLElement>("[data-subscriptions-popover]")!;
+			await page.user.click(within(popover).getByRole("button", { name: "Refresh subscriptions" }));
+			await refreshStarted.promise;
+
+			const where = document.querySelector<HTMLElement>("[data-coding-start-places] [data-coding-where]")!;
+			assert.equal(where.dataset.codingWhere, page.pi);
+			where.dataset.codingWhere = other;
+			await waitFor(() => {
+				assert.deepEqual(railIds(), []);
+				assert.equal(Boolean(gauge()), false);
+				assert.ok(!document.querySelector("[data-subscriptions-popover]"));
+				assert.ok(calls.some(({ scope }) => scope.workspace === other));
+			});
+			held.resolve();
+			await waitFor(() => assert.deepEqual(railIds(), [radiusId]));
+			slow.resolve([COPILOT_ACCOUNT]);
+			await page.loaded();
+			assert.deepEqual(railIds(), [radiusId]);
+			assert.equal(gauge()?.dataset.subscriptionsFootGauge, radiusId);
+			assert.deepEqual(
+				[
+					...new Set(calls.map(({ scope, refresh }) => JSON.stringify([scope.workspace, scope.agents, refresh]))),
+				].map((row) => JSON.parse(row)),
+				[
+					[page.pi, "new", false],
+					[page.pi, "new", true],
+					[other, "new", false],
+				],
+			);
+
+			const trigger = gauge()!;
+			trigger.focus();
+			await page.behavior.setViewport(DESKTOP, "dark");
+			assert.equal(document.activeElement === trigger, true);
+			await page.user.keyboard("{Enter}");
+			await waitFor(() =>
+				assert.ok(Boolean(document.querySelector(`[data-subscriptions-pop-account="${radiusId}"]`))),
+			);
+			assert.ok(!document.querySelector(`[data-subscriptions-pop-account="${copilotId}"]`));
+			page.setRoster({ workspace: other, agents: "new" }, []);
+			await waitFor(() => {
+				assert.deepEqual(railIds(), []);
+				assert.equal(Boolean(gauge()), false);
+				assert.ok(!document.querySelector("[data-subscriptions-popover]"));
+			});
+
+			// With the provider roster restored and unchanged, a lost Start admission still withdraws both surfaces.
+			page.setRoster({ workspace: other, agents: "new" }, [RADIUS_ACCOUNT]);
+			await waitFor(() => assert.deepEqual(railIds(), [radiusId]));
+			await page.user.click(gauge()!);
+			await waitFor(() =>
+				assert.ok(Boolean(document.querySelector(`[data-subscriptions-pop-account="${radiusId}"]`))),
+			);
+			page.setAdmission(false);
+			await waitFor(() => {
+				assert.deepEqual(railIds(), []);
+				assert.equal(Boolean(gauge()), false);
+				assert.ok(!document.querySelector("[data-subscriptions-popover]"));
+			});
+		} finally {
+			held.resolve();
+			slow.resolve([COPILOT_ACCOUNT]);
+		}
+	},
+);
+
+it("keeps a split pane on its own session roster even when the sidebar shows the start scope", async (t) => {
+	const session = ids.session("scope-direct-split");
+	const page = await startPage(t, [COPILOT_ACCOUNT, RADIUS_ACCOUNT], "/", DESKTOP, undefined, "dark", {
+		listed: ({ agents }) => (agents === "new" ? [COPILOT_ACCOUNT] : [RADIUS_ACCOUNT]),
+	});
+	function Split() {
+		const route = useHostedRoute({ parse: () => ({ value: undefined, inner: [] }), format: () => [] }, [], () => {});
+		return <SubscriptionsSidePane conversation={ROOT_CONVERSATION} session={session} route={route} />;
+	}
+	page.render(
+		<>
+			<Root />
+			<Split />
+		</>,
+	);
+	await waitFor(() => {
+		const scopeIds = (surface: string) =>
+			[...document.querySelectorAll<HTMLElement>(`[data-subscriptions-${surface}] [data-subscription-account]`)].map(
+				(card) => card.dataset.subscriptionAccount,
+			);
+		assert.deepEqual(scopeIds("rail"), [copilotId]);
+		assert.deepEqual(scopeIds("pane"), [radiusId]);
+		assert.ok(
+			page.log.calls.some(
+				({ contract, params, method }) =>
+					contract === Subscriptions.name &&
+					method === "list" &&
+					params.workspace === session &&
+					params.agents === "own",
+			),
+		);
+	});
+});
+
+for (const owner of [false, true]) {
+	it(
+		owner
+			? "does not poll a split pane's session if the owner lacks Read"
+			: "does not poll any owner surface for a viewer",
+		async (t) => {
+			const session = ids.session("refused-subscriptions");
+			const page = await startPage(t, [COPILOT_ACCOUNT], "/", DESKTOP, undefined, "light", {
+				owner,
+				mayRead: ({ agents }) => agents !== "own",
+			});
+			function Split() {
+				const route = useHostedRoute(
+					{ parse: () => ({ value: undefined, inner: [] }), format: () => [] },
+					[],
+					() => {},
+				);
+				return <SubscriptionsSidePane conversation={ROOT_CONVERSATION} session={session} route={route} />;
+			}
+			page.render(
+				<>
+					<Root />
+					<Split />
+				</>,
+			);
+			await page.screen.findByText(
+				owner
+					? "Subscriptions require Read access to this session."
+					: "Subscriptions are available only to Pi owners.",
+			);
+			assert.ok(!document.querySelector("[data-subscriptions-pane] [data-subscription-account]"));
+			assert.equal(
+				page.log.calls.some(
+					({ contract, params, method }) =>
+						contract === Subscriptions.name && method === "list" && (!owner || params.workspace === session),
+				),
+				false,
+			);
+			if (!owner) assert.ok(!document.querySelector("[data-subscriptions-rail],[data-subscriptions-foot-gauge]"));
+		},
+	);
+}

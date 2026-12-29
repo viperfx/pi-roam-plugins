@@ -4,7 +4,7 @@ import { it } from "node:test";
 import { allow, constant, BACKGROUND_CONTEXT as context, deny, type KindName } from "@earendil-works/pi-roam/v1";
 import { PiKeys } from "@earendil-works/pi-roam/v1/commands";
 import { ControlPlugins } from "@earendil-works/pi-roam/v1/control";
-import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
+import { ModelProvider, SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { useRegistry } from "@earendil-works/pi-roam/v1/web";
@@ -265,9 +265,28 @@ async function startPage(includeSubscriptions = false, address = "/?modal=pi.chr
 							{ admit: () => constant(deny("Terminal upload is outside this fixture")) },
 						);
 						if (includeSubscriptions) {
+							const admitFixtureScope = ({ agents }: { agents: "own" | "new" }) =>
+								constant(agents === "new" ? allow({}) : deny("Outside the fixture scope"));
 							host.serve(Subscriptions, () => ({ list: async () => ({ accounts: [ACCOUNT] }) }), {
-								admit: () => constant(allow({})),
+								admit: admitFixtureScope,
 							});
+							host.serve(
+								SessionModels,
+								() => ({
+									complete: constant(true),
+									providers: constant([ACCOUNT.providerId]),
+									listed: constant({
+										rows: [{ provider: ACCOUNT.providerId, name: ACCOUNT.accountName, at: 0 }],
+										moreAfter: false,
+									}),
+									definition: async () => {
+										throw new Error("Unexpected definition");
+									},
+									list: async () => [],
+									typed: async () => [],
+								}),
+								{ admit: admitFixtureScope },
+							);
 						}
 						host.serve(
 							PowertoysSystemMetrics,
@@ -284,6 +303,7 @@ async function startPage(includeSubscriptions = false, address = "/?modal=pi.chr
 				"chrome",
 				"commands",
 				"preferences",
+				...(includeSubscriptions ? ["providers" as const] : []),
 				"sessions",
 				"transcript",
 				"mentions",

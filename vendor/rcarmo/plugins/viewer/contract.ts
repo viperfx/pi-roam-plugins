@@ -8,6 +8,7 @@ import {
 	int,
 	lit,
 	method,
+	nul,
 	num,
 	obj,
 	oneOf,
@@ -19,6 +20,7 @@ import {
 	type Static,
 	segmentsPath,
 	str,
+	union,
 	WorkspaceId,
 	whileFollowed,
 } from "@earendil-works/pi-roam/v1";
@@ -637,6 +639,24 @@ export const ViewerPaneClose = viewerPlugin.remote("pane-close", {
 	state: {},
 	events: { requested: ViewerPaneCloseEvent },
 	ticks: { read: { gives: ["requested"] } },
+});
+
+/** Session-local updates. A full target is followed only for the selected, admitted machine. */
+export const ViewerPaneUpdates = viewerPlugin.remote("pane-updates", {
+	version: 1,
+	params: { session: SessionId, slot: str({ max: 128 }), machine: str<MachineId | "">({ max: 200 }) },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: {
+		updates: whileFollowed(
+			obj({
+				slotRevision: int({ min: 0 }),
+				selection: union([obj({ machine: MachineId, revision: int({ min: 1 }) }), nul()]),
+				target: union([ViewerSlotTargetSchema, nul()]),
+				reload: int({ min: 0 }),
+			}),
+		),
+	},
 });
 
 export const ViewerService = viewerPlugin.remote("service", {

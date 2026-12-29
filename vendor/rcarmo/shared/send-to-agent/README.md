@@ -12,7 +12,7 @@ The web component holds `AgentConversation` without reading the transcript. It n
 
 1. Check the manifest’s host dependencies, including `pi.sessions`. Spread `sendLabels` from [`messages.ts`](messages.ts) into the plugin’s English catalogue. Keep this import separate from React: server and worker tests can load the same catalogue.
 2. Import `SendToAgent` from [`send-to-agent.tsx`](send-to-agent.tsx) in the web view. Pass the plugin’s `t` from `useMessages(messages)`. Use `compact` for an icon button in a narrow toolbar.
-3. Build the snapshot from a short list of permitted fields. Prefer a reference, visible totals or a selection. Do not serialise a whole record or scrape the document. For a browser selection, pass a synchronous function: focusing the button can clear the range before the click. Return `null` for an invalid selection. Do not fetch or mutate in this function; the pointer gesture may be cancelled.
+3. Build the snapshot from a short list of permitted fields. Prefer a reference, visible totals or a selection. Do not serialise a whole record or scrape the document. For a browser selection, pass a synchronous function: focusing the button can clear the range before the click. Return `null` for an invalid selection. Do not fetch or mutate in this function; the pointer gesture may be cancelled. When the snapshot is data rather than a DOM selection and can change between pointer-down and click, pass `captureOnPointerDown: false` to capture it and its guard together when the preview opens.
 
 ```tsx
 <SendToAgent

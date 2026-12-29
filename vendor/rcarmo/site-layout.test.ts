@@ -359,6 +359,35 @@ describe("static catalog site layout & copy hygiene", () => {
 		}
 	});
 
+	test("uses the audited green tint on the plugin detail version badge", () => {
+		const html = readFileSync(join(DOCS, "plugins/powertoys/index.html"), "utf8");
+		const { window } = new JSDOM(html);
+		try {
+			expect(window.document.querySelector(".hero .hero-badges .version-pill")?.textContent).toMatch(/^v\d/);
+		} finally {
+			window.close();
+		}
+		const css = readFileSync(join(DOCS, "assets/style.css"), "utf8");
+		expect(css).toMatch(
+			/\.version-pill\s*\{[^}]*background:\s*color-mix\(in srgb, var\(--pmw-green\) 15%, transparent\);\s*color:\s*var\(--badge-green\);/,
+		);
+	});
+
+	test("applies hover and keyboard-focus ink after the dim contributor rule", () => {
+		const html = readFileSync(join(DOCS, "plugins/powertoys/index.html"), "utf8");
+		const { window } = new JSDOM(html);
+		try {
+			expect(window.document.querySelector(".hero-meta a.person-link.dim[href]")).not.toBeNull();
+		} finally {
+			window.close();
+		}
+		const css = readFileSync(join(DOCS, "assets/style.css"), "utf8");
+		const dim = css.match(/\.person-link\.dim,\s*\.person-chip\.dim\s*\{[^}]*color:\s*var\(--subtle\);/);
+		const active = css.match(/\.person-link:hover,\s*\.person-link:focus-visible\s*\{[^}]*color:\s*var\(--fg\);/);
+		expect(dim?.index).toBeDefined();
+		expect(active?.index ?? -1).toBeGreaterThan(dim?.index ?? -1);
+	});
+
 	test("keeps the install command scroll area square so it cannot clip descenders", () => {
 		const css = readFileSync(join(DOCS, "assets/style.css"), "utf8");
 		expect(css).toMatch(/\.cmd-box pre\s*\{[^}]*border-radius:\s*0;/);

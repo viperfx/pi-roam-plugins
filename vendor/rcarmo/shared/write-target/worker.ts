@@ -47,6 +47,7 @@ export async function resolveWriteTarget(
 	fullPath: string,
 	overwrite: boolean | undefined,
 	ctx: Context,
+	options?: { readonly preview?: boolean; readonly expectedTarget?: string },
 ): Promise<string> {
 	const parent = parentPath(fullPath);
 	const basename = lastName(fullPath);
@@ -83,14 +84,18 @@ export async function resolveWriteTarget(
 		missing.push(lastName(ancestor));
 		ancestor = next;
 	}
-	let canonicalParent = await canonicalDir(ancestor);
-	if (missing.length > 0) {
-		const path = await join([canonicalParent, ...missing.reverse()]);
-		const made = await env.createDir(path, { recursive: true }, ctx);
-		if (!made.ok) throw invalid("args", `Cannot create the output folder: ${made.error.message}`);
-		canonicalParent = await canonicalDir(path);
-	}
+	const existingParent = await canonicalDir(ancestor);
+	const canonicalParent = missing.length ? await join([existingParent, ...missing.reverse()]) : existingParent;
 	const target = await join([canonicalParent, basename]);
+	if (options?.expectedTarget !== undefined && options.expectedTarget !== target)
+		throw invalid("args", "The output path changed. Preview it again before writing.");
+	if (missing.length > 0) {
+		if (options?.preview) return target;
+		const made = await env.createDir(canonicalParent, { recursive: true }, ctx);
+		if (!made.ok) throw invalid("args", `Cannot create the output folder: ${made.error.message}`);
+		if (comparable(await canonicalDir(canonicalParent)) !== comparable(canonicalParent))
+			throw invalid("args", "The output folder changed while preparing the write.");
+	}
 	const info = await env.fileInfo(target, ctx);
 	if (!info.ok) {
 		if (info.error.code === "not_found") return target;

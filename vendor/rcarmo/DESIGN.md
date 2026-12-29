@@ -80,11 +80,15 @@ Surfaces use warm-achromatic graphite steps (aligned with `@earendil-works/desig
 | `--bg` | `#FCFCFA` | `#161615` | Page canvas (`graphite-10` / `graphite-900`) |
 | `--surface` | `#F4F4F0` | `#1D1D1C` | Inset code blocks, wells, and table headers |
 | `--card` | `#FFFFFF` | `#20201F` | Plugin cards and framed callouts |
-| `--border` | `#E3E3DE` | `#2E2E2C` | Hairline rules and card borders |
-| `--border-strong` | `#C5C5BD` | `#484844` | Interactive focus/hover borders |
+| `--border` | `#E3E3DE` | `#3D3D3A` | Hairline rules and card borders |
+| `--border-strong` | `#C5C5BD` | `#72726E` | Interactive borders and diagram node outlines |
 | `--fg` | `#171716` | `#F2F2EE` | Primary ink |
-| `--muted` | `#575752` | `#A8A8A2` | Secondary body text and summaries |
-| `--subtle` | `#767670` | `#7E7E78` | Metadata timestamps, versions, and captions |
+| `--muted` | `#575752` | `#CFCFCB` | Secondary body text and summaries |
+| `--subtle` | `#767670` | `#B5B5B1` | Metadata timestamps and captions |
+| `--link-hover` | `#296482` | `#A2D9DD` | Link hover text |
+| `--badge-green` | `#327553` | `#8CC9A7` | Version text over a green tint |
+
+The catalogue tests APCA palette targets for body text (Lc 75), metadata and badges (Lc 60), and meaningful outlines (Lc 24). The version test also checks the WCAG 2.x ratio against its tint. These pair checks do not establish page conformance.
 
 ---
 
@@ -184,6 +188,7 @@ When implementing `plugins/<slug>/`:
 | #24 | `plan` | `rcarmo.plan` | `CORE` | `assets/icons/{light,dark}/plan.svg` | `"view_agenda"` |
 | #4 | `notify` | `rcarmo.notify` | `CORE` | `assets/icons/{light,dark}/notify.svg` | `"bolt"` |
 | #5 | `usage` | `rcarmo.usage` | `OBS` | `assets/icons/{light,dark}/usage.svg` | `"monitoring"` |
+| Shipped | `daisy` | `rcarmo.daisy` | `OBS` | `assets/icons/{light,dark}/daisy.svg` | `"folder_open"` |
 | #159 | `github` | `rcarmo.github` | `OBS` | `assets/icons/{light,dark}/github.svg` | `"published_with_changes"` |
 | #293 | `gitea` | `rcarmo.gitea` | `OBS` | `assets/icons/{light,dark}/gitea.svg` | `"cloud_sync"` |
 | Shipped | `subscriptions` | `rcarmo.subscriptions` | `OBS` | `assets/icons/{light,dark}/subscriptions.svg` | `"dock_to_right"` |
@@ -205,6 +210,7 @@ When implementing `plugins/<slug>/`:
 | #25 | `keepass` | `rcarmo.keepass` | `INFRA` | `assets/icons/{light,dark}/keepass.svg` | `"key"` |
 | #14 | `browser` | `rcarmo.browser` | `INFRA` | `assets/icons/{light,dark}/browser.svg` | `"public"` |
 | #15 | `telegram` | `rcarmo.telegram` | `BRIDGE` | `assets/icons/{light,dark}/telegram.svg` | `"forum"` |
+| #360 | `crm` | `rcarmo.crm` | `BRIDGE` | `assets/icons/{light,dark}/crm.svg` | `"group"` |
 | #16 | `mail` | `rcarmo.mail` | `BRIDGE` | `assets/icons/{light,dark}/mail.svg` | `"inbox"` |
 | #17 | `astgrep` | `rcarmo.astgrep` | `DEV` | `assets/icons/{light,dark}/astgrep.svg` | `"search"` |
 | #18 | `autoresearch` | `rcarmo.autoresearch` | `LAB` | `assets/icons/{light,dark}/autoresearch.svg` | `"auto_awesome"` |

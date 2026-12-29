@@ -20,7 +20,7 @@ Before saving, the server checks the file’s revision. If someone has changed o
 
 ## Send a diagram page reference
 
-In the session’s **Draw.io** pane, choose **Send to Agent** to preview a reference to the file and current page. The preview includes no image, XML or diagram cells. The **Files** viewer does not offer this action.
+In the session’s **Draw.io** pane, choose **Send to Agent** to preview a reference to the file and current page. If the tab has unsaved edits, the preview says so. It includes no image, XML or diagram cells. The **Files** viewer does not offer this action.
 
 ## Export the current page
 

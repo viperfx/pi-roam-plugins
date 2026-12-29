@@ -7,6 +7,8 @@ description: Pair, verify, upgrade or recover a Pi Roam Hydra Linux machine. Use
 
 Use this skill to pair, verify or recover a Linux machine without exposing its invitation. Identify the target Pi, workspace, Linux host and intended project folder. Confirm who owns the Pi and which operations the person authorised. Do not start a second parent, change network policy, publish a release or grant Work just to test a connection.
 
+For a new Proxmox guest, read the `hydra-sandbox` skill or `rcarmo.hydra:hydra-sandbox` in Pi Docs.
+
 ## Check the two ends
 
 1. On the Pi, check that `rcarmo.hydra` is enabled and that its matching parent is running as the same unprivileged user. The private directory is `PI_HYDRA_DIR` or `hydra` under that Pi’s data directory. It must be local, mode 0700, and shared with the parent. Check for the `connect` socket without dumping the directory or its contents.

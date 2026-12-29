@@ -27,6 +27,30 @@
         "wawoff2": "2.0.1",
       },
     },
+    "plugins/crm": {
+      "name": "@rcarmo/pi-roam-plugin-crm",
+      "version": "0.2.0",
+      "dependencies": {
+        "postal-mime": "4.3.1",
+      },
+      "devDependencies": {
+        "@earendil-works/pi-roam": "1.12.0",
+        "playwright": "1.59.1",
+      },
+      "peerDependencies": {
+        "@earendil-works/pi-roam": "^1.12.0",
+      },
+    },
+    "plugins/daisy": {
+      "name": "@rcarmo/pi-roam-plugin-daisy",
+      "version": "0.1.2",
+      "devDependencies": {
+        "@earendil-works/pi-roam": "^1.11.0",
+      },
+      "peerDependencies": {
+        "@earendil-works/pi-roam": "^1.10.0",
+      },
+    },
     "plugins/drawio": {
       "name": "@rcarmo/pi-roam-plugin-drawio",
       "version": "0.1.12",
@@ -129,6 +153,29 @@
         "@earendil-works/pi-roam": "^1.10.0",
       },
     },
+    "plugins/kanban": {
+      "name": "@rcarmo/pi-roam-plugin-kanban",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@earendil-works/pi-roam": "^1.11.0",
+      },
+      "peerDependencies": {
+        "@earendil-works/pi-roam": "^1.10.0",
+      },
+    },
+    "plugins/mindmap": {
+      "name": "@rcarmo/pi-roam-plugin-mindmap",
+      "version": "0.2.0",
+      "dependencies": {
+        "yaml": "2.9.1",
+      },
+      "devDependencies": {
+        "@earendil-works/pi-roam": "^1.12.0",
+      },
+      "peerDependencies": {
+        "@earendil-works/pi-roam": "^1.10.0",
+      },
+    },
     "plugins/notify": {
       "name": "@rcarmo/pi-roam-plugin-notify",
       "version": "0.4.12",
@@ -213,6 +260,16 @@
         "@earendil-works/pi-roam": "^1.10.0",
       },
     },
+    "plugins/restic": {
+      "name": "@rcarmo/pi-roam-plugin-restic",
+      "version": "0.3.0",
+      "devDependencies": {
+        "@earendil-works/pi-roam": "^1.11.0",
+      },
+      "peerDependencies": {
+        "@earendil-works/pi-roam": "^1.10.0",
+      },
+    },
     "plugins/sample": {
       "name": "@rcarmo/pi-roam-plugin-sample",
       "version": "0.1.7",
@@ -225,7 +282,7 @@
     },
     "plugins/scheduler": {
       "name": "@rcarmo/pi-roam-plugin-scheduler",
-      "version": "0.2.11",
+      "version": "0.2.12",
       "devDependencies": {
         "@earendil-works/pi-roam": "^1.11.0",
       },
@@ -235,7 +292,7 @@
     },
     "plugins/subscriptions": {
       "name": "@rcarmo/pi-roam-plugin-subscriptions",
-      "version": "0.1.19",
+      "version": "0.1.22",
       "devDependencies": {
         "@earendil-works/pi-roam": "^1.11.0",
       },
@@ -301,7 +358,7 @@
     },
     "plugins/viewer": {
       "name": "@rcarmo/pi-roam-plugin-viewer",
-      "version": "0.1.12",
+      "version": "0.1.13",
       "dependencies": {
         "three": "^0.188.0",
       },
@@ -314,7 +371,7 @@
     },
     "plugins/webterm": {
       "name": "@rcarmo/pi-roam-plugin-webterm",
-      "version": "0.1.11",
+      "version": "0.1.12",
       "dependencies": {
         "bidi-js": "^1.0.3",
         "ghostty-web": "github:rcarmo/ghostty-web#4e13ee951fa2415d2c95a934e55384818950156b",
@@ -605,6 +662,10 @@
 
     "@protobufjs/utf8": ["@protobufjs/utf8@1.1.2", "", {}, "sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug=="],
 
+    "@rcarmo/pi-roam-plugin-crm": ["@rcarmo/pi-roam-plugin-crm@workspace:plugins/crm"],
+
+    "@rcarmo/pi-roam-plugin-daisy": ["@rcarmo/pi-roam-plugin-daisy@workspace:plugins/daisy"],
+
     "@rcarmo/pi-roam-plugin-drawio": ["@rcarmo/pi-roam-plugin-drawio@workspace:plugins/drawio"],
 
     "@rcarmo/pi-roam-plugin-dream": ["@rcarmo/pi-roam-plugin-dream@workspace:plugins/dream"],
@@ -619,6 +680,10 @@
 
     "@rcarmo/pi-roam-plugin-images": ["@rcarmo/pi-roam-plugin-images@workspace:plugins/images"],
 
+    "@rcarmo/pi-roam-plugin-kanban": ["@rcarmo/pi-roam-plugin-kanban@workspace:plugins/kanban"],
+
+    "@rcarmo/pi-roam-plugin-mindmap": ["@rcarmo/pi-roam-plugin-mindmap@workspace:plugins/mindmap"],
+
     "@rcarmo/pi-roam-plugin-notify": ["@rcarmo/pi-roam-plugin-notify@workspace:plugins/notify"],
 
     "@rcarmo/pi-roam-plugin-office": ["@rcarmo/pi-roam-plugin-office@workspace:plugins/office"],
@@ -630,6 +695,8 @@
     "@rcarmo/pi-roam-plugin-powertoys": ["@rcarmo/pi-roam-plugin-powertoys@workspace:plugins/powertoys"],
 
     "@rcarmo/pi-roam-plugin-proxmox": ["@rcarmo/pi-roam-plugin-proxmox@workspace:plugins/proxmox"],
+
+    "@rcarmo/pi-roam-plugin-restic": ["@rcarmo/pi-roam-plugin-restic@workspace:plugins/restic"],
 
     "@rcarmo/pi-roam-plugin-sample": ["@rcarmo/pi-roam-plugin-sample@workspace:plugins/sample"],
 
@@ -1003,6 +1070,8 @@
 
     "pngjs": ["pngjs@7.0.0", "", {}, "sha512-LKWqWJRhstyYo9pGvgor/ivk2w94eSjE3RGVuzLGlr3NmD8bf7RcYGze1mNdEHRP6TRP6rMuDHk5t44hnTRyow=="],
 
+    "postal-mime": ["postal-mime@4.3.1", "", {}, "sha512-O254tjdWcKUUEtZ6M0/PlXnxIoPMjDMfOnxiKS6Ag8/BPqPQUFuZ7O6HJRG8/0fItz6pZH5pwL/2w28osfe2fQ=="],
+
     "pptxviewjs": ["pptxviewjs@1.2.0", "", { "peerDependencies": { "chart.js": ">=4.4.1", "jszip": ">=3.10.1" }, "optionalPeers": ["chart.js", "jszip"] }, "sha512-Vw1ar3mQlkZI7X/WgUOKcPe4pShiWvBmi2a2BnmJdM6equt2BaUQnQref5AIAbXEcwQS72vHqPMFzfEOfHThpg=="],
 
     "pretty-format": ["pretty-format@27.5.1", "", { "dependencies": { "ansi-regex": "^5.0.1", "ansi-styles": "^5.0.0", "react-is": "^17.0.1" } }, "sha512-Qb1gy5OrP5+zDf2Bvnzdl3jsTf1qXVMazbvCoKhtKqVs4/YK4ozX4gKQJJVyNe+cajNPn0KoC0MC3FUmaHWEmQ=="],
@@ -1138,6 +1207,8 @@
     "xml-name-validator": ["xml-name-validator@5.0.0", "", {}, "sha512-EvGK8EJ3DhaHfbRlETOWAS5pO9MZITeauHKJyb8wyajUfQUenkIg2MvLDTZ4T/TgIcm3HU0TFBgWWboAZ30UHg=="],
 
     "xmlchars": ["xmlchars@2.2.0", "", {}, "sha512-JZnDKK8B0RCDw84FNdDAIpZK+JuJw+s7Lz8nksI7SIuU3UXJJslUthsi+uWBUYOwPFwW7W7PRLRfUKpxjtjFCw=="],
+
+    "yaml": ["yaml@2.9.1", "", { "bin": { "yaml": "bin.mjs" } }, "sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw=="],
 
     "yauzl": ["yauzl@3.4.0", "", { "dependencies": { "pend": "~1.2.0" } }, "sha512-jIH9yLR9wqr0wOS0TpBvo/g/2UgZH5qePVbjgRliiF0BYvOZyaBknKsF+x9Iht0O6sqgnB93rCICdOZFecJuDw=="],
 

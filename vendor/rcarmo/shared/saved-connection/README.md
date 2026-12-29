@@ -10,3 +10,5 @@ Use `createSavedConnectionGate` in a server facet that reads or edits credential
 An abort cannot undo a request the remote API has already received. Clients still need to honour cancellation and bound their requests.
 
 The shared queue and guard tests are in [`plugins/proxmox/test/saved-connection-guard.test.ts`](../../plugins/proxmox/test/saved-connection-guard.test.ts).
+
+[Retire saved credentials](credential-cleanup.md) describes how Proxmox and Portainer remove replaced or cleared credentials from the vault.

@@ -1,6 +1,6 @@
 # Hydra
 
-Add a Linux host to Pi Roam’s machine picker. Use it for sessions, agent work, Files and terminals, with the permissions you already set in the workspace. Neither end needs SSH, a VPN, Radius or a published port.
+Add a Linux host to Pi Roam’s machine picker. Use it for sessions, agent work, Files and terminals, with the permissions you already set in the workspace. With a relay route, neither end needs SSH, a VPN, Radius or a published port.
 
 ## Before you pair the first machine
 

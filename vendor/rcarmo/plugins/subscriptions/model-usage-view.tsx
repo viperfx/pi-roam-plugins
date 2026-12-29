@@ -4,6 +4,7 @@ import { useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useRef, useState } from "react";
 import { LoadingStatus } from "../../shared/loading-status/loading-status.tsx";
 import { type PaneRead, PaneReadCache } from "../../shared/pane-read-cache/cache.ts";
+import { DisclosureChevron } from "./disclosure.tsx";
 import { messages } from "./messages.ts";
 import { type ModelUsageStretch, SubscriptionsModelUsage } from "./model-usage.ts";
 import { modelTokenTotal } from "./model-usage-number.ts";
@@ -138,36 +139,61 @@ export function useModelUsageLabel(usage: ModelUsage | undefined): string | unde
 	return undefined;
 }
 
-export function ModelUsageChart({ usage }: { usage: ModelUsage }) {
+export function ModelUsageChart({ usage, initiallyOpen = true }: { usage: ModelUsage; initiallyOpen?: boolean }) {
 	const { t } = useMessages(messages);
-	const label = useModelUsageLabel(usage);
 	const histogram = usage.kind === "ready" ? usage.stretch.histogram : null;
+	const [open, setOpen] = useState<boolean | undefined>(undefined);
+	const expanded = open ?? initiallyOpen;
+	const status = (() => {
+		if (usage.kind !== "ready") {
+			return usage.kind === "loading" ? t("modelUsageLoading") : t("modelUsageUnavailable");
+		}
+		if (!histogram) return t(usage.stretch.partial ? "modelUsageEmptyPartial" : "modelUsageEmpty");
+		const tokens = t("modelUsageBinTotal", modelTokenTotal(histogram.total), histogram.total === 1);
+		return t(usage.stretch.partial ? "modelUsageRecordedAtLeast" : "modelUsageRecorded", tokens);
+	})();
 
 	return (
-		<figure className="subscriptions-model-usage" data-subscriptions-model-usage={usage.kind}>
-			<figcaption>
-				<b>{t("modelUsageTitle")}</b>
-				<span title={usage.model}>{usage.model}</span>
-			</figcaption>
-			{usage.kind === "ready" && histogram ? (
-				<>
-					<TokenHistory key={usage.model} histogram={histogram} />
-					<small className="subscriptions-model-total">
-						{t(
-							usage.stretch.partial ? "modelUsageRecordedAtLeast" : "modelUsageRecorded",
-							t("modelUsageBinTotal", modelTokenTotal(histogram.total), histogram.total === 1),
-						)}
-					</small>
-					<div className="subscriptions-model-legend">
-						<span data-part="cached">{t("modelUsageCacheReads")}</span>
-						<span data-part="other">{t("modelUsageOtherTokens")}</span>
-					</div>
-				</>
-			) : usage.kind === "loading" ? (
-				<LoadingStatus label={label} />
-			) : (
-				<small>{label}</small>
-			)}
-		</figure>
+		<details
+			className="subscriptions-model-usage subscription-account"
+			data-subscriptions-model-usage={usage.kind}
+			open={expanded}
+			onToggle={(event) => {
+				const details = event.currentTarget;
+				if (event.target === details && details.open !== expanded) setOpen(details.open);
+			}}
+		>
+			<summary>
+				<DisclosureChevron />
+				<span className="subscriptions-model-heading">
+					<span className="subscription-name" title={usage.model}>
+						{t("modelUsageTitle")} <small>· {usage.model}</small>
+					</span>
+					{!expanded ? (
+						<small className="subscriptions-model-status" data-subscriptions-model-status="">
+							{status}
+						</small>
+					) : null}
+				</span>
+			</summary>
+			{expanded ? (
+				<div className="subscription-account-body subscriptions-model-body">
+					{usage.kind === "ready" && histogram ? (
+						<>
+							<TokenHistory key={usage.model} histogram={histogram} />
+							<small className="subscriptions-model-total">{status}</small>
+							<div className="subscriptions-model-legend">
+								<span data-part="cached">{t("modelUsageCacheReads")}</span>
+								<span data-part="other">{t("modelUsageOtherTokens")}</span>
+							</div>
+						</>
+					) : usage.kind === "loading" ? (
+						<LoadingStatus label={status} />
+					) : (
+						<small>{status}</small>
+					)}
+				</div>
+			) : null}
+		</details>
 	);
 }

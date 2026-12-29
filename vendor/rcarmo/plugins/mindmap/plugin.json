@@ -1,0 +1,21 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "rcarmo.mindmap",
+	"version": "0.2.0",
+	"title": "Mindmap",
+	"description": "Open .mindmap.yaml and .mindmap.yml files in a visual mind map editor with cross-references, four layouts, keyboard and drag editing, and SVG/PNG export.",
+	"icon": "call_split",
+	"requires": [
+		"pi.chrome",
+		"pi.coding",
+		"pi.commands",
+		"pi.environments",
+		"pi.files",
+		"pi.harness",
+		"pi.layout",
+		"pi.preferences",
+		"pi.sessions",
+		"pi.transcript"
+	],
+	"default": "off"
+}

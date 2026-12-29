@@ -71,7 +71,7 @@ Viewer provides `three@0.188.0` at any folder depth. Use this import map to load
 
 ## Control previews in Code Mode
 
-Agents can reuse a Viewer tab by name (`slot`) without taking keyboard focus.
+Agents can reuse a Viewer tab by name (`slot`) without taking keyboard focus. The pane receives the target only if its viewer can read the session and the file. With Read-only machine access, the target must be in a session folder.
 
 - `rcarmo__viewer__view__open` opens a file or replaces the preview in a slot (default `preview`).
 - `rcarmo__viewer__view__files` opens a filterable directory listing, even for folders with an `index.html` file. It defaults to the conversation’s working folder and the `files` slot.

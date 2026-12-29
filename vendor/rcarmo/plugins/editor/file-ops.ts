@@ -31,6 +31,14 @@ export async function readEditorSnapshot(
 	}
 }
 
+/** Check write access without creating, truncating or changing the file's bytes. */
+export async function canWriteEditorFile(env: Pick<MachineHost["env"], "flushFile">, path: string, ctx: Context) {
+	// FileSystem has no access(W_OK) operation. flushFile opens an existing file read/write and
+	// syncs it, so permission errors and read-only filesystems make the result not ok.
+	const result = await env.flushFile(path, ctx);
+	return result.ok;
+}
+
 export function computeContentSha256(bytes: Uint8Array | string): string {
 	return createHash("sha256").update(bytes).digest("hex");
 }

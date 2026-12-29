@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { assertCronDatePossible, isInQuietHours, nextCronFireMs, parseCronExpression } from "../cron.ts";
+import {
+	assertCronDatePossible,
+	isInQuietHours,
+	nextCronFireMs,
+	parseCronExpression,
+} from "../../../shared/cron/cron.ts";
 
 it("uses bare stars for cron day wildcards and combines restricted days with OR inside the month", () => {
 	const parsed = parseCronExpression("*/15 9-17 * * 1-5");

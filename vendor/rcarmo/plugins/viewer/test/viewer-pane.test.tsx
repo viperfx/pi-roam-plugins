@@ -20,9 +20,8 @@ import {
 	ViewerBackdropPreference,
 	ViewerPaneClose,
 	ViewerPanePreference,
-	type ViewerReloadEntry,
+	ViewerPaneUpdates,
 	ViewerService,
-	type ViewerSlotEntry,
 	ViewerWatchIntervalPreference,
 	ViewerWatchPreference,
 } from "../contract.ts";
@@ -136,13 +135,16 @@ it("registers SVG, CAD, and Scene FileViewers, renders SVG dimensions, and toggl
 				{
 					serve: (host) => {
 						host.serve(
+							ViewerPaneUpdates,
+							() => ({ updates: constant({ selection: null, slotRevision: 0, target: null, reload: 0 }) }),
+							{ admit: () => constant(allow({})) },
+						);
+						host.serve(
 							ViewerService,
-							(_params, _principal, _admitted, self) => {
-								const reloads = self.writable<ViewerReloadEntry[]>([]);
-								const slots = self.writable<ViewerSlotEntry[]>([]);
+							() => {
 								return {
-									reloads: self.derive([reloads], ([v]) => v),
-									slots: self.derive([slots], ([v]) => v),
+									reloads: constant([]),
+									slots: constant([]),
 									findFiles: async () => ({
 										machine: testMachine,
 										rootFolder: "/work",
@@ -284,26 +286,36 @@ it("completes files and directories on the slot machine while retaining direct o
 				sendStandIn(testSession),
 				{
 					serve: (host) => {
+						const target = {
+							machine: testMachine,
+							path: "/work/models",
+							slot: "preview",
+							tree: true,
+							filter: inheritedFilter,
+							revision: 1,
+						};
+						host.serve(
+							ViewerPaneUpdates,
+							({ session, slot, machine }) => ({
+								updates: constant({
+									selection:
+										session === testSession && slot === "preview"
+											? { machine: testMachine, revision: 1 }
+											: null,
+									slotRevision: session === testSession && slot === "preview" ? 1 : 0,
+									target:
+										session === testSession && slot === "preview" && machine === testMachine ? target : null,
+									reload: 0,
+								}),
+							}),
+							{ admit: () => constant(allow({})) },
+						);
 						host.serve(
 							ViewerService,
-							(_params, _principal, _admitted, self) => {
-								const reloads = self.writable<ViewerReloadEntry[]>([]);
-								const slots = self.writable<ViewerSlotEntry[]>([
-									{
-										key: `${testSession}:preview`,
-										target: {
-											machine: testMachine,
-											path: "/work/models",
-											slot: "preview",
-											tree: true,
-											filter: inheritedFilter,
-											revision: 1,
-										},
-									},
-								]);
+							() => {
 								return {
-									reloads: self.derive([reloads], ([v]) => v),
-									slots: self.derive([slots], ([v]) => v),
+									reloads: constant([]),
+									slots: constant([]),
 									findFiles: async (args, call) => {
 										searches.push(args);
 										if (args.query === "slow") {

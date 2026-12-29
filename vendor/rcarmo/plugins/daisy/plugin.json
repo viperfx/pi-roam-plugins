@@ -1,0 +1,20 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "rcarmo.daisy",
+	"version": "0.1.2",
+	"title": "Daisy",
+	"description": "Storage sunburst for This device and every machine Pi Roam can connect to: scan a folder with du or a bounded walk and see what is using the space.",
+	"icon": "folder_open",
+	"requires": [
+		"pi.chrome",
+		"pi.coding",
+		"pi.commands",
+		"pi.environments",
+		"pi.files",
+		"pi.harness",
+		"pi.preferences",
+		"pi.sessions",
+		"pi.transcript"
+	],
+	"default": "off"
+}

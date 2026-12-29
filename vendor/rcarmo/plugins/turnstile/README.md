@@ -21,7 +21,7 @@ For a direct bookmark, append `/_pi-roam/sign-in/turnstile/` to your Pi’s regi
 
 - Passkeys are scoped to a hostname. Enrol a passkey on each hostname where you need it. An HTTPS IP address supports codes only. The same authenticator works across the Pi’s registered direct addresses.
 - A fresh code sign-in can add a passkey when you have no passkey on any currently registered address. If you have one already, use a fresh passkey sign-in or get fresh native owner authority or approval before adding another. Codes are a fallback and are easier to phish than passkeys.
-- Removing a passkey or replacing the authenticator ends Turnstile sessions issued by that method. Turning codes off requires a passkey on a currently registered address. Removing a passkey requires another usable passkey or codes.
+- Removing a passkey, replacing the authenticator or turning codes off ends Turnstile sessions issued by that method. Turning codes off requires a passkey on a currently registered address. Removing a passkey requires another usable passkey or codes.
 - A freshly signed-in native owner can **Pause and end local sign-ins** for the whole Pi. If signing out is interrupted, use **Retry ending local sign-ins**. **Resume local sign-in** completes revocation before accepting new sign-ins. Native Pi sign-in remains available throughout.
 - Turning the plugin off removes the sign-in entry point but does not revoke sessions. To retire it, pause and end local sign-ins first. See [security and recovery](SECURITY.md) for deployment and backup notes.
 

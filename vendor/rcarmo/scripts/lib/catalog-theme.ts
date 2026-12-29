@@ -35,7 +35,66 @@ export function publishCatalogFonts(assets: string): string {
 		.join("\n");
 }
 
+/**
+ * Catalogue site palette, audited with APCA Lc (see `apca.ts` and
+ * `catalog-contrast.test.ts`, issue #296). Text roles target Lc 75 for body
+ * and secondary copy (`fg`, `muted`, link hover), Lc 60 for small labels
+ * (`subtle`) and badge/chip text, and Lc 24+ for meaningful non-text
+ * (`borderStrong`, `linkRule`). `border` is a decorative hairline. These
+ * palette targets do not establish WCAG conformance.
+ *
+ * The dark values are deliberately lighter than the previous palette:
+ * the previous dark `muted` (#a8a8a2, WCAG 7.6:1 on the page background) is
+ * only Lc 54, and `subtle` (#7e7e78, WCAG 4.4:1) only Lc 33. Badge text
+ * colours are lightness-adjusted derivatives of the Pi Mosaic cell colours
+ * (which stay unchanged for icons); badge backgrounds keep the cell colour
+ * at 13–15% over the card or page, depending on placement.
+ */
 export const CATALOG_COLOURS = {
-	light: { surface: "#f4f4f0", card: "#ffffff", border: "#e3e3de", fg: "#171716", muted: "#575752" },
-	dark: { surface: "#1d1d1c", card: "#20201f", border: "#2e2e2c", fg: "#f2f2ee", muted: "#a8a8a2" },
+	light: {
+		bg: "#fcfcfa",
+		surface: "#f4f4f0",
+		card: "#ffffff",
+		border: "#e3e3de",
+		borderStrong: "#c5c5bd",
+		fg: "#171716",
+		muted: "#575752",
+		subtle: "#767670",
+		linkRule: "#b8c7d4",
+		linkHover: "#296482",
+		peleNode: "#f6f6f2",
+		peleCluster: "#eaeae3",
+		badge: {
+			coral: "#b85751",
+			blue: "#32799e",
+			yellow: "#a0721c",
+			cyan: "#37818a",
+			green: "#327553",
+			violet: "#7a69b0",
+			claw: "#c14635",
+		},
+	},
+	dark: {
+		bg: "#161615",
+		surface: "#1d1d1c",
+		card: "#20201f",
+		border: "#3d3d3a",
+		borderStrong: "#72726e",
+		fg: "#f2f2ee",
+		muted: "#cfcfcb",
+		subtle: "#b5b5b1",
+		linkRule: "#607280",
+		linkHover: "#a2d9dd",
+		peleNode: "#292927",
+		peleCluster: "#131312",
+		badge: {
+			coral: "#f3a9a3",
+			blue: "#91c1d8",
+			yellow: "#f1be58",
+			cyan: "#83ccd2",
+			green: "#8cc9a7",
+			violet: "#c0b6e2",
+			claw: "#efa89d",
+		},
+	},
 } as const;

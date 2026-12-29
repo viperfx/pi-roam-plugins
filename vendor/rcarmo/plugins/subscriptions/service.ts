@@ -40,7 +40,7 @@ export type ResolvedSubscriptionAccount =
 	| (AccountIdentity & { readonly provider: "openai"; readonly status: ModelProviderInfo["status"] });
 
 export interface SubscriptionServiceOptions {
-	readonly listAccounts: () => Promise<readonly ResolvedSubscriptionAccount[]>;
+	readonly listAccounts?: () => Promise<readonly ResolvedSubscriptionAccount[]>;
 	readonly fetcher?: Fetcher | undefined;
 	readonly now?: (() => number) | undefined;
 	/** Extra billing reads and fields belong to the owner UI service only. */
@@ -111,6 +111,13 @@ async function queryProvider(
 	}
 }
 
+interface UsageAccess {
+	readonly allows: (provider: ProviderId) => boolean;
+	readonly signal?: AbortSignal | undefined;
+}
+
+export type SubscriptionService = ReturnType<typeof createSubscriptionService>;
+
 export function createSubscriptionService(options: SubscriptionServiceOptions) {
 	const fetchUsage = boundedUsageFetcher(options.fetcher ?? fetch);
 	const now = options.now ?? Date.now;
@@ -125,13 +132,18 @@ export function createSubscriptionService(options: SubscriptionServiceOptions) {
 			readonly account: SubscriptionAccount;
 		}
 	>();
-	const pending = new Map<ProviderId, Promise<SubscriptionAccount | null>>();
+	const pending = new Map<
+		ProviderId,
+		{ key: string; signal?: AbortSignal | undefined; result: Promise<SubscriptionAccount | null> }
+	>();
 
 	async function refreshOne(
 		cred: ResolvedSubscriptionCredential,
 		manual: boolean,
 		recheckKey: () => Promise<string | null>,
+		access: UsageAccess | undefined,
 	): Promise<SubscriptionAccount | null> {
+		if (access && !access.allows(cred.providerId)) return null;
 		const key = credentialDigest(cred);
 		let cached = cache.get(cred.providerId);
 		if (cached?.key !== key) {
@@ -153,7 +165,14 @@ export function createSubscriptionService(options: SubscriptionServiceOptions) {
 		let account: SubscriptionAccount;
 		let retryMs = 0;
 		try {
-			const usage = await queryProvider(cred, fetchUsage, options.billingDetails === true, now);
+			const scopedFetch: Fetcher = access
+				? (url, init) => {
+						if (!access.allows(cred.providerId)) throw new Error("Provider no longer available in this scope");
+						const signals = [init.signal, access.signal].filter((s): s is AbortSignal => s != null);
+						return fetchUsage(url, signals.length ? { ...init, signal: AbortSignal.any(signals) } : init);
+					}
+				: fetchUsage;
+			const usage = await queryProvider(cred, scopedFetch, options.billingDetails === true, now);
 			account = {
 				...accountIdentity(cred),
 				usage,
@@ -177,7 +196,7 @@ export function createSubscriptionService(options: SubscriptionServiceOptions) {
 			};
 		}
 
-		if ((await recheckKey()) !== key) return null;
+		if ((await recheckKey()) !== key || (access && !access.allows(cred.providerId))) return null;
 
 		const cooldown = Math.max(cred.provider === "anthropic" ? 60_000 : 15_000, retryMs);
 		const at = now();
@@ -203,7 +222,9 @@ export function createSubscriptionService(options: SubscriptionServiceOptions) {
 		cred: ResolvedSubscriptionAccount,
 		manual: boolean,
 		recheckKey: () => Promise<string | null>,
+		access: UsageAccess | undefined,
 	): Promise<SubscriptionAccount | null> {
+		if (access && !access.allows(cred.providerId)) return null;
 		if (cred.provider === "openai") {
 			return {
 				...accountIdentity(cred),
@@ -212,21 +233,25 @@ export function createSubscriptionService(options: SubscriptionServiceOptions) {
 				error: cred.status === "signInAgain" ? "Sign in to OpenAI again with ChatGPT." : null,
 			};
 		}
+		const key = credentialDigest(cred);
 		const inFlight = pending.get(cred.providerId);
-		if (inFlight !== undefined) return inFlight;
-		const req = refreshOne(cred, manual, recheckKey)
+		if (inFlight?.key === key && !inFlight.signal?.aborted) return inFlight.result;
+		const result = refreshOne(cred, manual, recheckKey, access)
 			.catch(() => null)
-			.finally(() => pending.delete(cred.providerId));
-		pending.set(cred.providerId, req);
-		return req;
+			.finally(() => {
+				if (pending.get(cred.providerId)?.result === result) pending.delete(cred.providerId);
+			});
+		pending.set(cred.providerId, { key, signal: access?.signal, result });
+		return result;
 	}
 
 	return async (
 		filterProviderId?: ProviderId | undefined,
 		manual = false,
 		listOverride?: () => Promise<readonly ResolvedSubscriptionAccount[]>,
+		access?: UsageAccess,
 	): Promise<SubscriptionAccount[]> => {
-		const listFn = listOverride ?? options.listAccounts;
+		const listFn = listOverride ?? options.listAccounts ?? (() => Promise.resolve([]));
 		const discovered = await listFn();
 		const byId = new Map(discovered.map((c) => [c.providerId, c]));
 		for (const id of cache.keys()) {
@@ -237,10 +262,15 @@ export function createSubscriptionService(options: SubscriptionServiceOptions) {
 
 		const settled = await Promise.all(
 			targets.map((cred) =>
-				readOne(cred, manual, async () => {
-					const latest = (await listFn()).find((c) => c.providerId === cred.providerId);
-					return latest && latest.provider !== "openai" ? credentialDigest(latest) : null;
-				}),
+				readOne(
+					cred,
+					manual,
+					async () => {
+						const latest = (await listFn()).find((c) => c.providerId === cred.providerId);
+						return latest && latest.provider !== "openai" ? credentialDigest(latest) : null;
+					},
+					access,
+				),
 			),
 		);
 		return settled.filter((item): item is SubscriptionAccount => item !== null);

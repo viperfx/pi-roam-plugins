@@ -2,6 +2,10 @@
 
 Use PowerToys to find slow steps in a session, monitor the Pi server or preview links and images beside messages. In **Your preferences → PowerToys**, you can also filter the model picker and customise panes, terminals and the compose box.
 
+## Global settings
+
+The seeded **Settings → PowerToys** item opens the same preferences as **Your preferences → PowerToys**. Pi creates the Global item only when it is missing; existing preferences and their values are unchanged.
+
 ## Preview links and images
 
 Local and remote previews are separate settings. Both are off by default. Previews sit side by side and wrap to fit the pane. If a preview fails, you can still open the original link or file.
@@ -20,7 +24,7 @@ A web page can supply an Open Graph title, description and image. Direct image l
 
 Pi sends no cookies, credentials or referrer. It connects only on standard HTTP and HTTPS ports and checks for public addresses on each redirect and image request.
 
-PowerToys accepts static PNG, JPEG and WebP files up to 512 KiB from remote sites or 5 MiB through Files. Pi’s `pi-images` library fits remote page artwork within 240 × 126 pixels and direct images within 96 × 64 pixels. It never enlarges them. Transparent thumbnails use PNG. For opaque images the server sends whichever is smaller: PNG or JPEG at quality 80. If encoding fails, the server omits the image.
+PowerToys accepts static PNG, JPEG and WebP files up to 512 KiB from remote sites or 5 MiB through Files. Pi’s `pi-images` library fits remote page artwork within 240 × 126 pixels and direct images within 96 × 64 pixels. It never enlarges them. Transparent thumbnails use PNG. For opaque images the server sends whichever is smaller: PNG or JPEG at quality 80. If encoding fails or the thumbnail exceeds 128 KiB, the server omits the image.
 
 The Pi server saves remote preview metadata and thumbnails in a private SQLite cache in its data directory. It uses a hash of the reader and URL as the lookup key, so each person has separate entries. If the cache is unavailable, the server fetches previews without saving them.
 

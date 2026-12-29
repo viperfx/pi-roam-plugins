@@ -1,0 +1,92 @@
+.actions,
+.snapshotRow {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+.snapshotRow {
+	justify-content: space-between;
+}
+.snapshotRow > div {
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+.snapshots,
+.facts,
+.facts ul {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.snapshots > li {
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+	padding-block: var(--semantic-dimension-space-padding-small);
+}
+.retention {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+	gap: var(--semantic-dimension-space-gap-small);
+}
+.retention input {
+	inline-size: 100%;
+}
+.details {
+	margin-block-start: var(--semantic-dimension-space-gap-small);
+}
+.facts {
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+.facts div {
+	display: grid;
+	grid-template-columns: minmax(0, 7rem) minmax(0, 1fr);
+	gap: var(--semantic-dimension-space-gap-small);
+}
+.facts dt {
+	color: var(--semantic-color-text-secondary);
+}
+.facts dd {
+	margin: 0;
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+.pruneIds {
+	margin: 0;
+	padding-inline-start: var(--semantic-dimension-space-gap-large);
+	max-block-size: 13rem;
+	overflow: auto;
+	overflow-wrap: anywhere;
+}
+
+.inspectPanel {
+	margin-block-start: var(--semantic-dimension-space-gap-small);
+	padding-inline-start: var(--semantic-dimension-space-padding-small);
+	border-inline-start: 1px solid var(--semantic-color-border-secondary);
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+.inspectionRows {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.inspectionRows li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	min-inline-size: 0;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding-block: var(--semantic-dimension-space-padding-x-small);
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+}
+.inspectionRows code {
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+.inspectionRows button {
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	white-space: normal;
+}

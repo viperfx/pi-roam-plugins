@@ -18,6 +18,7 @@ import {
 	type Static,
 	str,
 	union,
+	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { ProviderId } from "@earendil-works/pi-roam/v1/providers";
 import { subscriptionsPlugin } from "./plugin.ts";
@@ -125,10 +126,15 @@ export const RailPanelPreference = subscriptionsPlugin.preference<boolean>("rail
 	default: true,
 });
 
-/** Owner-only remote contract querying cached subscription & credit balances on the server. */
+export interface SubscriptionScope {
+	readonly workspace: WorkspaceId;
+	readonly agents: "own" | "new";
+}
+
+/** Owner UI: only providers the session's agents or a new session there may Use. */
 export const Subscriptions = subscriptionsPlugin.remote("subscriptions", {
-	version: 1,
-	params: {},
+	version: 2,
+	params: { workspace: WorkspaceId, agents: oneOf("own", "new") },
 	hostAddress: () => Server(),
 	admission: obj({}),
 	state: {},

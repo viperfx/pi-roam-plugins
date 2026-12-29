@@ -14,7 +14,7 @@ To browse a folder, type its path and choose **Open**. The picker adds a trailin
 
 Choosing a file replaces the current Editor tab. If the file is already open, Editor switches to that tab. Apply or cancel any open property edit, then **Save** or **Revert** your changes before switching files.
 
-**Read** access to the machine lets you view permitted files with line numbers and search with **Find** (`Mod+F`). `Mod` means `Cmd` on macOS and `Ctrl` elsewhere. Editing requires **Use** access and a UTF-8 file no larger than 2 MiB.
+**Read** access to the machine lets you view permitted files with line numbers and search with **Find** (`Mod+F`). `Mod` means `Cmd` on macOS and `Ctrl` elsewhere. Editing requires **Use** access, write permission on the file and a UTF-8 file no larger than 2 MiB. Reopening the file checks its current write permission.
 
 ## Save or discard changes
 
@@ -58,7 +58,7 @@ Tables inside lists or quotes and tables over 4,096 cells stay in source form.
 
 ## Send a file reference or excerpt
 
-In the session’s **Editor** pane, choose **Send to Agent** to preview a file reference. To include a short excerpt, first select a range in the source editor. The action never includes the entire buffer, and it omits excerpts from common credential files. In Markdown, choose **Source** to include selected text. Check the preview for private material before sending. The **Files** viewers do not offer this action.
+In the session’s **Editor** pane, choose **Send to Agent** to preview a file reference. To include a short excerpt, first select a range in the source editor. Editor limits excerpts to 1,200 characters and never sends the entire buffer. It omits excerpts from common credential files and excerpts where it detects a private-key block or credential assignment. In Markdown, choose **Source** to include selected text. Check the preview for private material before sending. The **Files** viewers do not offer this action.
 
 ## Set editing preferences
 
