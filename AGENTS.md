@@ -15,12 +15,21 @@ CREDITS.md        originals, authors and licences of anything vendored
 LICENSE           MIT, unless a plugin folder carries its own
 ```
 
-Because of the root `chord.plugins`, the whole repo installs in one
-`pi-roam plugin install git:github.com/viperfx/pi-roam-plugins`. Keep plugins **self-contained within the
-repository**: share code through a committed `shared/` folder imported by relative path (`../shared/x.ts`), never a
-build or copy step — a `git:` install runs no lifecycle scripts, so a build would break the one-shot flow and force a
-clone-and-install-each dance. Give each plugin `"default": "off"` in its `plugin.json` unless it should enable on
-install (mine, like `quote-actions`, are `"on"`).
+## How I install it
+
+The whole repo is installed as **one local dir source** (`pi-roam plugin install /path/to/this/repo`, done by
+`install.sh`). Pi reads the folder in place as one Chord repository and loads every plugin `plugins/*` resolves to.
+Because it's a dir source, not a `git:`/`npm:` fetch, **symlinks work** and the code is **live-editable**. `plugins/`
+holds one entry per enabled plugin: a real folder (mine) or a symlink into `vendor/` (a vendored one). The symlink is
+the switch.
+
+`install.sh` first runs `npm install --omit=dev --ignore-scripts` in each `vendor/<suite>` (they're npm workspaces;
+`node_modules` is gitignored, so deps install per machine), then adds the dir source and applies.
+
+**Do not rely on `git:` install.** Pi's git fetch rejects any symlink in the tree (the `plugins/*` switches, root
+`CLAUDE.md`, `vendor/jalco/CLAUDE.md`), so a one-shot `git:` install fails. Making it git-installable would mean going
+symlink-free (explicit `chord.plugins` paths, no `CLAUDE.md` link, scrubbing vendored symlinks) — not worth it for a
+local setup.
 
 ## Adding a plugin I wrote
 
@@ -43,8 +52,9 @@ vendor/add.sh pull rcarmo https://github.com/rcarmo/pi-roam-plugins <ref>   # la
 
 Then: add the upstream to `CREDITS.md` (repo, author, licence, pinned ref; the folder's own `LICENSE` stays in
 `vendor/<name>/`), add a row per enabled plugin to the **Mine** table in `README.md` with the original linked, and
-drop the upstream from the "Also running (external)" table. The whole repo installs in one `git:` command as before —
-symlinks are restored on clone (Linux/macOS).
+drop the upstream from the "Also running (external)" table. If the vendored suite is an npm workspace (or any plugin
+in it has external deps), re-run `install.sh` (or `npm install` in `vendor/<name>`) so the new deps are present, then
+`pi-roam plugin apply`.
 
 **Single plugin from a monorepo, not the whole repo?** When subtree's whole-repo granularity is too much, copy the one
 folder into `plugins/<name>/`, add its upstream `LICENSE` and a `VENDOR.json` (`{ repo, path, ref }`) recording where

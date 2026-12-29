@@ -1,3 +1,6 @@
 node_modules/
 .DS_Store
 .e2e/
+
+# local install artifacts inside vendored suites
+vendor/**/package-lock.json

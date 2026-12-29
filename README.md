@@ -47,26 +47,32 @@ below. If I ever fork one to change it, a copy moves into [`plugins/`](plugins) 
 
 See each source's README for the current install command.
 
-## Installing mine
+## Installing (local folder — how I run it)
 
-This repository declares its plugins in the root `package.json` (`chord.plugins`), so **one** install picks up every
-plugin in [`plugins/`](plugins) at once. Each plugin ships `"default": "off"` unless noted, so nothing is enabled
-automatically — turn on the ones you want from the Plugins page.
-
-```sh
-pi-roam plugin install git:github.com/viperfx/pi-roam-plugins
-# then enable the plugins you want from the Plugins page
-```
-
-To pin a version, add a tag or commit: `git:github.com/viperfx/pi-roam-plugins@v1.0.0`.
-
-Hacking on a plugin locally instead? Clone and install specific folders as dir sources with the helper:
+This repo is one Chord repository (root `package.json` lists `chord.plugins: ["plugins/*"]`). I install the **whole
+folder as a single local dir source**: Pi reads it in place and loads every plugin that `plugins/*` resolves to. Because
+it's a local dir source (not a `git:`/`npm:` fetch), **symlinks work** and the code stays **live-editable**.
 
 ```sh
-git clone https://github.com/viperfx/pi-roam-plugins
-cd pi-roam-plugins
-./install.sh quote-actions        # one or more plugin folder names
+git clone https://github.com/viperfx/pi-roam-plugins ~/code/pi-roam-plugins
+cd ~/code/pi-roam-plugins
+./install.sh        # installs vendored workspace deps, then adds this folder as one dir source
 ```
+
+`plugins/` holds one entry per **enabled** plugin: a real folder (mine) or a symlink into `vendor/` (a vendored one).
+**The symlink is the switch** — `ln -s ../vendor/<suite>/plugins/<name> plugins/<name>` to enable, `rm plugins/<name>`
+to disable; no symlink, not loaded.
+
+Vendored suites are npm workspaces, so their external deps must be installed locally (gitignored, per machine):
+`npm install --omit=dev --ignore-scripts` in `vendor/rcarmo` (and any other vendored suite). `install.sh` does this for
+you.
+
+### Note on `git:` install
+
+A one-shot `pi-roam plugin install git:github.com/viperfx/pi-roam-plugins` does **not** work as-is: Pi's git fetch
+rejects any symlink in the tree (the `plugins/*` switches, root `CLAUDE.md`, and `vendor/jalco/CLAUDE.md` from the
+subtree). Making it git-installable means going symlink-free (explicit `chord.plugins` paths, no `CLAUDE.md` link,
+scrubbing vendored symlinks). I run this locally, so I keep the symlinks and the local dir source.
 
 ## Licence
 
