@@ -15,15 +15,15 @@ each repository appears only once — in the Repositories section.
 - **Hiding from the tree.** A headless element adopts a stylesheet that injects
   `[data-coding-places] [data-coding-item="<id>"]{display:none}` for each listed workspace id, cleaned up on unmount.
   If a future Pi Roam changes those markers the repository simply shows in both places again; nothing else breaks.
-- **Fold.** The section header is a fold control (a chevron + the label). Its open state is local to the page — it is
-  **not** remembered across reloads in this version.
+- **Fold.** The section header is a fold control (a chevron + the label). Its open state is kept per person on this
+  device in a stored page slot (`usePageSlot` from `@earendil-works/pi-roam/v1/web`), keyed by the rail root workspace
+  id and defaulting to open, so it sticks across reloads — the same mechanism the coding app's rail folds use.
 
 ## Known limitations (possible v2)
 
 - It lists **all** coding projects under the root, including any already promoted to a benv **Projects** entry. Such a
   project then appears both in the Projects section and here. A future version could exclude the ones the reader has
   marked as projects.
-- Fold state is not persisted.
 
 ## Develop
 

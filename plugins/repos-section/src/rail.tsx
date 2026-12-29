@@ -1,21 +1,29 @@
 // The Repositories section of the coding app's sidebar: the coding-project workspaces right below the rail root, each
 // the sidebar's own row (its link, its status, its menu), and each hidden from the tree below so it shows only once.
-// The section folds; its open state is local (not remembered across reloads in this version).
+// The section folds; its open state is kept per person on this device in a stored page slot, per rail root, so it
+// sticks across reloads (the coding app's rail folds work the same way).
 
 import { SideNavigation, Text } from "@earendil-works/elanor-react";
-import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { ChevronRightIcon, ErrorLine, ExpandMoreIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { bool, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { ChevronRightIcon, ErrorLine, ExpandMoreIcon, useMessages, usePageSlot } from "@earendil-works/pi-roam/v1/web";
 import { type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
-import { memo, useId, useLayoutEffect, useMemo, useState } from "react";
+import { memo, useId, useLayoutEffect, useMemo } from "react";
 import { messages } from "../messages.ts";
+import { reposWeb } from "../web-plugin.ts";
 import styles from "./repos.module.css";
 import { hideCss, isCodingProjectRow } from "./repos.ts";
+
+/** Whether the Repositories section stands open, kept per person and device, per rail root; open until folded. */
+const Open = reposWeb.pageSlot<boolean>("section-open", {
+	initial: true,
+	stored: { version: 1, schema: bool() },
+});
 
 /** The section; nothing where there are no coding projects right below the root. */
 export function ReposSection({ root, model }: { readonly root: WorkspaceId; readonly model: RailModel }) {
 	const { t } = useMessages(messages);
 	const label = useId();
-	const [open, setOpen] = useState(true);
+	const [open, setOpen] = usePageSlot(Open, root);
 	const level = model.source.useLevel(root, model.rootPath);
 	// The coding projects right below the root, in the rail's own order; the same objects while the level is unchanged.
 	const rows = useMemo<readonly RailRow[]>(
