@@ -49,7 +49,19 @@ export const DEFAULT_SYNTH: SynthConfig = {
 	prompt: DEFAULT_SYNTH_PROMPT,
 };
 
-/** The outcome of one consolidation run: the produced note and how it was made. In M1 `wrote` is always `false`. */
+/** What happened to the wiki hand-off at consolidation time. The write itself completes asynchronously in the agent turn. */
+export const DeliverySchema = oneOf("delivered", "no_target", "dry_run", "failed");
+export type Delivery = Static<typeof DeliverySchema>;
+
+/**
+ * The outcome of one consolidation run: the produced note and how it was handed off.
+ *
+ * The wiki write runs in a separate agent turn, so it is **asynchronous**: `delivery` says what happened to the
+ * hand-off now (`delivered` = sent to the target session's agent; `no_target` = no target session configured;
+ * `dry_run` = delivery was not requested; `failed` = the send threw). The write is confirmed later when the agent
+ * calls `confirmWrite` — `wrote` is therefore `false` at return and becomes true on the stored pending record, visible
+ * via `status`. `pendingId` identifies the pending-note record the agent confirms.
+ */
 export const ConsolidationResultSchema = obj({
 	day: str(),
 	noteName: str(),
@@ -60,7 +72,10 @@ export const ConsolidationResultSchema = obj({
 	model: union([str(), nul()]),
 	tokens: int({ min: 0 }),
 	trigger: oneOf("manual", "scheduled"),
-	/** Whether the note was written to the wiki. Always `false` in Milestone 1 (sink lands in Milestone 2). */
+	delivery: DeliverySchema,
+	pendingId: union([str(), nul()]),
+	reason: union([str(), nul()]),
+	/** Confirmed-written at return time (always `false`; the agent confirms the write asynchronously). */
 	wrote: bool(),
 });
 export type ConsolidationResult = Static<typeof ConsolidationResultSchema>;
@@ -71,6 +86,8 @@ export const StatusSchema = obj({
 	lastConsolidationAtMs: union([int({ min: 0 }), nul()]),
 	synthEnabled: bool(),
 	synthModelId: union([str(), nul()]),
+	targetSession: union([SessionId, nul()]),
+	pendingWrites: int({ min: 0 }),
 });
 export type Status = Static<typeof StatusSchema>;
 
@@ -79,6 +96,18 @@ export const SynthPreference = dreamwikiPlugin.preference<SynthConfig>("synthesi
 	version: 1,
 	schema: SynthConfigSchema,
 	default: DEFAULT_SYNTH,
+});
+
+/**
+ * Owner preference: the session whose agent writes the consolidated note to the wiki. The write must run in an agent
+ * turn (server/root code cannot call the executor wiki MCP tool directly), so the owner points the plugin at a session
+ * they trust (e.g. a dedicated "Memory" session). Unset (`null`) => consolidation produces the note but does not write
+ * it (`delivery: "no_target"`).
+ */
+export const TargetSessionPreference = dreamwikiPlugin.preference<string | null>("target-session", {
+	version: 1,
+	schema: union([SessionId, nul()]),
+	default: null,
 });
 
 /**
@@ -98,8 +127,15 @@ export const DreamwikiService = dreamwikiPlugin.remote("service", {
 				day: opt(str({ min: 10, max: 10 })),
 				force: opt(bool()),
 				trigger: opt(oneOf("manual", "scheduled")),
+				/** Hand the note to the target session's agent to write. Default `false` (dry run: produce but don't write). */
+				deliver: opt(bool()),
 			}),
 			ConsolidationResultSchema,
+		),
+		/** The write-turn agent reports the wiki write's outcome, closing the durability loop for a pending note. */
+		confirmWrite: method(
+			obj({ pendingId: str({ min: 1, max: 200 }), ok: bool(), detail: opt(str({ max: 2000 })) }),
+			obj({ confirmed: bool() }),
 		),
 		status: method(obj({}), StatusSchema),
 	},

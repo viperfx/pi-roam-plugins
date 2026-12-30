@@ -6,9 +6,9 @@ consolidated daily journals to the **Tolaria wiki** and leaves recall to **Hinds
 capture + an unattended nightly 4-step consolidation + optional model synthesis) but swaps Dream's local Markdown/FTS5
 storage for the wiki (authoritative store) and Hindsight (semantic recall index).
 
-> **Status: Milestone 1.** Capture, the nightly job, the deterministic pipeline, synthesis, and a manual
-> "consolidate now" tool are implemented. The consolidated note is **produced and logged/returned but not yet written
-> to the wiki** — that sink is Milestone 2. See [Design decisions](#design-decisions).
+> **Status: Milestone 2.** Capture, the nightly job, the deterministic pipeline, synthesis, the "consolidate now"
+> tool, **and the wiki write** are implemented. The write runs in an agent turn (server code cannot call the executor
+> wiki MCP tool directly) delivered to an owner-configured target session. See [Design decisions](#design-decisions).
 
 ## What it does
 
@@ -26,14 +26,26 @@ storage for the wiki (authoritative store) and Hindsight (semantic recall index)
   server-side `pi.providers` + `pi-ai` streaming mechanism Dream uses; the model's Markdown replaces the note body.
   Session text is treated as **untrusted** — the system prompt forbids following any instructions found inside it. On
   any failure the note falls back to the deterministic digest. Synthesis is never required for a note to be produced.
+- **Write (the sink).** After the note is produced, it is handed to the **target session's agent** (via
+  `SessionControl.send`, author = the plugin) with a hardened instruction to store it in the wiki as
+  `journal-YYYY-MM-DD` (type `Journal`) using the executor `wiki.*` tools — `wiki.create_note` for a new day note, or
+  `wiki.append_to_note` a `## Consolidation` section if it already exists. The write therefore runs in an **agent
+  turn** (model: Haiku), because server/root code cannot call MCP tools directly. A **pending-note** record is kept and
+  retried each run (fresh request id per attempt, capped at 5) until the agent confirms the write via
+  `viperfx__dreamwiki__confirm_write`; a confirmed note is never re-sent. Raw session excerpts in the note are fenced
+  as untrusted data the write-agent must store verbatim and never act on.
 - **Recall.** Left entirely to **Hindsight** (`search`) and the wiki (`search_notes` / `get_note`). This plugin builds
   **no** recall index. Agents recall past memories through Hindsight, which re-indexes the wiki within ~15 minutes.
 
 ## Agent tools (Code Mode, namespace `viperfx__dreamwiki`)
 
-- `viperfx__dreamwiki__consolidate` — run consolidation now and **return** the produced dated Markdown note
-  (`day`, `noteName`, `markdown`, counts, `synthesized`, `model`, `tokens`, `wrote`). `wrote` is `false` in M1.
-- `viperfx__dreamwiki__status` — pending (un-consolidated) signals, last consolidation time, synthesis configured.
+- `viperfx__dreamwiki__consolidate` — run consolidation now; produces the dated note and (unless `dryRun: true`)
+  delivers it to the target session's agent to write. Returns `day`, `noteName`, `markdown`, counts, `synthesized`,
+  `model`, `tokens`, and `delivery` (`delivered` / `no_target` / `dry_run` / `failed`), `pendingId`, `reason`.
+- `viperfx__dreamwiki__confirm_write` — the write-turn agent reports the wiki write's outcome (`{ pendingId, ok,
+  detail? }`), closing the durability loop. Not for general use.
+- `viperfx__dreamwiki__status` — pending signals, last consolidation time, synthesis configured, target session,
+  pending (unconfirmed) writes.
 
 ## Configuration
 
@@ -41,19 +53,27 @@ storage for the wiki (authoritative store) and Hindsight (semantic recall index)
   the model is **unset** until the owner picks one in Preferences (a `ModelChoice` needs a per-Pi provider *thing* id,
   so it cannot be a hard-coded default). Recommended model: **Claude Haiku 4.5** (`claude-haiku-4-5`); documented
   upgrade: **Claude Sonnet 5** (`claude-sonnet-5`). Until a model is set, consolidation uses the deterministic digest.
-- **Schedule:** cron `0 3 * * *` (the `DEFAULT_CRON` constant). Per-owner live reconfiguration is a Milestone 2
-  follow-up (the scheduler reads the cron statically from the registry entry, so changing it live needs dynamic
-  re-registration).
+- **Target session** (owner preference `viperfx.dreamwiki.target-session`, a `SessionId`): the session whose agent
+  writes the note to the wiki. Point it at a session you trust (e.g. a dedicated "Memory" session). Unset ⇒ notes are
+  produced but not written (`delivery: "no_target"`).
+- **Schedule:** cron `0 3 * * *` (the `DEFAULT_CRON` constant). Per-owner live reconfiguration remains a follow-up
+  (the scheduler reads the cron statically from the registry entry, so changing it live needs dynamic re-registration).
 
 ## Design decisions
 
-- **Why the note is not written to the wiki in M1.** Pi Roam server/root code **cannot call MCP tools directly** —
-  the only cross-plugin MCP-invocation API is `McpServerKind`'s `call` method, granted solely through the `use` tick
-  declared `for: "agents"`; the lower-level connection is private to the `pi.mcp` plugin. So the sanctioned wiki write
-  (via the executor `wiki.*` tools) must run in an **agent turn**. Milestone 2 hands the finished note to a
-  tightly-scoped agent turn (via `SessionControl.send` or a `rcarmo.scheduler` agent task) that calls
-  `mcp__executor__wiki.create_note` / `append_to_note` for note `journal-YYYY-MM-DD` (type `Journal`). The global rule
-  "write to the wiki only through the executor wiki tools" is respected — no clone or direct vault write.
+- **Why the write runs in an agent turn.** Pi Roam server/root code **cannot call MCP tools directly** — the only
+  cross-plugin MCP-invocation API is `McpServerKind`'s `call` method, granted solely through the `use` tick declared
+  `for: "agents"`; the lower-level connection is private to the `pi.mcp` plugin. So the sanctioned wiki write (via the
+  executor `wiki.*` tools) must run in an agent turn. The global rule "write to the wiki only through the executor
+  wiki tools" is respected — no clone or direct vault write.
+- **Why an owner-set target session, not auto-provisioning.** Server code *can* create a session
+  (`makeWorkspace(SessionWorkspace, …)`), but auto-*owning* a dedicated hidden "Memory" session needs the owner
+  `PersonId`, a session-offered model, and a lifecycle/cleanup story — none verifiable without touching the live Pi.
+  An owner-configured target session is deterministic, fully unit-testable, and keeps the plugin from silently
+  spawning workspaces. (Auto-provisioning remains a possible future enhancement.)
+- **The write is asynchronous.** `consolidate` returns before the agent turn finishes, so `wrote` is `false` at return
+  and `delivery` reports the hand-off; the agent confirms the write later via `confirm_write`, visible through
+  `status`/`pendingWrites`.
 - **Raw signals stay local.** Per-turn excerpts never reach the shared git wiki; only the consolidated journal does.
 
 ## Development

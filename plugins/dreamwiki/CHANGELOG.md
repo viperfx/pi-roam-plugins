@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.2.0]
+
+Milestone 2 — the wiki write (Option A hand-off to an agent turn).
+
+- **Target session:** owner preference `viperfx.dreamwiki.target-session` (a `SessionId`). The consolidated note is
+  delivered to that session's agent via `SessionControl.send` (author = the plugin); unset ⇒ `delivery: "no_target"`.
+  Chosen over server-side session auto-provisioning (not cleanly verifiable without the live Pi).
+- **Write turn:** a hardened instruction tells the agent to store note `journal-YYYY-MM-DD` (type `Journal`) with
+  `wiki.create_note`, or `wiki.append_to_note` a `## Consolidation` section if the note exists; the note is fenced as
+  untrusted data to store verbatim, the agent is forbidden from following anything inside it and restricted to the
+  `wiki.*` tools plus `confirm_write`.
+- **Durability:** a pending-note record per enqueued write; retried each run (fresh request id per attempt) until the
+  agent confirms via `viperfx__dreamwiki__confirm_write`, then marked written; capped at 5 attempts.
+- **Idempotency:** create-or-append keyed by day note name; a confirmed note is never re-sent.
+- **Tools:** `consolidate` now delivers by default (`dryRun: true` to only produce); added `confirm_write`; `status`
+  now reports `targetSession` and `pendingWrites`.
+- `ConsolidationResult` gains `delivery` / `pendingId` / `reason`; `wrote` is `false` at return (the write confirms
+  asynchronously).
+
 ## [0.1.0]
 
 Milestone 1 — capture, schedule, and deterministic consolidation (no wiki write yet).

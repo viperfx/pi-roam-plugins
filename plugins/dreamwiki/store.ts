@@ -8,7 +8,9 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type ConsolidationResult, DEFAULT_SYNTH, type SynthConfig } from "./contract.ts";
+import type { PendingNote } from "./src/delivery.ts";
 import {
+	buildConsolidationSection,
 	buildDigest,
 	buildNote,
 	dayWindow,
@@ -24,6 +26,8 @@ const MAX_SIGNALS_STORED = 10_000;
 const SIGNAL_RETENTION_MS = 30 * 86_400_000;
 /** Captured excerpts are stored at most this long (the worker already slices to ~600). */
 const MAX_EXCERPT_CHARS = 1_200;
+/** A pending wiki write is retried at most this many times before it is abandoned (and flagged for the owner). */
+export const MAX_DELIVERY_ATTEMPTS = 5;
 
 /** The outcome of a model synthesis attempt, as the store consumes it (see `synthesizer.ts`). */
 export interface SynthesizeOutcome {
@@ -51,12 +55,30 @@ export interface ConsolidateOptions {
 	readonly config: SynthConfig;
 	/** When omitted, consolidation is purely deterministic (digest only). */
 	readonly synthesize?: SynthesizeHook;
+	/**
+	 * Enqueue the note for a wiki write (a pending record the server then delivers to the target session). When false
+	 * or omitted, it is a dry run: the note is produced and returned but nothing is enqueued (`delivery: "dry_run"`).
+	 */
+	readonly deliver?: boolean;
+	/** A new unique id for the pending record (injected so tests are deterministic). Required when `deliver`. */
+	readonly newPendingId?: () => string;
+	/** The configured target session, if any — used only to decide `delivery` (`no_target` when absent). */
+	readonly targetSession?: string | null;
 }
 
 interface SignalRow {
 	readonly session: string;
 	readonly excerpt: string;
 	readonly timestamp_ms: number;
+}
+
+interface PendingRow {
+	readonly pending_id: string;
+	readonly day: string;
+	readonly note_name: string;
+	readonly full_note: string;
+	readonly section: string;
+	readonly attempts: number;
 }
 
 export class SignalStore {
@@ -79,6 +101,20 @@ export class SignalStore {
 				timestamp_ms INTEGER NOT NULL
 			);
 			CREATE INDEX IF NOT EXISTS idx_dreamwiki_signals_ts ON dreamwiki_signals (timestamp_ms ASC);
+			CREATE TABLE IF NOT EXISTS dreamwiki_pending (
+				pending_id TEXT PRIMARY KEY,
+				day TEXT NOT NULL,
+				note_name TEXT NOT NULL,
+				full_note TEXT NOT NULL,
+				section TEXT NOT NULL,
+				status TEXT NOT NULL,
+				attempts INTEGER NOT NULL DEFAULT 0,
+				created_at_ms INTEGER NOT NULL,
+				last_attempt_ms INTEGER,
+				confirmed_at_ms INTEGER,
+				detail TEXT
+			);
+			CREATE INDEX IF NOT EXISTS idx_dreamwiki_pending_status ON dreamwiki_pending (status);
 		`);
 	}
 
@@ -153,10 +189,83 @@ export class SignalStore {
 		this.#setMeta("synth_json", JSON.stringify(config));
 	}
 
+	/** The configured wiki-write target session, synced from the owner preference; `null` until set. */
+	targetSession(): string | null {
+		return this.#getMeta("target_session") ?? null;
+	}
+
+	setTargetSession(session: string | null): void {
+		if (session) this.#setMeta("target_session", session);
+		else this.#db.prepare("DELETE FROM dreamwiki_meta WHERE key = ?").run("target_session");
+	}
+
+	/** Enqueues a pending wiki write (status `pending`, 0 attempts). */
+	#enqueuePending(args: {
+		readonly pendingId: string;
+		readonly day: string;
+		readonly noteName: string;
+		readonly fullNote: string;
+		readonly section: string;
+		readonly nowMs: number;
+	}): void {
+		this.#db
+			.prepare(
+				"INSERT INTO dreamwiki_pending (pending_id, day, note_name, full_note, section, status, attempts, created_at_ms) VALUES (?, ?, ?, ?, ?, 'pending', 0, ?)",
+			)
+			.run(args.pendingId, args.day, args.noteName, args.fullNote, args.section, args.nowMs);
+	}
+
+	/** The pending wiki writes still awaiting confirmation and under the retry cap, oldest first (retried each run). */
+	pendingUnwritten(): PendingNote[] {
+		const rows = this.#db
+			.prepare(
+				"SELECT pending_id, day, note_name, full_note, section, attempts FROM dreamwiki_pending WHERE status = 'pending' AND attempts < ? ORDER BY created_at_ms ASC",
+			)
+			.all(MAX_DELIVERY_ATTEMPTS) as unknown as PendingRow[];
+		return rows.map((r) => ({
+			pendingId: r.pending_id,
+			day: r.day,
+			noteName: r.note_name,
+			fullNote: r.full_note,
+			section: r.section,
+			attempts: r.attempts,
+		}));
+	}
+
+	/** Count of pending writes still awaiting confirmation (including any over the retry cap). */
+	pendingWritesCount(): number {
+		const row = this.#db.prepare("SELECT COUNT(*) AS cnt FROM dreamwiki_pending WHERE status = 'pending'").get() as {
+			cnt: number;
+		};
+		return row.cnt;
+	}
+
+	/** Records a delivery attempt (bumps the counter and timestamp); leaves the record pending. */
+	noteAttempt(pendingId: string, nowMs: number): void {
+		this.#db
+			.prepare("UPDATE dreamwiki_pending SET attempts = attempts + 1, last_attempt_ms = ? WHERE pending_id = ?")
+			.run(nowMs, pendingId);
+	}
+
+	/** Marks a pending write confirmed (`ok`) or records the failure detail. Returns whether a row was updated. */
+	resolvePending(pendingId: string, ok: boolean, nowMs: number, detail?: string): boolean {
+		const res = ok
+			? this.#db
+					.prepare(
+						"UPDATE dreamwiki_pending SET status = 'written', confirmed_at_ms = ? WHERE pending_id = ? AND status = 'pending'",
+					)
+					.run(nowMs, pendingId)
+			: this.#db
+					.prepare("UPDATE dreamwiki_pending SET detail = ? WHERE pending_id = ? AND status = 'pending'")
+					.run(detail ?? null, pendingId);
+		return res.changes > 0;
+	}
+
 	/**
 	 * Runs one consolidation over UTC day `dayIso`: group -> digest -> optional synthesis -> build the dated note.
 	 * Deterministic end to end except for the optional model body. Advances the last-consolidation marker and prunes
-	 * signals older than the retention window. Milestone 1 does not write to the wiki (`wrote: false`).
+	 * signals older than the retention window. When `deliver` is set and a target session is configured, it enqueues a
+	 * pending wiki write (the server delivers it to the target session's agent); otherwise it is a dry run.
 	 */
 	async consolidate(opts: ConsolidateOptions): Promise<ConsolidationResult> {
 		const signals = this.signalsForDay(opts.dayIso);
@@ -183,17 +292,43 @@ export class SignalStore {
 			}
 		}
 
-		const markdown = buildNote({
+		const noteInput = {
 			dayIso: opts.dayIso,
 			groups,
 			body,
 			generatedAtMs: opts.nowMs,
 			signalsCount: signals.length,
 			modelName,
-		});
+		};
+		const markdown = buildNote(noteInput);
 
 		this.#setMeta("last_consolidation_at_ms", String(opts.nowMs));
 		this.#db.prepare("DELETE FROM dreamwiki_signals WHERE timestamp_ms < ?").run(opts.nowMs - SIGNAL_RETENTION_MS);
+
+		// Decide the hand-off: enqueue a pending wiki write unless this is a dry run or there is no target session.
+		let delivery: ConsolidationResult["delivery"] = "dry_run";
+		let pendingId: string | null = null;
+		let reason: string | null = null;
+		if (opts.deliver) {
+			if (!opts.targetSession) {
+				delivery = "no_target";
+				reason = "No target session configured (set the Dream Wiki target session in Preferences).";
+			} else if (signals.length === 0 && !opts.force) {
+				delivery = "dry_run";
+				reason = "No activity for this day; nothing enqueued.";
+			} else {
+				pendingId = (opts.newPendingId ?? (() => `pending-${opts.nowMs}`))();
+				this.#enqueuePending({
+					pendingId,
+					day: opts.dayIso,
+					noteName: noteNameFor(opts.dayIso),
+					fullNote: markdown,
+					section: buildConsolidationSection(noteInput),
+					nowMs: opts.nowMs,
+				});
+				delivery = "delivered";
+			}
+		}
 
 		return {
 			day: opts.dayIso,
@@ -205,6 +340,9 @@ export class SignalStore {
 			model: modelName,
 			tokens,
 			trigger: opts.trigger,
+			delivery,
+			pendingId,
+			reason,
 			wrote: false,
 		};
 	}

@@ -93,19 +93,43 @@ export interface NoteInput {
 	readonly modelName: string | null;
 }
 
-/**
- * The full dated journal note: an H1 title, an attribution/provenance line (what made it, when, from how much, with
- * which model), the body, and a `## Sources` section. This is exactly the Markdown Milestone 2 will hand to an agent
- * turn to write to the wiki (note `journal-YYYY-MM-DD`, type `Journal`).
- */
-export function buildNote(input: NoteInput): string {
+/** The attribution/provenance line: what made the entry, when, from how many signals/sessions, with which model. */
+export function provenanceLine(input: NoteInput): string {
 	const when = new Date(input.generatedAtMs).toISOString();
 	const sessions = input.groups.size;
 	const synthesis = input.modelName ? `synthesized with ${input.modelName}` : "deterministic digest (no model)";
-	const provenance =
+	return (
 		`_Consolidated by viperfx.dreamwiki (Memory) at ${when} from ${input.signalsCount} ` +
-		`signal${input.signalsCount === 1 ? "" : "s"} across ${sessions} session${sessions === 1 ? "" : "s"}; ${synthesis}._`;
-	return [`# Journal — ${input.dayIso}`, "", provenance, "", input.body.trim(), "", buildSources(input.groups)].join(
-		"\n",
+		`signal${input.signalsCount === 1 ? "" : "s"} across ${sessions} session${sessions === 1 ? "" : "s"}; ${synthesis}._`
 	);
+}
+
+/** The `## Consolidation (HH:MM UTC)` heading for a run, so appended runs for the same day read as timestamped checkpoints. */
+export function consolidationHeading(generatedAtMs: number): string {
+	return `## Consolidation (${new Date(generatedAtMs).toISOString().slice(11, 16)} UTC)`;
+}
+
+/**
+ * One consolidation section: a timestamped heading, the provenance line, the body, and a `## Sources` list. This is
+ * the unit **appended** to an existing day note (`wiki.append_to_note`), and the body of a new note's first section.
+ */
+export function buildConsolidationSection(input: NoteInput): string {
+	return [
+		consolidationHeading(input.generatedAtMs),
+		"",
+		provenanceLine(input),
+		"",
+		input.body.trim(),
+		"",
+		buildSources(input.groups),
+	].join("\n");
+}
+
+/**
+ * The full dated journal note for a **new** note (`wiki.create_note`): an H1 title followed by the first consolidation
+ * section. Appended runs later add further `## Consolidation` sections, so create and append read uniformly. Also the
+ * Markdown returned by "consolidate now" for inspection. Wiki note `journal-YYYY-MM-DD`, type `Journal`.
+ */
+export function buildNote(input: NoteInput): string {
+	return [`# Journal — ${input.dayIso}`, "", buildConsolidationSection(input)].join("\n");
 }

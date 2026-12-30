@@ -1,15 +1,16 @@
 // Server facet for `viperfx.dreamwiki`: owns the owner-scoped `SignalStore`, serves `DreamwikiService` (capture +
-// "consolidate now" + status), wires the optional model synthesizer, syncs the owner's synth preference into the
-// store, and loosely contributes the nightly consolidation job to `rcarmo.scheduler.jobs`.
+// "consolidate now" + confirm-write + status), wires the optional model synthesizer, syncs the owner's synth and
+// target-session preferences into the store, delivers the consolidated note to the target session's agent for writing
+// to the wiki, and loosely contributes the nightly consolidation job to `rcarmo.scheduler.jobs`.
 //
-// Milestone 1 stops at producing the consolidated Markdown note (returned to the caller and logged); it does NOT write
-// to the wiki. The sanctioned wiki write (handing the note to an agent turn that calls the executor wiki tool) is
-// Milestone 2 — server/root code cannot call MCP tools directly (the `McpServerKind.call` capability is granted to
-// agent principals only), so the write must run in an agent turn.
+// The wiki write cannot be made by server/root code (the executor wiki tool is an MCP tool, callable only by agent
+// principals), so this facet hands the finished note to a target session's agent via `SessionControl.send`; that agent
+// writes it with the executor `wiki.*` tools and confirms via `confirmWrite`. Unconfirmed writes are retried each run.
 
 import { join } from "node:path";
 import {
 	allow,
+	BACKGROUND_CONTEXT,
 	constant,
 	contribute,
 	defineFacet,
@@ -19,15 +20,25 @@ import {
 	type KindName,
 	type PiRoamPrincipal,
 	plugin,
+	type SessionId,
 	type TableItem,
+	uuidv7,
 } from "@earendil-works/pi-roam/v1";
 import { MyPreferences, readPreferenceValue } from "@earendil-works/pi-roam/v1/preferences";
 import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
 import { admitOwner, type InterfaceHolder, ServerRuntime, thingAs } from "@earendil-works/pi-roam/v1/server";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { type ModelDefinitionSource, ModelDefinitions } from "@earendil-works/pi-roam/v1/server/providers";
-import { DEFAULT_CRON, DreamwikiService, type SynthConfig, SynthPreference } from "./contract.ts";
+import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	DEFAULT_CRON,
+	DreamwikiService,
+	type SynthConfig,
+	SynthPreference,
+	TargetSessionPreference,
+} from "./contract.ts";
 import { dreamwikiPlugin } from "./plugin.ts";
+import { deliverPending, type SendFn } from "./src/delivery.ts";
 import { SignalStore, type SynthesizeHook, utcDayOf } from "./store.ts";
 import { runSynthesizer } from "./synthesizer.ts";
 
@@ -50,7 +61,7 @@ const SchedulerJobs = plugin("rcarmo.scheduler").registry<
 >("jobs", { version: 1 });
 
 export default defineFacet((host, self) => {
-	self.contribute(Preferences, [SynthPreference]);
+	self.contribute(Preferences, [SynthPreference, TargetSessionPreference]);
 
 	let store: SignalStore | undefined;
 	let activeDataDir: string | undefined;
@@ -85,6 +96,37 @@ export default defineFacet((host, self) => {
 		return store;
 	};
 
+	// Delivers an instruction to the target session's agent as this plugin. Runs as the server (`root`).
+	const send: SendFn = async ({ session, text, requestId }) => {
+		if (!sharedServerHost) throw new Error("viperfx.dreamwiki: server host not ready");
+		await sharedServerHost.root(
+			async (ctx) =>
+				(await ctx.get(SessionControl, { session: session as SessionId })).send(
+					{
+						text,
+						author: { kind: "plugin", plugin: dreamwikiPlugin.name, name: "Memory" },
+						requestId,
+						whenBusy: "followUp",
+					},
+					ctx,
+				),
+			BACKGROUND_CONTEXT,
+		);
+	};
+
+	// Sends every unconfirmed, under-cap pending note to the target session's agent; records each attempt. Returns the
+	// pending ids actually sent (a send that threw is left pending for the next run).
+	const flushPending = async (s: SignalStore): Promise<string[]> => {
+		const targetSession = s.targetSession();
+		if (!targetSession) return [];
+		const pending = s.pendingUnwritten();
+		if (pending.length === 0) return [];
+		const sent = await deliverPending({ send, targetSession, pending });
+		const now = Date.now();
+		for (const id of sent) s.noteAttempt(id, now);
+		return sent;
+	};
+
 	// Resolve the provider/synthesis dependencies and open the store once the server runtime is live.
 	contribute(host, dreamwikiPlugin.id("synthesizer-deps"), (depSelf) => {
 		const runtime = depSelf.registry(ServerRuntime);
@@ -109,8 +151,8 @@ export default defineFacet((host, self) => {
 		);
 	});
 
-	// The nightly consolidation job. Runs the same deterministic pipeline as "consolidate now" over yesterday's UTC
-	// day (so a 03:00 run consolidates the day that just ended) and logs the produced note. No wiki write in M1.
+	// The nightly consolidation job: consolidate yesterday's UTC day (so a 03:00 run covers the day that just ended),
+	// enqueue a wiki write when a target session is set, then flush all pending writes (retrying any unconfirmed ones).
 	const nightlyJob: RegisteredServerJob = {
 		id: "viperfx.dreamwiki.nightly",
 		title: "Nightly memory consolidation (Dream Wiki)",
@@ -126,11 +168,14 @@ export default defineFacet((host, self) => {
 				force: false,
 				config: s.synthConfig(),
 				synthesize,
+				deliver: true,
+				targetSession: s.targetSession(),
+				newPendingId: () => uuidv7(),
 			});
+			const sent = await flushPending(s);
 			console.log(
-				`[viperfx.dreamwiki] nightly consolidation ${result.day}: ${result.signalsProcessed} signals / ` +
-					`${result.sessionsCovered} sessions, synthesized=${result.synthesized}, wrote=${result.wrote}\n` +
-					`--- note "${result.noteName}" ---\n${result.markdown}\n--- end note ---`,
+				`[viperfx.dreamwiki] nightly ${result.day}: ${result.signalsProcessed} signals / ${result.sessionsCovered} ` +
+					`sessions, synthesized=${result.synthesized}, delivery=${result.delivery}, deliveredNow=${sent.length}`,
 			);
 		},
 	};
@@ -142,15 +187,23 @@ export default defineFacet((host, self) => {
 			const runtime = svcSelf.registry(ServerRuntime);
 			const isPerson = principal?.kind === "person";
 			const synthPref = isPerson ? svcSelf.get(MyPreferences, { key: SynthPreference.name }) : undefined;
+			const targetPref = isPerson ? svcSelf.get(MyPreferences, { key: TargetSessionPreference.name }) : undefined;
 			const openStore = () => ensureStore(runtime.value.dataDir);
 
-			// One-way sync: when the owner views or changes the synth preference, persist it into the store so the
-			// (principal-less) nightly job and "consolidate now" can read the current synthesis config.
+			// One-way sync: persist the owner's preferences into the store so the (principal-less) nightly job and
+			// "consolidate now" can read the current synthesis config and target session.
 			if (synthPref) {
 				svcSelf.on(synthPref.current, ({ value }) => {
 					const next: SynthConfig = readPreferenceValue(SynthPreference, value);
 					const s = openStore();
 					if (JSON.stringify(s.synthConfig()) !== JSON.stringify(next)) s.setSynthConfig(next);
+				});
+			}
+			if (targetPref) {
+				svcSelf.on(targetPref.current, ({ value }) => {
+					const next = readPreferenceValue(TargetSessionPreference, value);
+					const s = openStore();
+					if (s.targetSession() !== next) s.setTargetSession(next);
 				});
 			}
 
@@ -162,6 +215,8 @@ export default defineFacet((host, self) => {
 					lastConsolidationAtMs: s.lastConsolidationAtMs(),
 					synthEnabled: synth.enabled,
 					synthModelId: synth.model?.model ?? null,
+					targetSession: (s.targetSession() as SessionId | null) ?? null,
+					pendingWrites: s.pendingWritesCount(),
 				};
 			};
 
@@ -175,23 +230,40 @@ export default defineFacet((host, self) => {
 					openStore().recordSignal(session, excerpt, Date.now());
 					return { recorded: true as const };
 				},
-				consolidate: async ({ day, force, trigger }) => {
+				consolidate: async ({ day, force, trigger, deliver }) => {
 					const s = openStore();
 					const nowMs = Date.now();
 					const dayIso = day ?? utcDayOf(nowMs);
-					return s.consolidate({
+					const result = await s.consolidate({
 						dayIso,
 						nowMs,
 						trigger: trigger ?? "manual",
 						force: force ?? false,
 						config: s.synthConfig(),
 						synthesize,
+						deliver: deliver ?? false,
+						targetSession: s.targetSession(),
+						newPendingId: () => uuidv7(),
 					});
+					if (result.delivery !== "delivered") return result;
+					const sent = await flushPending(s);
+					if (result.pendingId && !sent.includes(result.pendingId)) {
+						return {
+							...result,
+							delivery: "failed" as const,
+							reason: "Delivery to the target session failed; it will be retried next run.",
+						};
+					}
+					return result;
+				},
+				confirmWrite: async ({ pendingId, ok, detail }) => {
+					const confirmed = openStore().resolvePending(pendingId, ok, Date.now(), detail);
+					return { confirmed };
 				},
 			};
 		},
 		{
-			// Workers and servers may capture signals and consolidate; persons only as the machine owner.
+			// Workers and servers may capture signals, consolidate, and confirm writes; persons only as the machine owner.
 			admit: (params, principal, admitSelf) => {
 				if (principal?.kind === "worker" || principal?.kind === "server") return constant(allow({}));
 				if (principal === undefined) return constant(deny("viperfx.dreamwiki: authentication required"));

@@ -46,20 +46,41 @@ export default defineFacet((host: FacetHost<PiRoamPrincipal>) => {
 		const consolidateTool = defineTool({
 			name: "viperfx__dreamwiki__consolidate",
 			description:
-				"Run memory consolidation now and return the produced dated Markdown journal note. Groups the day's captured session signals and (when a synthesis model is configured) rewrites them into a durable memory entry. In this version the note is RETURNED, not written to the wiki. Give `day` (`YYYY-MM-DD`, UTC) to consolidate a specific day; defaults to today.",
-			parameters: obj({ day: opt(str({ min: 10, max: 10 })), force: opt(bool()) }),
+				"Run memory consolidation now. Groups the day's captured session signals and (when a synthesis model is configured) rewrites them into a durable dated Markdown journal note, then hands it to the configured target session's agent to write to the wiki as `journal-YYYY-MM-DD`. Returns the produced note and `delivery` (delivered / no_target / dry_run / failed). Give `day` (`YYYY-MM-DD`, UTC) for a specific day (defaults to today); `dryRun: true` to only produce the note without writing it.",
+			parameters: obj({ day: opt(str({ min: 10, max: 10 })), force: opt(bool()), dryRun: opt(bool()) }),
 			structuredOutputSchema: ConsolidationResultSchema,
 			replay: "unsafe",
-			execute: async ({ day, force }, _api, context) =>
+			execute: async ({ day, force, dryRun }, _api, context) =>
 				answered(
 					await chord(
 						async (ctx) =>
 							(await ctx.get(DreamwikiService, {})).consolidate(
 								{
 									trigger: "manual",
+									deliver: dryRun !== true,
 									...(day !== undefined ? { day } : {}),
 									...(force !== undefined ? { force } : {}),
 								},
+								ctx,
+							),
+						context,
+					),
+				),
+		});
+
+		const confirmWriteTool = defineTool({
+			name: "viperfx__dreamwiki__confirm_write",
+			description:
+				"Report the outcome of a Dream Wiki memory-write task. Call this ONLY when you were asked to store a `journal-*` note in the wiki, with the `pendingId` from that request: `ok: true` once the wiki write succeeded, or `ok: false` with a short `detail` if it failed. Do not call it otherwise.",
+			parameters: obj({ pendingId: str({ min: 1, max: 200 }), ok: bool(), detail: opt(str({ max: 2000 })) }),
+			structuredOutputSchema: obj({ confirmed: bool() }),
+			replay: "unsafe",
+			execute: async ({ pendingId, ok, detail }, _api, context) =>
+				answered(
+					await chord(
+						async (ctx) =>
+							(await ctx.get(DreamwikiService, {})).confirmWrite(
+								{ pendingId, ok, ...(detail !== undefined ? { detail } : {}) },
 								ctx,
 							),
 						context,
@@ -83,9 +104,9 @@ export default defineFacet((host: FacetHost<PiRoamPrincipal>) => {
 			namespace: {
 				name: "viperfx__dreamwiki",
 				description:
-					"Dream-style memory consolidation: run a consolidation now (returns the dated Markdown journal note) or read status. Capture of session signals is automatic; recall is left to Hindsight and the wiki.",
+					"Dream-style memory consolidation: run a consolidation now (produces the dated journal note and writes it to the wiki via the target session), report a memory-write outcome (confirm_write), or read status. Capture of session signals is automatic; recall is left to Hindsight and the wiki.",
 			},
-			tools: [consolidateTool, statusTool],
+			tools: [consolidateTool, confirmWriteTool, statusTool],
 			hooks: [
 				hook(GenerationTask, {
 					afterResponse(message) {
