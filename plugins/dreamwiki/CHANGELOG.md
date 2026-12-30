@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.3.1]
+
+Fix — owner preferences set in the Dream Wiki Preferences pane now reach the server store.
+
+- **Root cause:** the server's one-way preference→store sync (`server.ts`) runs as reactive subscriptions
+  (`svcSelf.on(synthPref.current, …)`, `…(targetPref.current, …)`) that fire only while a *person* principal holds
+  `DreamwikiService`. The pane (`web.tsx`) only used `usePreference` (web-side `MyPreferences`) and never held the
+  service, so the subscriptions never activated: the store stayed unconfigured (`synthModelId`/`targetSession` null)
+  no matter what the owner set, and the principal-less nightly job and "consolidate now" never picked up the config.
+- **Fix:** `DreamWikiPreferenceSection` now holds `DreamwikiService` (owner-admitted) for the pane's lifetime via
+  `useHeld`, mirroring `rcarmo.dream`'s `DreamSettingsPanel`, which holds `DreamService` for the same pref→store sync.
+  While the owner is in the pane the server's subscriptions are live and persist each edit into the store at once.
+  The existing `usePreference` controls are unchanged (they still write `MyPreferences`); the hold is what makes the
+  server mirror those writes into the store.
+- **Sync status:** a new `SyncStatus` row reads the held service's `status` and shows what the store now holds
+  (synthesis model + whether a target session is chosen), re-reading on each edit, so the owner sees the sync landed
+  (and a clean owner-only refusal otherwise).
+- **Testability:** the subscription's write path is extracted to `src/pref-sync.ts` (`syncSynthConfig` /
+  `syncTargetSession`, each writing only on a real change) and unit-tested against a live `SignalStore`
+  (`test/pref-sync.test.ts`).
+
 ## [0.3.0]
 
 Web preference controls — the two owner settings now render and are editable in Preferences.

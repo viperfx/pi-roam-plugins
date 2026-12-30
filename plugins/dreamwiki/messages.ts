@@ -29,6 +29,13 @@ export const messages = dreamwikiPlugin.messages({
 		targetLoading: "Loading sessions…",
 		targetEmpty: "No sessions found. Create a session first, then choose it here.",
 
+		syncLoading: "Checking what the server has stored…",
+		syncSummary: (model: string, target: string) =>
+			`Stored for nightly consolidation — synthesis model: ${model}, target session: ${target}.`,
+		syncNone: "none",
+		syncConfigured: "chosen",
+		syncOwnerOnly: "Only the machine owner can configure Dream Wiki.",
+
 		saveFailed: "Couldn't save the setting.",
 	},
 });

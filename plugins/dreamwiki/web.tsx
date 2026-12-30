@@ -6,16 +6,29 @@
 //   2. Wiki target session — a choice among the owner's sessions (writes `TargetSessionPreference`, a `SessionId`),
 //      so the owner picks the "Memory" session by name rather than by id.
 //
-// Each control reads/writes its owner preference through `usePreference`; the server's one-way sync persists the new
-// value into the store (server.ts), so no service call is needed here. Mirrors `rcarmo.dream`'s web facet: a
-// `preferenceSection` drawing kit rows plus the shared `ModelPicker`/`useSessionModels`.
+// Each control reads/writes its owner preference through `usePreference`. For those edits to reach the server store,
+// the pane MUST hold `DreamwikiService` as the machine owner: server.ts subscribes to the owner's
+// `SynthPreference`/`TargetSessionPreference` and persists each value into the `SignalStore` *only while a person
+// principal holds the service* (the nightly job and "consolidate now" run principal-less and cannot trigger it). With
+// no holder the subscriptions never run and the store stays unconfigured (`synthModelId`/`targetSession` null) no
+// matter what the owner edits. `DreamWikiPreferenceSection` therefore holds the service for its lifetime, mirroring
+// `rcarmo.dream`'s `DreamSettingsPanel`, which holds `DreamService` for the same pref->store sync. `SyncStatus` reads
+// the service's `status` to surface what the store now holds, confirming the edits landed.
 
 import { Button, Field, TextArea } from "@earendil-works/elanor-react";
-import { defineFacet, PI_WORKSPACE, RolePlaces, type SessionId, Translations } from "@earendil-works/pi-roam/v1";
+import {
+	BACKGROUND_CONTEXT,
+	defineFacet,
+	PI_WORKSPACE,
+	RolePlaces,
+	type SessionId,
+	Translations,
+} from "@earendil-works/pi-roam/v1";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	ErrorLine,
+	type Hold,
 	NeurologyIcon,
 	RowList,
 	RowNote,
@@ -32,9 +45,19 @@ import {
 	usePreference,
 } from "@earendil-works/pi-roam/v1/web/preferences";
 import { ModelPicker, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
-import { useMemo, useState } from "react";
-import { DEFAULT_SYNTH_PROMPT, type SynthConfig, SynthPreference, TargetSessionPreference } from "./contract.ts";
+import { useEffect, useMemo, useState } from "react";
+import {
+	DEFAULT_SYNTH_PROMPT,
+	DreamwikiService,
+	type Status,
+	type SynthConfig,
+	SynthPreference,
+	TargetSessionPreference,
+} from "./contract.ts";
 import { messages } from "./messages.ts";
+
+/** The service state is empty, so the hold follows no member — holding it is purely to activate the server's sync. */
+const NO_READS = [] as const;
 
 /** The owner's sessions anywhere below Pi, as the session-mention page lists them (mirrors `session-mention-web.ts`). */
 const SESSION_PLACES = {
@@ -61,6 +84,10 @@ export default defineFacet((_host, self) => {
 
 function DreamWikiPreferenceSection() {
 	const { t } = useMessages(messages);
+	// Hold DreamwikiService (owner-admitted) for the pane's lifetime. This is the fix: it activates server.ts's
+	// one-way preference->store sync, which runs only while a person principal holds the service. The controls below
+	// still write MyPreferences via usePreference; this hold is what makes the server mirror those writes into the store.
+	const hold = useHeld(DreamwikiService, {}, NO_READS);
 	return (
 		<div
 			data-dreamwiki-settings=""
@@ -69,7 +96,57 @@ function DreamWikiPreferenceSection() {
 			<RowNote>{t("sectionLead")}</RowNote>
 			<SynthSection />
 			<TargetSection />
+			<SyncStatus hold={hold} />
 		</div>
+	);
+}
+
+/**
+ * Reads the held service's `status` to show what the store now holds (synthesis model + target session), so the owner
+ * can see their edits reached the server. Re-reads whenever a preference changes (the server syncs synchronously while
+ * the service is held, so a fresh read reflects the new value). Also surfaces a refusal if the viewer is not the owner.
+ */
+function SyncStatus({ hold }: { readonly hold: Hold<typeof DreamwikiService, typeof NO_READS> }) {
+	const { t } = useMessages(messages);
+	const [synth] = usePreference(SynthPreference);
+	const [target] = usePreference(TargetSessionPreference);
+	const [status, setStatus] = useState<Status | null>(null);
+	const [error, setError] = useState<string | undefined>(undefined);
+	const client = hold.kind === "ready" ? hold.held.plain : undefined;
+	// Re-read on each preference edit; the server persists synchronously while the service is held, so this reflects it.
+	const prefKey = `${JSON.stringify(synth)}|${target ?? ""}`;
+
+	useEffect(() => {
+		if (!client) return;
+		void prefKey;
+		let cancelled = false;
+		setError(undefined);
+		void client
+			.status({}, BACKGROUND_CONTEXT)
+			.then((next) => {
+				if (!cancelled) setStatus(next);
+			})
+			.catch((err: unknown) => {
+				if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [client, prefKey]);
+
+	if (hold.kind === "unavailable")
+		return <RowNote data-dreamwiki-sync="unavailable">{hold.why ?? t("syncOwnerOnly")}</RowNote>;
+	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
+	if (error !== undefined) return <ErrorLine text={error} />;
+	if (status === null) return <RowNote data-dreamwiki-sync="loading">{t("syncLoading")}</RowNote>;
+	return (
+		<RowNote data-dreamwiki-sync="ready">
+			{t(
+				"syncSummary",
+				status.synthModelId ?? t("syncNone"),
+				status.targetSession ? t("syncConfigured") : t("syncNone"),
+			)}
+		</RowNote>
 	);
 }
 

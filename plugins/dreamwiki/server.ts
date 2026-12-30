@@ -30,15 +30,10 @@ import { admitOwner, type InterfaceHolder, ServerRuntime, thingAs } from "@earen
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { type ModelDefinitionSource, ModelDefinitions } from "@earendil-works/pi-roam/v1/server/providers";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
-import {
-	DEFAULT_CRON,
-	DreamwikiService,
-	type SynthConfig,
-	SynthPreference,
-	TargetSessionPreference,
-} from "./contract.ts";
+import { DEFAULT_CRON, DreamwikiService, SynthPreference, TargetSessionPreference } from "./contract.ts";
 import { dreamwikiPlugin } from "./plugin.ts";
 import { deliverPending, type SendFn } from "./src/delivery.ts";
+import { syncSynthConfig, syncTargetSession } from "./src/pref-sync.ts";
 import { SignalStore, type SynthesizeHook, utcDayOf } from "./store.ts";
 import { runSynthesizer } from "./synthesizer.ts";
 
@@ -194,16 +189,12 @@ export default defineFacet((host, self) => {
 			// "consolidate now" can read the current synthesis config and target session.
 			if (synthPref) {
 				svcSelf.on(synthPref.current, ({ value }) => {
-					const next: SynthConfig = readPreferenceValue(SynthPreference, value);
-					const s = openStore();
-					if (JSON.stringify(s.synthConfig()) !== JSON.stringify(next)) s.setSynthConfig(next);
+					syncSynthConfig(openStore(), readPreferenceValue(SynthPreference, value));
 				});
 			}
 			if (targetPref) {
 				svcSelf.on(targetPref.current, ({ value }) => {
-					const next = readPreferenceValue(TargetSessionPreference, value);
-					const s = openStore();
-					if (s.targetSession() !== next) s.setTargetSession(next);
+					syncTargetSession(openStore(), readPreferenceValue(TargetSessionPreference, value));
 				});
 			}
 
