@@ -12,6 +12,7 @@ Plugins in [`plugins/`](plugins) — authored or modified here.
 | Plugin | What it does | Original |
 | --- | --- | --- |
 | [Quote Actions](plugins/quote-actions) | Cite a highlighted passage of an assistant message into the composer | |
+| [Memory](plugins/dreamwiki) | Dream-style nightly memory consolidation: captures per-reply session signals and synthesizes a dated Markdown journal for the Tolaria wiki; recall left to Hindsight. Inspired by [rcarmo's Dream](https://github.com/rcarmo/pi-roam-plugins) | |
 | [Repositories](plugins/repos-section) | A collapsible "Repositories" section in the coding sidebar listing every coding-project workspace under the rail root, each hidden from the tree below | |
 | [Draw.io](plugins/drawio) | Open and edit Draw.io diagrams in Files; validate/inspect mxGraph XML from Code Mode | Vendored from [rcarmo](https://github.com/rcarmo/pi-roam-plugins) |
 | [Plan](plugins/plan) | Session Plan checklist side-pane with 3-state agent tools | Vendored from [rcarmo](https://github.com/rcarmo/pi-roam-plugins) |

@@ -1,0 +1,209 @@
+// The owner-scoped signal store (one SQLite file under the Pi data dir) and the consolidation driver. The store owns
+// the day's captured signals and the last-consolidation marker; the deterministic shaping lives in `src/pipeline.ts`,
+// and the optional model call is an injected `synthesize` hook (wired to `synthesizer.ts` by the server, faked in
+// tests). Signals never leave the machine until a consolidated note is produced; raw per-turn excerpts are kept local
+// and pruned after 30 days, so only the synthesized journal is ever published.
+
+import { DatabaseSync } from "node:sqlite";
+import { type ConsolidationResult, DEFAULT_SYNTH, type SynthConfig } from "./contract.ts";
+import {
+	buildDigest,
+	buildNote,
+	dayWindow,
+	groupBySession,
+	noteNameFor,
+	type Signal,
+	utcDayOf,
+} from "./src/pipeline.ts";
+
+/** Signals kept at most this many rows (newest wins), a hard cap against unbounded growth. */
+const MAX_SIGNALS_STORED = 10_000;
+/** Signals older than this are pruned after each consolidation; the published journal is the durable record. */
+const SIGNAL_RETENTION_MS = 30 * 86_400_000;
+/** Captured excerpts are stored at most this long (the worker already slices to ~600). */
+const MAX_EXCERPT_CHARS = 1_200;
+
+/** The outcome of a model synthesis attempt, as the store consumes it (see `synthesizer.ts`). */
+export interface SynthesizeOutcome {
+	/** The synthesized Markdown body, or `null` to fall back to the deterministic digest. */
+	readonly markdown: string | null;
+	/** The model's display name when it produced a body, else `null`. */
+	readonly modelName: string | null;
+	/** Total tokens spent (0 when nothing ran). */
+	readonly tokens: number;
+}
+
+/** The injected synthesis hook: turns a day's digest into Markdown, or returns `null` to keep the digest. */
+export type SynthesizeHook = (args: {
+	readonly config: SynthConfig;
+	readonly digest: string;
+	readonly dayIso: string;
+	readonly signalsCount: number;
+}) => Promise<SynthesizeOutcome>;
+
+export interface ConsolidateOptions {
+	readonly dayIso: string;
+	readonly nowMs: number;
+	readonly trigger: "manual" | "scheduled";
+	readonly force: boolean;
+	readonly config: SynthConfig;
+	/** When omitted, consolidation is purely deterministic (digest only). */
+	readonly synthesize?: SynthesizeHook;
+}
+
+interface SignalRow {
+	readonly session: string;
+	readonly excerpt: string;
+	readonly timestamp_ms: number;
+}
+
+export class SignalStore {
+	readonly #db: DatabaseSync;
+
+	constructor(dbPath: string) {
+		this.#db = new DatabaseSync(dbPath);
+		this.#db.exec("PRAGMA journal_mode = WAL");
+		this.#db.exec(`
+			CREATE TABLE IF NOT EXISTS dreamwiki_meta (
+				key TEXT PRIMARY KEY,
+				value TEXT NOT NULL
+			);
+			CREATE TABLE IF NOT EXISTS dreamwiki_signals (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				session TEXT NOT NULL,
+				excerpt TEXT NOT NULL,
+				timestamp_ms INTEGER NOT NULL
+			);
+			CREATE INDEX IF NOT EXISTS idx_dreamwiki_signals_ts ON dreamwiki_signals (timestamp_ms ASC);
+		`);
+	}
+
+	close(): void {
+		this.#db.close();
+	}
+
+	#getMeta(key: string): string | undefined {
+		const row = this.#db.prepare("SELECT value FROM dreamwiki_meta WHERE key = ?").get(key) as
+			| { value: string }
+			| undefined;
+		return row?.value;
+	}
+
+	#setMeta(key: string, value: string): void {
+		this.#db
+			.prepare("INSERT INTO dreamwiki_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = ?")
+			.run(key, value, value);
+	}
+
+	/** Records one captured turn signal, stamped on the server clock, trimming to the stored cap and enforcing it. */
+	recordSignal(session: string, excerpt: string, timestampMs: number): void {
+		const trimmed = excerpt.trim().slice(0, MAX_EXCERPT_CHARS);
+		if (trimmed === "") return;
+		this.#db
+			.prepare("INSERT INTO dreamwiki_signals (session, excerpt, timestamp_ms) VALUES (?, ?, ?)")
+			.run(session, trimmed, timestampMs);
+		this.#db
+			.prepare(
+				"DELETE FROM dreamwiki_signals WHERE id <= (SELECT id FROM dreamwiki_signals ORDER BY id DESC LIMIT 1 OFFSET ?)",
+			)
+			.run(MAX_SIGNALS_STORED);
+	}
+
+	/** The signals captured during UTC day `dayIso`, oldest first. */
+	signalsForDay(dayIso: string): Signal[] {
+		const { startMs, endMs } = dayWindow(dayIso);
+		const rows = this.#db
+			.prepare(
+				"SELECT session, excerpt, timestamp_ms FROM dreamwiki_signals WHERE timestamp_ms >= ? AND timestamp_ms < ? ORDER BY timestamp_ms ASC",
+			)
+			.all(startMs, endMs) as unknown as SignalRow[];
+		return rows.map((r) => ({ session: r.session, excerpt: r.excerpt, timestampMs: r.timestamp_ms }));
+	}
+
+	/** Pending signals: those captured since the last consolidation (all of them if none has run). */
+	pendingSignals(): number {
+		const since = Number(this.#getMeta("last_consolidation_at_ms") ?? "0") || 0;
+		const row = this.#db
+			.prepare("SELECT COUNT(*) AS cnt FROM dreamwiki_signals WHERE timestamp_ms > ?")
+			.get(since) as { cnt: number };
+		return row.cnt;
+	}
+
+	lastConsolidationAtMs(): number | null {
+		const raw = this.#getMeta("last_consolidation_at_ms");
+		return raw ? Number(raw) || null : null;
+	}
+
+	/** The synthesis config, synced from the owner preference by the service; the deterministic default until set. */
+	synthConfig(): SynthConfig {
+		const raw = this.#getMeta("synth_json");
+		if (!raw) return DEFAULT_SYNTH;
+		try {
+			return { ...DEFAULT_SYNTH, ...(JSON.parse(raw) as Partial<SynthConfig>) };
+		} catch {
+			return DEFAULT_SYNTH;
+		}
+	}
+
+	setSynthConfig(config: SynthConfig): void {
+		this.#setMeta("synth_json", JSON.stringify(config));
+	}
+
+	/**
+	 * Runs one consolidation over UTC day `dayIso`: group -> digest -> optional synthesis -> build the dated note.
+	 * Deterministic end to end except for the optional model body. Advances the last-consolidation marker and prunes
+	 * signals older than the retention window. Milestone 1 does not write to the wiki (`wrote: false`).
+	 */
+	async consolidate(opts: ConsolidateOptions): Promise<ConsolidationResult> {
+		const signals = this.signalsForDay(opts.dayIso);
+		const groups = groupBySession(signals);
+		const digest = buildDigest(groups);
+
+		let body = digest;
+		let modelName: string | null = null;
+		let synthesized = false;
+		let tokens = 0;
+
+		if (opts.config.enabled && opts.config.model !== null && signals.length > 0 && opts.synthesize) {
+			const outcome = await opts.synthesize({
+				config: opts.config,
+				digest,
+				dayIso: opts.dayIso,
+				signalsCount: signals.length,
+			});
+			tokens = outcome.tokens;
+			if (outcome.markdown) {
+				body = outcome.markdown;
+				modelName = outcome.modelName;
+				synthesized = true;
+			}
+		}
+
+		const markdown = buildNote({
+			dayIso: opts.dayIso,
+			groups,
+			body,
+			generatedAtMs: opts.nowMs,
+			signalsCount: signals.length,
+			modelName,
+		});
+
+		this.#setMeta("last_consolidation_at_ms", String(opts.nowMs));
+		this.#db.prepare("DELETE FROM dreamwiki_signals WHERE timestamp_ms < ?").run(opts.nowMs - SIGNAL_RETENTION_MS);
+
+		return {
+			day: opts.dayIso,
+			noteName: noteNameFor(opts.dayIso),
+			markdown,
+			signalsProcessed: signals.length,
+			sessionsCovered: groups.size,
+			synthesized,
+			model: modelName,
+			tokens,
+			trigger: opts.trigger,
+			wrote: false,
+		};
+	}
+}
+
+export { utcDayOf };

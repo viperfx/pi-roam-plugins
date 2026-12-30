@@ -1,0 +1,10 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "viperfx.dreamwiki",
+	"version": "0.1.0",
+	"title": "Memory",
+	"description": "Dream-style nightly memory consolidation: captures per-reply session signals and synthesizes a dated Markdown journal for the Tolaria wiki; recall is left to Hindsight.",
+	"icon": "neurology",
+	"requires": ["pi.harness", "pi.sessions", "pi.providers", "pi.coding", "pi.preferences"],
+	"default": "off"
+}
