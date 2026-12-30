@@ -30,11 +30,17 @@ import { admitOwner, type InterfaceHolder, ServerRuntime, thingAs } from "@earen
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { type ModelDefinitionSource, ModelDefinitions } from "@earendil-works/pi-roam/v1/server/providers";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
-import { DEFAULT_CRON, DreamwikiService, SynthPreference, TargetSessionPreference } from "./contract.ts";
+import {
+	DEFAULT_CRON,
+	DEFAULT_TIMEZONE,
+	DreamwikiService,
+	SynthPreference,
+	TargetSessionPreference,
+} from "./contract.ts";
 import { dreamwikiPlugin } from "./plugin.ts";
 import { deliverPending, type SendFn } from "./src/delivery.ts";
 import { syncSynthConfig, syncTargetSession } from "./src/pref-sync.ts";
-import { SignalStore, type SynthesizeHook, utcDayOf } from "./store.ts";
+import { dayOf, SignalStore, type SynthesizeHook } from "./store.ts";
 import { runSynthesizer } from "./synthesizer.ts";
 
 /**
@@ -146,16 +152,18 @@ export default defineFacet((host, self) => {
 		);
 	});
 
-	// The nightly consolidation job: consolidate yesterday's UTC day (so a 03:00 run covers the day that just ended),
-	// enqueue a wiki write when a target session is set, then flush all pending writes (retrying any unconfirmed ones).
+	// The nightly consolidation job: at 02:00 America/Toronto, consolidate the America/Toronto day that just ended (so
+	// the note name matches the day's `journal-<date>` the Grok bots wrote that evening), enqueue a wiki write when a
+	// target session is set, then flush all pending writes (retrying any unconfirmed ones).
 	const nightlyJob: RegisteredServerJob = {
 		id: "viperfx.dreamwiki.nightly",
 		title: "Nightly memory consolidation (Dream Wiki)",
 		cron: DEFAULT_CRON,
+		timezone: DEFAULT_TIMEZONE,
 		run: async (nowMs) => {
 			if (!activeDataDir) return;
 			const s = ensureStore(activeDataDir);
-			const dayIso = utcDayOf(nowMs - 86_400_000);
+			const dayIso = dayOf(nowMs - 86_400_000);
 			const result = await s.consolidate({
 				dayIso,
 				nowMs,
@@ -224,7 +232,7 @@ export default defineFacet((host, self) => {
 				consolidate: async ({ day, force, trigger, deliver }) => {
 					const s = openStore();
 					const nowMs = Date.now();
-					const dayIso = day ?? utcDayOf(nowMs);
+					const dayIso = day ?? dayOf(nowMs);
 					const result = await s.consolidate({
 						dayIso,
 						nowMs,

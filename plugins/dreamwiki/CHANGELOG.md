@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.5.0]
+
+Align the journal output with the Grok bots' daily-journal convention, so Dream Wiki's section lands in the SAME
+`journal-YYYY-MM-DD` note the Grok bots write that evening.
+
+- **Section heading:** the per-run consolidation heading is now `## Dream Wiki (Roam)` (`consolidationHeading` in
+  `src/pipeline.ts`), matching the Grok pattern `## <source> (<origin>)` (e.g. `## Chief of Staff (Grok)`). It no
+  longer carries the run time — the provenance line just underneath still does, so same-day appended runs stay
+  distinguishable. Was `## Dream Wiki Memory (HH:MM UTC)`.
+- **America/Toronto day:** the "day" is now the America/Toronto calendar day everywhere, matching how the Grok bots
+  key the journal (was UTC). `src/pipeline.ts` replaces `utcDayOf` with `dayOf(timestampMs, timeZone = JOURNAL_TZ)`
+  (`JOURNAL_TZ = "America/Toronto"`) and makes `dayWindow(dayIso, timeZone = JOURNAL_TZ)` compute epoch-ms day
+  boundaries on the zone's local midnights via `Intl.DateTimeFormat`, resolving DST (a spring-forward day is 23h, a
+  fall-back day 25h). This drives the note name `journal-<Toronto date>`, the frontmatter `date` =
+  `<Toronto date>T00:00:00.000Z`, and the signal-grouping window (which Date.now()-stamped signals count as that day).
+- **Nightly schedule:** the job now runs at `0 2 * * *` with a per-job IANA `timezone` of `America/Toronto`
+  (`DEFAULT_CRON`/`DEFAULT_TIMEZONE` in `contract.ts`; rcarmo.scheduler resolves cron against the job's zone across
+  DST). At 02:00 America/Toronto it consolidates the America/Toronto day that just ended, so the note name matches the
+  `journal-<date>` the Grok bots wrote earlier that evening (22:00-23:30 America/Toronto).
+- **Tests:** pipeline tests assert the `## Dream Wiki (Roam)` heading, the America/Toronto day (incl. a
+  late-evening-UTC case that differs from UTC) and DST-adjusted 23h/25h windows; delivery/pending tests updated to the
+  new heading.
+
 ## [0.4.0]
 
 Fix — the generated journal note now matches the Tolaria wiki's existing journal convention.

@@ -13,7 +13,7 @@ export interface PendingNote {
 	readonly noteName: string;
 	/** The full note for `wiki.create_note` when the day note does not yet exist. */
 	readonly fullNote: string;
-	/** The `## Dream Wiki Memory` section (no frontmatter/H1) for `wiki.append_to_note` when the day note already exists. */
+	/** The `## Dream Wiki (Roam)` section (no frontmatter/H1) for `wiki.append_to_note` when the day note already exists. */
 	readonly section: string;
 	readonly attempts: number;
 }

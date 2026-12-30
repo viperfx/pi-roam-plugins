@@ -9,21 +9,45 @@ import {
 	buildNote,
 	buildSources,
 	consolidationHeading,
+	dayOf,
 	dayWindow,
 	groupBySession,
+	JOURNAL_TZ,
 	noteNameFor,
 	type Signal,
-	utcDayOf,
 } from "../src/pipeline.ts";
 
 const sig = (session: string, excerpt: string, timestampMs: number): Signal => ({ session, excerpt, timestampMs });
 
-it("derives the UTC day and its window", () => {
-	assert.equal(utcDayOf(Date.parse("2025-01-05T03:00:00Z")), "2025-01-05");
+it("derives the America/Toronto day and its window", () => {
+	assert.equal(JOURNAL_TZ, "America/Toronto");
+	// Midday UTC is the same calendar day in Toronto (EST, UTC-5).
+	assert.equal(dayOf(Date.parse("2025-01-05T17:00:00Z")), "2025-01-05");
+	// A late-evening-UTC instant belongs to the *previous* Toronto day, where UTC would say the next day.
+	assert.equal(dayOf(Date.parse("2025-01-06T02:00:00Z")), "2025-01-05"); // 21:00 Toronto on the 5th
+	// A winter day: midnight Toronto (EST) is 05:00 UTC, the day is a full 24h.
 	const w = dayWindow("2025-01-05");
-	assert.equal(w.startMs, Date.parse("2025-01-05T00:00:00Z"));
+	assert.equal(w.startMs, Date.parse("2025-01-05T05:00:00Z"));
+	assert.equal(w.endMs, Date.parse("2025-01-06T05:00:00Z"));
 	assert.equal(w.endMs - w.startMs, 86_400_000);
 	assert.throws(() => dayWindow("not-a-day"));
+});
+
+it("computes DST-adjusted windows for America/Toronto", () => {
+	// Spring forward: 2025-03-09, clocks jump 02:00 EST -> 03:00 EDT. Midnight EST = 05:00 UTC, next midnight EDT =
+	// 04:00 UTC, so the day is only 23h long.
+	const spring = dayWindow("2025-03-09");
+	assert.equal(spring.startMs, Date.parse("2025-03-09T05:00:00Z"));
+	assert.equal(spring.endMs, Date.parse("2025-03-10T04:00:00Z"));
+	assert.equal(spring.endMs - spring.startMs, 23 * 3_600_000);
+	// Fall back: 2025-11-02, clocks fall 02:00 EDT -> 01:00 EST. Midnight EDT = 04:00 UTC, next midnight EST = 05:00
+	// UTC, so the day is 25h long.
+	const fall = dayWindow("2025-11-02");
+	assert.equal(fall.startMs, Date.parse("2025-11-02T04:00:00Z"));
+	assert.equal(fall.endMs, Date.parse("2025-11-03T05:00:00Z"));
+	assert.equal(fall.endMs - fall.startMs, 25 * 3_600_000);
+	// An instant inside the repeated 01:00-02:00 EDT/EST hour still resolves to 2025-11-02.
+	assert.equal(dayOf(Date.parse("2025-11-02T05:30:00Z")), "2025-11-02");
 });
 
 it("names the journal note by day, matching the wiki convention", () => {
@@ -85,8 +109,9 @@ it("builds a dated note with title, provenance, body and sources (deterministic,
 		note,
 		/Consolidated by viperfx\.dreamwiki \(Memory\) at 2025-01-06T03:00:12\.000Z from 1 signal across 1 session; deterministic digest \(no model\)\./,
 	);
-	// Source-labelled, timestamped section heading mirroring the wiki's own journals.
-	assert.match(note, /## Dream Wiki Memory \(03:00 UTC\)/);
+	// Source-labelled section heading matching the Grok bots' `## <source> (<origin>)` convention.
+	assert.match(note, /\n## Dream Wiki \(Roam\)\n/);
+	assert.doesNotMatch(note, /Dream Wiki Memory/);
 	assert.match(note, /### Session `s1`/);
 	assert.match(note, /## Sources/);
 });
@@ -106,8 +131,8 @@ it("builds a consolidation section (append form) with no frontmatter or H1 title
 	assert.doesNotMatch(section, /type: Journal/);
 	assert.doesNotMatch(section, /# Journal/);
 	// It starts with the source-labelled consolidation heading.
-	assert.match(section, /^## Dream Wiki Memory \(03:00 UTC\)/);
-	assert.equal(consolidationHeading(Date.parse("2025-01-06T03:00:12Z")), "## Dream Wiki Memory (03:00 UTC)");
+	assert.match(section, /^## Dream Wiki \(Roam\)\n/);
+	assert.equal(consolidationHeading(), "## Dream Wiki (Roam)");
 });
 
 it("notes the model in the provenance line when synthesized", () => {

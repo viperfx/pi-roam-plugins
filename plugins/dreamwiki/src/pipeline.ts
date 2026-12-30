@@ -1,6 +1,6 @@
 // The deterministic consolidation pipeline, pure and side-effect-free so it unit-tests without SQLite, a model, or a
 // clock. The server's nightly job and the "consolidate now" tool both run `consolidate` over a day's captured signals:
-//   orient (pick the UTC day) -> group (by session) -> digest (deterministic fallback) -> build the dated note.
+//   orient (pick the America/Toronto day) -> group (by session) -> digest (deterministic fallback) -> build the note.
 // Model synthesis, when configured, replaces only the note's body; everything else here stays deterministic. Session
 // excerpts are untrusted input: this module only ever quotes them, never interprets them.
 
@@ -14,16 +14,79 @@ export interface Signal {
 /** The longest fallback digest handed to the model (keeps a day of signals well under a small model's context). */
 export const MAX_DIGEST_CHARS = 24_000;
 
-/** The UTC calendar day (`YYYY-MM-DD`) a timestamp falls in: the key a day's signals are grouped and dated under. */
-export function utcDayOf(timestampMs: number): string {
-	return new Date(timestampMs).toISOString().slice(0, 10);
+/**
+ * The IANA time zone the daily journal is keyed on, matching the Grok bots' daily-journal convention (they name and
+ * date `journal-YYYY-MM-DD` on the America/Toronto calendar day). Dream Wiki keys the same so its section lands in the
+ * day's existing note rather than a UTC-shifted one.
+ */
+export const JOURNAL_TZ = "America/Toronto";
+
+/**
+ * The wall-clock of `utcMs` in `timeZone`, re-expressed as the epoch-ms of that same wall-clock read as if it were UTC.
+ * `zonedWallAsUtc(ms) - ms` is the zone's UTC offset at that instant (DST-aware); the inverse of this maps a calendar
+ * day's local midnight back to an epoch-ms.
+ */
+function zonedWallAsUtc(utcMs: number, timeZone: string): number {
+	const parts = new Intl.DateTimeFormat("en-US", {
+		timeZone,
+		year: "numeric",
+		month: "2-digit",
+		day: "2-digit",
+		hour: "2-digit",
+		minute: "2-digit",
+		second: "2-digit",
+		hour12: false,
+	}).formatToParts(new Date(utcMs));
+	const map: Record<string, string> = {};
+	for (const part of parts) map[part.type] = part.value;
+	const hour = map.hour === "24" ? 0 : Number(map.hour);
+	return Date.UTC(
+		Number(map.year),
+		Number(map.month) - 1,
+		Number(map.day),
+		hour,
+		Number(map.minute),
+		Number(map.second),
+	);
 }
 
-/** The `[startMs, endMs)` epoch-millisecond window of UTC day `dayIso` (`YYYY-MM-DD`). */
-export function dayWindow(dayIso: string): { readonly startMs: number; readonly endMs: number } {
-	const startMs = Date.parse(`${dayIso}T00:00:00.000Z`);
-	if (Number.isNaN(startMs)) throw new Error(`dreamwiki: invalid day ${dayIso}`);
-	return { startMs, endMs: startMs + 86_400_000 };
+/**
+ * The calendar day (`YYYY-MM-DD`) a timestamp falls in, in `timeZone` (America/Toronto by default): the key a day's
+ * signals are grouped and dated under. A late-evening-UTC timestamp maps to the Toronto day it belongs to, not the
+ * UTC day. `en-CA` renders the date as `YYYY-MM-DD`.
+ */
+export function dayOf(timestampMs: number, timeZone: string = JOURNAL_TZ): string {
+	return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(
+		new Date(timestampMs),
+	);
+}
+
+/** The epoch-ms of the local midnight that begins calendar day `dayIso` in `timeZone`, resolving DST offset changes. */
+function startOfZonedDay(dayIso: string, timeZone: string): number {
+	const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayIso);
+	if (!match) throw new Error(`dreamwiki: invalid day ${dayIso}`);
+	const wallAsUtc = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 0, 0, 0);
+	// Invert the offset: guess with the wall time, then refine once against the resulting instant (covers DST edges).
+	let utc = wallAsUtc - (zonedWallAsUtc(wallAsUtc, timeZone) - wallAsUtc);
+	utc = wallAsUtc - (zonedWallAsUtc(utc, timeZone) - utc);
+	return utc;
+}
+
+/**
+ * The `[startMs, endMs)` epoch-millisecond window of calendar day `dayIso` (`YYYY-MM-DD`) in `timeZone`
+ * (America/Toronto by default). The window length is not fixed at 24h: it is 23h or 25h across a DST transition.
+ */
+export function dayWindow(
+	dayIso: string,
+	timeZone: string = JOURNAL_TZ,
+): { readonly startMs: number; readonly endMs: number } {
+	const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayIso);
+	if (!match) throw new Error(`dreamwiki: invalid day ${dayIso}`);
+	const startMs = startOfZonedDay(dayIso, timeZone);
+	const nextIso = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + 1))
+		.toISOString()
+		.slice(0, 10);
+	return { startMs, endMs: startOfZonedDay(nextIso, timeZone) };
 }
 
 /** The wiki note name for a day's journal entry, matching the vault's existing `journal-YYYY-MM-DD` convention. */
@@ -105,12 +168,12 @@ export function provenanceLine(input: NoteInput): string {
 }
 
 /**
- * The source-labelled `## Dream Wiki Memory (HH:MM UTC)` heading for a run, mirroring the wiki's own journals, which
- * head each section by source and time (e.g. `## Biographer (23:31)`). Appended runs for the same day read as
- * timestamped checkpoints from this plugin.
+ * The source-labelled `## Dream Wiki (Roam)` section heading, matching the Grok bots' daily-journal convention of
+ * `## <source> (<origin>)` (e.g. `## Chief of Staff (Grok)`). The exact run time lives in the provenance line just
+ * underneath, so same-day appended runs are still distinguishable.
  */
-export function consolidationHeading(generatedAtMs: number): string {
-	return `## Dream Wiki Memory (${new Date(generatedAtMs).toISOString().slice(11, 16)} UTC)`;
+export function consolidationHeading(): string {
+	return "## Dream Wiki (Roam)";
 }
 
 /**
@@ -119,7 +182,7 @@ export function consolidationHeading(generatedAtMs: number): string {
  */
 export function buildConsolidationSection(input: NoteInput): string {
 	return [
-		consolidationHeading(input.generatedAtMs),
+		consolidationHeading(),
 		"",
 		provenanceLine(input),
 		"",
@@ -131,7 +194,8 @@ export function buildConsolidationSection(input: NoteInput): string {
 
 /**
  * The YAML frontmatter that types the note as a `Journal` for the vault's typed-note system, dated at ISO midnight UTC
- * of the day. Without it the note lands untyped; the `date` and the H1 title must match the wiki's existing convention.
+ * of the America/Toronto calendar day. Without it the note lands untyped; the `date` and the H1 title must match the
+ * wiki's existing convention (the Grok bots date on the America/Toronto day too).
  */
 export function buildFrontmatter(dayIso: string): string {
 	return ["---", "type: Journal", `date: ${dayIso}T00:00:00.000Z`, "---"].join("\n");
@@ -145,7 +209,7 @@ export function buildTitle(dayIso: string): string {
 /**
  * The full dated journal note for a **new** note (`wiki.create_note`): YAML frontmatter typing it as `Journal`, the H1
  * title (`# Journal YYYY-MM-DD`, plain space), then the first consolidation section. Appended runs later add further
- * `## Dream Wiki Memory` sections via `buildConsolidationSection` (frontmatter and title omitted, so they are never
+ * `## Dream Wiki (Roam)` sections via `buildConsolidationSection` (frontmatter and title omitted, so they are never
  * duplicated), so create and append read uniformly. Also the Markdown returned by "consolidate now" for inspection.
  * Wiki note `journal-YYYY-MM-DD`, type `Journal`.
  */

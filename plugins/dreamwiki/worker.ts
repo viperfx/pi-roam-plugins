@@ -46,7 +46,7 @@ export default defineFacet((host: FacetHost<PiRoamPrincipal>) => {
 		const consolidateTool = defineTool({
 			name: "viperfx__dreamwiki__consolidate",
 			description:
-				"Run memory consolidation now. Groups the day's captured session signals and (when a synthesis model is configured) rewrites them into a durable dated Markdown journal note, then hands it to the configured target session's agent to write to the wiki as `journal-YYYY-MM-DD`. Returns the produced note and `delivery` (delivered / no_target / dry_run / failed). Give `day` (`YYYY-MM-DD`, UTC) for a specific day (defaults to today); `dryRun: true` to only produce the note without writing it.",
+				"Run memory consolidation now. Groups the day's captured session signals and (when a synthesis model is configured) rewrites them into a durable dated Markdown journal note, then hands it to the configured target session's agent to write to the wiki as `journal-YYYY-MM-DD`. Returns the produced note and `delivery` (delivered / no_target / dry_run / failed). Give `day` (`YYYY-MM-DD`, America/Toronto) for a specific day (defaults to today in America/Toronto); `dryRun: true` to only produce the note without writing it.",
 			parameters: obj({ day: opt(str({ min: 10, max: 10 })), force: opt(bool()), dryRun: opt(bool()) }),
 			structuredOutputSchema: ConsolidationResultSchema,
 			replay: "unsafe",

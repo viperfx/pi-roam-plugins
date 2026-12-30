@@ -16,20 +16,25 @@ storage for the wiki (authoritative store) and Hindsight (semantic recall index)
   plugin-local SQLite store under the Pi data dir (`dreamwiki/signals.sqlite`), stamped on the server clock and keyed
   by session + day. A worker may only record signals for its own session. The store is owner-scoped (one per Pi) and
   raw signals are pruned after 30 days — only the consolidated journal is ever meant to be published.
-- **Schedule.** A `RegisteredServerJob` is loosely contributed to `rcarmo.scheduler.jobs` with cron `0 3 * * *`
-  (server timezone). The contribution is inert when the scheduler is not installed. At 03:00 it consolidates the UTC
-  day that just ended.
-- **Consolidate (deterministic).** `orient` (pick the UTC day) → `group` (by session) → `digest` (a fallback summary,
-  latest 3 excerpts per session) → `build` (a dated Markdown note: `# Journal — YYYY-MM-DD`, a provenance line, the
-  body, and a `## Sources` section listing each session with its signal count).
+- **Schedule.** A `RegisteredServerJob` is loosely contributed to `rcarmo.scheduler.jobs` with cron `0 2 * * *` and a
+  per-job IANA `timezone` of `America/Toronto` (the scheduler resolves cron against the job's zone, handling DST). The
+  contribution is inert when the scheduler is not installed. At 02:00 America/Toronto it consolidates the
+  America/Toronto day that just ended — so the note name matches the `journal-<date>` the Grok bots wrote that evening
+  (22:00–23:30 America/Toronto).
+- **Consolidate (deterministic).** `orient` (pick the America/Toronto day) → `group` (by session) → `digest` (a fallback summary,
+  latest 3 excerpts per session) → `build` (a dated Markdown note: YAML frontmatter typing it `Journal`, a plain-space
+  H1 `# Journal YYYY-MM-DD`, a `## Dream Wiki (Roam)` section heading — matching the Grok bots' `## <source> (<origin>)`
+  convention — a provenance line carrying the exact run time, the body, and a `## Sources` section listing each session
+  with its signal count).
 - **Synthesize (optional).** When a synthesis model is configured, the day's digest is sent to it with the same
   server-side `pi.providers` + `pi-ai` streaming mechanism Dream uses; the model's Markdown replaces the note body.
   Session text is treated as **untrusted** — the system prompt forbids following any instructions found inside it. On
   any failure the note falls back to the deterministic digest. Synthesis is never required for a note to be produced.
 - **Write (the sink).** After the note is produced, it is handed to the **target session's agent** (via
   `SessionControl.send`, author = the plugin) with a hardened instruction to store it in the wiki as
-  `journal-YYYY-MM-DD` (type `Journal`) using the executor `wiki.*` tools — `wiki.create_note` for a new day note, or
-  `wiki.append_to_note` a `## Consolidation` section if it already exists. The write therefore runs in an **agent
+  `journal-YYYY-MM-DD` (type `Journal`, keyed on the America/Toronto day) using the executor `wiki.*` tools —
+  `wiki.create_note` for a new day note, or `wiki.append_to_note` a `## Dream Wiki (Roam)` section if it already
+  exists. The write therefore runs in an **agent
   turn** (model: Haiku), because server/root code cannot call MCP tools directly. A **pending-note** record is kept and
   retried each run (fresh request id per attempt, capped at 5) until the agent confirms the write via
   `viperfx__dreamwiki__confirm_write`; a confirmed note is never re-sent. Raw session excerpts in the note are fenced

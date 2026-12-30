@@ -13,11 +13,11 @@ import {
 	buildConsolidationSection,
 	buildDigest,
 	buildNote,
+	dayOf,
 	dayWindow,
 	groupBySession,
 	noteNameFor,
 	type Signal,
-	utcDayOf,
 } from "./src/pipeline.ts";
 
 /** Signals kept at most this many rows (newest wins), a hard cap against unbounded growth. */
@@ -149,7 +149,7 @@ export class SignalStore {
 			.run(MAX_SIGNALS_STORED);
 	}
 
-	/** The signals captured during UTC day `dayIso`, oldest first. */
+	/** The signals captured during America/Toronto day `dayIso`, oldest first. */
 	signalsForDay(dayIso: string): Signal[] {
 		const { startMs, endMs } = dayWindow(dayIso);
 		const rows = this.#db
@@ -262,7 +262,7 @@ export class SignalStore {
 	}
 
 	/**
-	 * Runs one consolidation over UTC day `dayIso`: group -> digest -> optional synthesis -> build the dated note.
+	 * Runs one consolidation over America/Toronto day `dayIso`: group -> digest -> optional synthesis -> build the note.
 	 * Deterministic end to end except for the optional model body. Advances the last-consolidation marker and prunes
 	 * signals older than the retention window. When `deliver` is set and a target session is configured, it enqueues a
 	 * pending wiki write (the server delivers it to the target session's agent); otherwise it is a dry run.
@@ -348,4 +348,4 @@ export class SignalStore {
 	}
 }
 
-export { utcDayOf };
+export { dayOf };

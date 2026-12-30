@@ -31,8 +31,14 @@ export const DEFAULT_SYNTH_PROMPT =
 export const DEFAULT_SYNTH_MODEL_ID = "claude-haiku-4-5";
 export const UPGRADE_SYNTH_MODEL_ID = "claude-sonnet-5";
 
-/** The nightly consolidation schedule (server timezone). M1 contributes this; live per-owner override is Milestone 2. */
-export const DEFAULT_CRON = "0 3 * * *";
+/**
+ * The nightly consolidation schedule, keyed to the America/Toronto calendar so the just-ended day's `journal-<date>`
+ * matches the Grok bots' note (they write 22:00-23:30 America/Toronto). rcarmo.scheduler takes a per-job IANA
+ * `timezone`, so the job fires at 02:00 America/Toronto (after midnight ET, across DST) and consolidates the day that
+ * just ended. M1 contributes this; live per-owner override is Milestone 2.
+ */
+export const DEFAULT_CRON = "0 2 * * *";
+export const DEFAULT_TIMEZONE = "America/Toronto";
 
 /** The synthesis setting: whether to call a model, which model (provider + id), and the editable prompt. */
 export const SynthConfigSchema = obj({
