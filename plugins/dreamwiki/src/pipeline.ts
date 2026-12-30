@@ -93,6 +93,32 @@ export function dayWindow(
 	return { startMs, endMs: startOfZonedDay(nextIso, timeZone) };
 }
 
+/**
+ * The America/Toronto wall-clock hour (0–23) of `utcMs`. Drives the "late-night runs file under the previous day" rule
+ * in `consolidationDayFor`; `hour12: false` yields `00`–`23` (with `24` for midnight in some engines, normalised to 0).
+ */
+function zonedHourOf(utcMs: number, timeZone: string): number {
+	const hour = new Intl.DateTimeFormat("en-US", { timeZone, hour: "2-digit", hour12: false }).format(new Date(utcMs));
+	const n = Number(hour);
+	return Number.isNaN(n) || n === 24 ? 0 : n;
+}
+
+/**
+ * The journal day a consolidation run at `nowMs` belongs to, honouring the wiki's active rule: name and date the note by
+ * the America/Toronto calendar day (never UTC), and count a run in the small hours (00:00–05:00 Toronto) as the
+ * PREVIOUS day — so a session wrapped up just after midnight still lands in the day it was really about. Every place the
+ * plugin picks a "default" day (manual "consolidate now", the nightly job) routes through here, so the rule is applied
+ * once and consistently. A caller that passes an explicit `day` bypasses this.
+ */
+export function consolidationDayFor(nowMs: number, timeZone: string = JOURNAL_TZ): string {
+	const day = dayOf(nowMs, timeZone);
+	if (zonedHourOf(nowMs, timeZone) < 5) {
+		// Step back one calendar day, DST-safe: one ms before this day's local midnight is the previous local day.
+		return dayOf(dayWindow(day, timeZone).startMs - 1, timeZone);
+	}
+	return day;
+}
+
 /** The wiki note name for a day's journal entry, matching the vault's existing `journal-YYYY-MM-DD` convention. */
 export function noteNameFor(dayIso: string): string {
 	return `journal-${dayIso}`;
@@ -270,12 +296,14 @@ export function buildConsolidationSection(input: NoteInput): string {
 }
 
 /**
- * The YAML frontmatter that types the note as a `Journal` for the vault's typed-note system, dated at ISO midnight UTC
- * of the America/Toronto calendar day. Without it the note lands untyped; the `date` and the H1 title must match the
- * wiki's existing convention (the Grok bots date on the America/Toronto day too).
+ * The YAML frontmatter that types the note as a `Journal` for the vault's typed-note system, dated by the
+ * America/Toronto calendar day as a bare `YYYY-MM-DD` — never a UTC instant, so the `date` can never drift to a
+ * neighbouring day when read back (the wiki's active rule: name and date by the Toronto day, never UTC). Without the
+ * frontmatter the note lands untyped; the `date`, the note name, and the H1 title are all the same Toronto day string,
+ * matching the wiki's existing convention (the Grok bots date on the America/Toronto day too).
  */
 export function buildFrontmatter(dayIso: string): string {
-	return ["---", "type: Journal", `date: ${dayIso}T00:00:00.000Z`, "---"].join("\n");
+	return ["---", "type: Journal", `date: ${dayIso}`, "---"].join("\n");
 }
 
 /** The H1 title for a day's journal note: `# Journal YYYY-MM-DD` with a plain space, matching the wiki convention. */

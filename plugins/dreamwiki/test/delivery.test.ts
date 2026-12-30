@@ -14,8 +14,7 @@ const pending = (over: Partial<PendingNote> = {}): PendingNote => ({
 	pendingId: "p-1",
 	day: "2025-01-05",
 	noteName: "journal-2025-01-05",
-	fullNote:
-		"---\ntype: Journal\ndate: 2025-01-05T00:00:00.000Z\n---\n\n# Journal 2025-01-05\n\n## Dream Wiki (Roam)\n\n- did work",
+	fullNote: "---\ntype: Journal\ndate: 2025-01-05\n---\n\n# Journal 2025-01-05\n\n## Dream Wiki (Roam)\n\n- did work",
 	section: "## Dream Wiki (Roam)\n\n- did work",
 	attempts: 0,
 	...over,

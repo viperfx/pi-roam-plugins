@@ -43,7 +43,7 @@ import { dreamwikiPlugin } from "./plugin.ts";
 import { deliverPending, type SendFn } from "./src/delivery.ts";
 import { syncSynthConfig, syncTargetSession } from "./src/pref-sync.ts";
 import { resolveSessionProjects } from "./src/projects.ts";
-import { dayOf, type ResolveProjectsHook, SignalStore, type SynthesizeHook } from "./store.ts";
+import { consolidationDayFor, type ResolveProjectsHook, SignalStore, type SynthesizeHook } from "./store.ts";
 import { runSynthesizer } from "./synthesizer.ts";
 
 /**
@@ -183,7 +183,8 @@ export default defineFacet((host, self) => {
 
 	// The nightly consolidation job: at 02:00 America/Toronto, consolidate the America/Toronto day that just ended (so
 	// the note name matches the day's `journal-<date>` the Grok bots wrote that evening), enqueue a wiki write when a
-	// target session is set, then flush all pending writes (retrying any unconfirmed ones).
+	// target session is set, then flush all pending writes (retrying any unconfirmed ones). The 02:00 run falls inside
+	// the 00:00–05:00 window, so `consolidationDayFor` resolves it to the previous (just-ended) Toronto day.
 	const nightlyJob: RegisteredServerJob = {
 		id: "viperfx.dreamwiki.nightly",
 		title: "Nightly memory consolidation (Dream Wiki)",
@@ -192,7 +193,7 @@ export default defineFacet((host, self) => {
 		run: async (nowMs) => {
 			if (!activeDataDir) return;
 			const s = ensureStore(activeDataDir);
-			const dayIso = dayOf(nowMs - 86_400_000);
+			const dayIso = consolidationDayFor(nowMs);
 			const result = await s.consolidate({
 				dayIso,
 				nowMs,
@@ -262,7 +263,9 @@ export default defineFacet((host, self) => {
 				consolidate: async ({ day, force, trigger, deliver }) => {
 					const s = openStore();
 					const nowMs = Date.now();
-					const dayIso = day ?? dayOf(nowMs);
+					// Default to the Toronto journal day for this run (00:00–05:00 counts as the previous day); an explicit
+					// `day` from the caller wins.
+					const dayIso = day ?? consolidationDayFor(nowMs);
 					const result = await s.consolidate({
 						dayIso,
 						nowMs,

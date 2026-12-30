@@ -79,7 +79,7 @@ it("consolidates a day into the deterministic note grouped by project and advanc
 	assert.equal(result.synthesized, false);
 	assert.equal(result.model, null);
 	assert.equal(result.wrote, false);
-	assert.match(result.markdown, /^---\ntype: Journal\ndate: 2025-01-05T00:00:00\.000Z\n---/);
+	assert.match(result.markdown, /^---\ntype: Journal\ndate: 2025-01-05\n---/);
 	assert.match(result.markdown, /# Journal 2025-01-05/);
 	// Grouped by project: an `### Alpha` subsection and an `### Other` bucket for the unresolved session, no `### Session`.
 	assert.match(result.markdown, /### Alpha/);
