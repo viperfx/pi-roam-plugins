@@ -13,7 +13,7 @@ export interface PendingNote {
 	readonly noteName: string;
 	/** The full note for `wiki.create_note` when the day note does not yet exist. */
 	readonly fullNote: string;
-	/** The `## Consolidation` section for `wiki.append_to_note` when the day note already exists. */
+	/** The `## Dream Wiki Memory` section (no frontmatter/H1) for `wiki.append_to_note` when the day note already exists. */
 	readonly section: string;
 	readonly attempts: number;
 }
@@ -42,8 +42,8 @@ export function buildWriteInstruction(pending: PendingNote): string {
 		"",
 		"STEPS:",
 		`1. Check whether the note \`${pending.noteName}\` already exists (wiki.get_note, or wiki.search_notes).`,
-		`2. If it does NOT exist: call wiki.create_note to create \`${pending.noteName}\` (type Journal) with the FULL NOTE below, verbatim.`,
-		"3. If it DOES exist: call wiki.append_to_note to add ONLY the CONSOLIDATION SECTION below to the end of the note. Do not rewrite, reorder, or delete any existing content.",
+		`2. If it does NOT exist (CREATE): call wiki.create_note to create \`${pending.noteName}\` with the FULL NOTE below, verbatim. The FULL NOTE already carries the YAML frontmatter (type: Journal, date) and the \`# Journal ${pending.day}\` title — pass it exactly as given; do not add, change, or strip the frontmatter or title.`,
+		"3. If it DOES exist (APPEND): call wiki.append_to_note to add ONLY the CONSOLIDATION SECTION below to the end of the note. The CONSOLIDATION SECTION deliberately has NO frontmatter and NO H1 title, so the existing note's frontmatter and title are preserved and never duplicated. Do not rewrite, reorder, or delete any existing content, and do not prepend any frontmatter or title.",
 		"4. Optionally call wiki.refresh_vault so the note appears immediately.",
 		`5. Report the outcome by calling viperfx__dreamwiki__confirm_write with { pendingId: "${pending.pendingId}", ok: true } on success, or { pendingId: "${pending.pendingId}", ok: false, detail: "<short reason>" } on failure.`,
 		"",

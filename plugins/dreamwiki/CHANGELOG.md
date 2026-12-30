@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.4.0]
+
+Fix — the generated journal note now matches the Tolaria wiki's existing journal convention.
+
+- **Frontmatter + title:** `buildNote` (`src/pipeline.ts`) now prepends YAML frontmatter (`type: Journal`,
+  `date: <day>T00:00:00.000Z`, ISO midnight UTC of the day) and a plain-space H1 title `# Journal YYYY-MM-DD`.
+  Previously it emitted `# Journal — YYYY-MM-DD` (em-dash) with no frontmatter, so the note landed **untyped**
+  (`type: null`) and mis-titled in the vault's typed-note system. Added `buildFrontmatter`/`buildTitle` helpers.
+- **Section heading:** the per-run consolidation heading is now source-labelled, `## Dream Wiki Memory (HH:MM UTC)`,
+  mirroring how the wiki's own journals head sections by source and time (e.g. `## Biographer (23:31)`).
+- **Create vs append, explicit:** `buildNote` returns the FULL note (frontmatter + title + first section) for
+  `wiki.create_note`; `buildConsolidationSection` returns the section ONLY (no frontmatter, no H1) for
+  `wiki.append_to_note`. The write-turn instruction (`src/delivery.ts`) now spells this split out: on create pass the
+  frontmatter-bearing full note verbatim; on append add only the section, so an existing note's frontmatter and title
+  are preserved and never duplicated.
+- **Tests:** pipeline/delivery/store/pending tests assert frontmatter (type/date), the plain-space title, the
+  `## Dream Wiki Memory` heading, and that the append form carries no frontmatter or H1.
+
 ## [0.3.1]
 
 Fix — owner preferences set in the Dream Wiki Preferences pane now reach the server store.

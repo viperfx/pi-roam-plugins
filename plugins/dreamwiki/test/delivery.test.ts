@@ -14,8 +14,9 @@ const pending = (over: Partial<PendingNote> = {}): PendingNote => ({
 	pendingId: "p-1",
 	day: "2025-01-05",
 	noteName: "journal-2025-01-05",
-	fullNote: "# Journal — 2025-01-05\n\n## Consolidation (03:00 UTC)\n\n- did work",
-	section: "## Consolidation (03:00 UTC)\n\n- did work",
+	fullNote:
+		"---\ntype: Journal\ndate: 2025-01-05T00:00:00.000Z\n---\n\n# Journal 2025-01-05\n\n## Dream Wiki Memory (03:00 UTC)\n\n- did work",
+	section: "## Dream Wiki Memory (03:00 UTC)\n\n- did work",
 	attempts: 0,
 	...over,
 });
@@ -34,6 +35,9 @@ it("builds a hardened instruction: note name, pending id, create/append steps, a
 	assert.match(text, /FULL NOTE/);
 	assert.match(text, /CONSOLIDATION SECTION/);
 	assert.match(text, /did work/);
+	// The split is made explicit: create uses the frontmatter-bearing full note; append uses the section only.
+	assert.match(text, /already carries the YAML frontmatter/);
+	assert.match(text, /NO frontmatter and NO H1 title/);
 });
 
 it("gives each delivery attempt a fresh request id so a retry actually re-delivers", () => {

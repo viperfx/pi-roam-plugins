@@ -4,9 +4,11 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import {
+	buildConsolidationSection,
 	buildDigest,
 	buildNote,
 	buildSources,
+	consolidationHeading,
 	dayWindow,
 	groupBySession,
 	noteNameFor,
@@ -74,13 +76,38 @@ it("builds a dated note with title, provenance, body and sources (deterministic,
 		signalsCount: 1,
 		modelName: null,
 	});
-	assert.match(note, /^# Journal — 2025-01-05\n/);
+	// YAML frontmatter typing it as a Journal, dated at ISO midnight UTC of the day.
+	assert.match(note, /^---\ntype: Journal\ndate: 2025-01-05T00:00:00\.000Z\n---\n/);
+	// Plain-space H1 title (NOT an em-dash), matching the wiki convention.
+	assert.match(note, /\n# Journal 2025-01-05\n/);
+	assert.doesNotMatch(note, /# Journal —/);
 	assert.match(
 		note,
 		/Consolidated by viperfx\.dreamwiki \(Memory\) at 2025-01-06T03:00:12\.000Z from 1 signal across 1 session; deterministic digest \(no model\)\./,
 	);
+	// Source-labelled, timestamped section heading mirroring the wiki's own journals.
+	assert.match(note, /## Dream Wiki Memory \(03:00 UTC\)/);
 	assert.match(note, /### Session `s1`/);
 	assert.match(note, /## Sources/);
+});
+
+it("builds a consolidation section (append form) with no frontmatter or H1 title", () => {
+	const groups = groupBySession([sig("s1", "did a thing", 1)]);
+	const section = buildConsolidationSection({
+		dayIso: "2025-01-05",
+		groups,
+		body: buildDigest(groups),
+		generatedAtMs: Date.parse("2025-01-06T03:00:12Z"),
+		signalsCount: 1,
+		modelName: null,
+	});
+	// The append form must NOT carry frontmatter or an H1 title, so the existing note's are preserved.
+	assert.doesNotMatch(section, /^---/);
+	assert.doesNotMatch(section, /type: Journal/);
+	assert.doesNotMatch(section, /# Journal/);
+	// It starts with the source-labelled consolidation heading.
+	assert.match(section, /^## Dream Wiki Memory \(03:00 UTC\)/);
+	assert.equal(consolidationHeading(Date.parse("2025-01-06T03:00:12Z")), "## Dream Wiki Memory (03:00 UTC)");
 });
 
 it("notes the model in the provenance line when synthesized", () => {
@@ -93,6 +120,8 @@ it("notes the model in the provenance line when synthesized", () => {
 		signalsCount: 2,
 		modelName: "claude-haiku-4-5",
 	});
+	assert.match(note, /^---\ntype: Journal\ndate: 2025-01-05T00:00:00\.000Z\n---\n/);
+	assert.match(note, /\n# Journal 2025-01-05\n/);
 	assert.match(note, /from 2 signals across 2 sessions; synthesized with claude-haiku-4-5\./);
 	assert.match(note, /## Theme\n- synthesized bullet/);
 });

@@ -104,9 +104,13 @@ export function provenanceLine(input: NoteInput): string {
 	);
 }
 
-/** The `## Consolidation (HH:MM UTC)` heading for a run, so appended runs for the same day read as timestamped checkpoints. */
+/**
+ * The source-labelled `## Dream Wiki Memory (HH:MM UTC)` heading for a run, mirroring the wiki's own journals, which
+ * head each section by source and time (e.g. `## Biographer (23:31)`). Appended runs for the same day read as
+ * timestamped checkpoints from this plugin.
+ */
 export function consolidationHeading(generatedAtMs: number): string {
-	return `## Consolidation (${new Date(generatedAtMs).toISOString().slice(11, 16)} UTC)`;
+	return `## Dream Wiki Memory (${new Date(generatedAtMs).toISOString().slice(11, 16)} UTC)`;
 }
 
 /**
@@ -126,10 +130,27 @@ export function buildConsolidationSection(input: NoteInput): string {
 }
 
 /**
- * The full dated journal note for a **new** note (`wiki.create_note`): an H1 title followed by the first consolidation
- * section. Appended runs later add further `## Consolidation` sections, so create and append read uniformly. Also the
- * Markdown returned by "consolidate now" for inspection. Wiki note `journal-YYYY-MM-DD`, type `Journal`.
+ * The YAML frontmatter that types the note as a `Journal` for the vault's typed-note system, dated at ISO midnight UTC
+ * of the day. Without it the note lands untyped; the `date` and the H1 title must match the wiki's existing convention.
+ */
+export function buildFrontmatter(dayIso: string): string {
+	return ["---", "type: Journal", `date: ${dayIso}T00:00:00.000Z`, "---"].join("\n");
+}
+
+/** The H1 title for a day's journal note: `# Journal YYYY-MM-DD` with a plain space, matching the wiki convention. */
+export function buildTitle(dayIso: string): string {
+	return `# Journal ${dayIso}`;
+}
+
+/**
+ * The full dated journal note for a **new** note (`wiki.create_note`): YAML frontmatter typing it as `Journal`, the H1
+ * title (`# Journal YYYY-MM-DD`, plain space), then the first consolidation section. Appended runs later add further
+ * `## Dream Wiki Memory` sections via `buildConsolidationSection` (frontmatter and title omitted, so they are never
+ * duplicated), so create and append read uniformly. Also the Markdown returned by "consolidate now" for inspection.
+ * Wiki note `journal-YYYY-MM-DD`, type `Journal`.
  */
 export function buildNote(input: NoteInput): string {
-	return [`# Journal — ${input.dayIso}`, "", buildConsolidationSection(input)].join("\n");
+	return [buildFrontmatter(input.dayIso), "", buildTitle(input.dayIso), "", buildConsolidationSection(input)].join(
+		"\n",
+	);
 }

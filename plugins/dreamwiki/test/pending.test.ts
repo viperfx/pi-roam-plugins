@@ -53,9 +53,11 @@ it("deliver with a target session enqueues a pending write with create + append 
 	assert.equal(pending.length, 1);
 	assert.equal(pending[0]?.pendingId, "pid-1");
 	assert.equal(pending[0]?.noteName, "journal-2025-01-05");
-	assert.match(pending[0]?.fullNote ?? "", /# Journal — 2025-01-05/);
-	assert.match(pending[0]?.section ?? "", /## Consolidation/);
+	assert.match(pending[0]?.fullNote ?? "", /^---\ntype: Journal\ndate: 2025-01-05T00:00:00\.000Z\n---/);
+	assert.match(pending[0]?.fullNote ?? "", /# Journal 2025-01-05/); // plain-space title
+	assert.match(pending[0]?.section ?? "", /## Dream Wiki Memory/);
 	assert.doesNotMatch(pending[0]?.section ?? "", /# Journal/); // the section has no H1
+	assert.doesNotMatch(pending[0]?.section ?? "", /type: Journal/); // the section has no frontmatter
 	assert.equal(store.pendingWritesCount(), 1);
 	store.close();
 });

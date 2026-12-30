@@ -71,7 +71,8 @@ it("consolidates a day into the deterministic note and advances the marker", asy
 	assert.equal(result.synthesized, false);
 	assert.equal(result.model, null);
 	assert.equal(result.wrote, false);
-	assert.match(result.markdown, /# Journal — 2025-01-05/);
+	assert.match(result.markdown, /^---\ntype: Journal\ndate: 2025-01-05T00:00:00\.000Z\n---/);
+	assert.match(result.markdown, /# Journal 2025-01-05/);
 	assert.match(result.markdown, /### Session `session-`/);
 	assert.match(result.markdown, /built the thing/);
 	assert.equal(store.lastConsolidationAtMs(), NOW);
