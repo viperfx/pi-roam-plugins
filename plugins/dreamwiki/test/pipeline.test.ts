@@ -8,6 +8,7 @@ import {
 	buildDigest,
 	buildNote,
 	buildSources,
+	consolidationDayFor,
 	consolidationHeading,
 	dayOf,
 	dayWindow,
@@ -59,6 +60,29 @@ it("computes DST-adjusted windows for America/Toronto", () => {
 
 it("names the journal note by day, matching the wiki convention", () => {
 	assert.equal(noteNameFor("2025-01-05"), "journal-2025-01-05");
+});
+
+it("picks the consolidation day in America/Toronto, counting 00:00–05:00 as the previous day", () => {
+	// The reported bug: a run at 10:24 PM Toronto on 2026-12-29 is 03:24 UTC on 2026-12-30. It must file under the
+	// Toronto day it belongs to (the 29th), not the UTC day (the 30th). 22:24 is outside the small-hours window.
+	const lateEvening = Date.parse("2026-12-30T03:24:00Z");
+	assert.equal(consolidationDayFor(lateEvening), "2026-12-29");
+	assert.equal(noteNameFor(consolidationDayFor(lateEvening)), "journal-2026-12-29");
+	// A normal daytime run files under that same Toronto day.
+	assert.equal(consolidationDayFor(Date.parse("2026-06-15T18:00:00Z")), "2026-06-15"); // 14:00 Toronto (EDT)
+	// A small-hours run (00:00–05:00 Toronto) counts as the previous day: 02:00 Toronto on 2026-12-30 -> the 29th.
+	assert.equal(consolidationDayFor(Date.parse("2026-12-30T07:00:00Z")), "2026-12-29");
+	// 04:00 Toronto is still in the window; 05:00 Toronto is the first hour of the new day.
+	assert.equal(consolidationDayFor(Date.parse("2026-12-30T09:00:00Z")), "2026-12-29"); // 04:00 Toronto
+	assert.equal(consolidationDayFor(Date.parse("2026-12-30T10:00:00Z")), "2026-12-30"); // 05:00 Toronto
+});
+
+it("applies the previous-day rule DST-safely across the spring-forward boundary", () => {
+	// 2025-03-09 springs forward: 02:00 EST -> 03:00 EDT. A 01:30 EST run (06:30 UTC) is in the small-hours window and
+	// files under the previous day; the step-back must not land on a non-existent local time.
+	assert.equal(consolidationDayFor(Date.parse("2025-03-09T06:30:00Z")), "2025-03-08"); // 01:30 EST on the 9th
+	// Just after the fall-back repeated hour: 2025-11-02, 04:30 EST (09:30 UTC) is still < 05:00 -> the previous day.
+	assert.equal(consolidationDayFor(Date.parse("2025-11-02T09:30:00Z")), "2025-11-01"); // 04:30 EST on the 2nd
 });
 
 it("groups signals by session in first-seen order, skipping blank excerpts", () => {
@@ -146,8 +170,9 @@ it("builds a dated note with title, provenance, project subsection and sources (
 		signalsCount: 1,
 		modelName: null,
 	});
-	// YAML frontmatter typing it as a Journal, dated at ISO midnight UTC of the day.
-	assert.match(note, /^---\ntype: Journal\ndate: 2025-01-05T00:00:00\.000Z\n---\n/);
+	// YAML frontmatter typing it as a Journal, dated by the bare America/Toronto calendar day (no UTC instant).
+	assert.match(note, /^---\ntype: Journal\ndate: 2025-01-05\n---\n/);
+	assert.doesNotMatch(note, /date: 2025-01-05T/); // never a UTC-stamped instant
 	// Plain-space H1 title (NOT an em-dash), matching the wiki convention.
 	assert.match(note, /\n# Journal 2025-01-05\n/);
 	assert.doesNotMatch(note, /# Journal \u2014/);
@@ -196,7 +221,7 @@ it("counts sessions and projects in the provenance line when synthesized", () =>
 		signalsCount: 3,
 		modelName: "claude-haiku-4-5",
 	});
-	assert.match(note, /^---\ntype: Journal\ndate: 2025-01-05T00:00:00\.000Z\n---\n/);
+	assert.match(note, /^---\ntype: Journal\ndate: 2025-01-05\n---\n/);
 	assert.match(note, /\n# Journal 2025-01-05\n/);
 	assert.match(note, /from 3 signals across 3 sessions in 3 projects; synthesized with claude-haiku-4-5\./);
 	assert.match(note, /### Alpha\n- synthesized bullet/);

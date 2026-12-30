@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.6.1]
+
+Fix two America/Toronto dating leaks so a day's work always lands in the right `journal-YYYY-MM-DD`, honouring the
+wiki's active rule: _name and date a note by the date in America/Toronto, never UTC; a run between 00:00 and 05:00
+(Toronto) counts as the previous day._
+
+- **Default consolidation day (`src/pipeline.ts`, `server.ts`):** new `consolidationDayFor(nowMs)` resolves the journal
+  day a run belongs to — the America/Toronto calendar day, with a run in the small hours (00:00–05:00 Toronto) counted
+  as the _previous_ day (DST-safe). Both the manual "consolidate now" default (was `dayOf(nowMs)`) and the nightly job
+  (was `dayOf(nowMs - 86_400_000)`) now route through it, so the rule is applied once and consistently; the nightly
+  02:00 run resolves to the just-ended day exactly as before. An explicit `day` argument still wins.
+- **Frontmatter date (`src/pipeline.ts`):** `buildFrontmatter` now writes `date: YYYY-MM-DD` — the bare Toronto
+  calendar day — instead of `date: YYYY-MM-DDT00:00:00.000Z`. The old UTC-stamped instant resolved to the _previous_
+  calendar day when read back in Toronto; the bare date matches the note name and H1 title and can never drift.
+- **Unchanged:** the note name/title were already keyed on the Toronto `dayOf` (since 0.5.0); grouping, the
+  create-vs-append split, pending-note durability, and the `## Dream Wiki (Roam)` heading are all untouched.
+
 ## [0.6.0]
 
 Group the journal section by the active Roam project each session belongs to, mirroring how the Grok journal is grouped

@@ -13,6 +13,7 @@ import {
 	buildConsolidationSection,
 	buildDigest,
 	buildNote,
+	consolidationDayFor,
 	dayOf,
 	dayWindow,
 	groupByProject,
@@ -370,4 +371,4 @@ export class SignalStore {
 	}
 }
 
-export { dayOf };
+export { consolidationDayFor, dayOf };
