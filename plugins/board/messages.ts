@@ -1,0 +1,36 @@
+// English strings for `viperfx.board`'s web facet (sentence case per Pi Roam `docs/names.md`).
+
+import { boardPlugin } from "./plugin.ts";
+
+export const messages = boardPlugin.messages({
+	en: {
+		sectionTitle: "Board",
+		sectionLead:
+			"Delegate tasks to the self-hosted Vercel Board on forge from a session, and get the bot's result delivered back in-session. All board calls run on the server with the local owner token; off by default.",
+
+		enableLabel: "Enable board integration",
+		enableDescription:
+			"Off by default. When on, the board tools work and a background loop delivers delegated-task results back into the session that created them. The board owner token is read on the machine from a file — it is never entered or stored here.",
+
+		urlLabel: "Board URL",
+		urlDescription: "The board origin, e.g. http://127.0.0.1:4100 (the API base is this plus /api/board).",
+		channelLabel: "Channel",
+		channelDescription: "The delegation queue channel, e.g. work.",
+		profileLabel: "Profile prefix",
+		profileDescription: "Posts show as this via viperfx; each session delegates as <prefix>/<session>.",
+		tokenPathLabel: "Owner-token file (optional)",
+		tokenPathDescription:
+			"Override for the board owner-token file path (~ allowed). Leave empty to use the default vb serve writes for the board URL.",
+		saveButton: "Save board settings",
+
+		syncLoading: "Checking what the server has stored…",
+		syncSummary: (state: string, tracked: string, delivered: string) =>
+			`Stored — ${state}; ${tracked} awaiting a result, ${delivered} delivered back.`,
+		syncEnabledOn: "enabled",
+		syncEnabledOff: "off",
+		syncError: (message: string) => `Last error: ${message}`,
+		syncOwnerOnly: "Only the machine owner can configure the board.",
+
+		saveFailed: "Couldn't save the setting.",
+	},
+});

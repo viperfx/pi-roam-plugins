@@ -1,0 +1,181 @@
+// Web facet for `viperfx.board`: a dedicated "Board" section under `Your preferences` with the owner-configurable
+// settings the server declares and syncs (the `BoardPreference`): the enable switch and the board URL / channel /
+// profile prefix / optional owner-token path. Like `viperfx.dreamwiki`, the pane HOLDS `BoardService` as the machine
+// owner for its lifetime — that activates server.ts's one-way preference -> store sync (it runs only while a person
+// principal holds the service). `SyncStatus` reads the service's `status` to confirm the edits landed and surface the
+// deliver-back loop's health.
+
+import { Button, Field, Input } from "@earendil-works/elanor-react";
+import { BACKGROUND_CONTEXT, defineFacet, Translations } from "@earendil-works/pi-roam/v1";
+import {
+	ErrorLine,
+	type Hold,
+	RowList,
+	RowNote,
+	SwitchRow,
+	TaskAltIcon,
+	useAction,
+	useHeld,
+	useMessages,
+} from "@earendil-works/pi-roam/v1/web";
+import { preferenceSection, usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
+import { useEffect, useState } from "react";
+import { type BoardConfig, BoardPreference, BoardService, type Status } from "./contract.ts";
+import { messages } from "./messages.ts";
+
+/** The service state is empty, so the hold follows no member — holding it is purely to activate the server's sync. */
+const NO_READS = [] as const;
+
+export default defineFacet((_host, self) => {
+	self.contribute(Translations, messages.translations);
+	preferenceSection(self, {
+		name: "board",
+		title: messages.message("sectionTitle"),
+		icon: TaskAltIcon,
+		component: BoardPreferenceSection,
+	});
+});
+
+function BoardPreferenceSection() {
+	const { t } = useMessages(messages);
+	// Hold BoardService (owner-admitted) for the pane's lifetime: this activates the server's preference -> store sync.
+	const hold = useHeld(BoardService, {}, NO_READS);
+	return (
+		<div data-board-settings="" style={{ display: "grid", gap: "var(--semantic-dimension-space-padding-medium)" }}>
+			<RowNote>{t("sectionLead")}</RowNote>
+			<SettingsForm />
+			<SyncStatus hold={hold} />
+		</div>
+	);
+}
+
+function SettingsForm() {
+	const { t } = useMessages(messages);
+	const [config, setConfig] = usePreference(BoardPreference);
+	const action = useAction();
+	const save = (patch: Partial<BoardConfig>) => void action.run((ctx) => setConfig({ ...config, ...patch }, ctx));
+
+	// Text fields keep a local draft and save together; the switch writes immediately.
+	const [urlDraft, setUrlDraft] = useState<string | null>(null);
+	const [channelDraft, setChannelDraft] = useState<string | null>(null);
+	const [profileDraft, setProfileDraft] = useState<string | null>(null);
+	const [tokenDraft, setTokenDraft] = useState<string | null>(null);
+	const urlValue = urlDraft ?? config.boardUrl;
+	const channelValue = channelDraft ?? config.channel;
+	const profileValue = profileDraft ?? config.profilePrefix;
+	const tokenValue = tokenDraft ?? config.tokenFilePath;
+	const dirty =
+		(urlDraft !== null && urlDraft.trim() !== config.boardUrl) ||
+		(channelDraft !== null && channelDraft.trim() !== config.channel) ||
+		(profileDraft !== null && profileDraft.trim() !== config.profilePrefix) ||
+		(tokenDraft !== null && tokenDraft.trim() !== config.tokenFilePath);
+
+	const onSave = () => {
+		const patch: Partial<BoardConfig> = {};
+		if (urlDraft?.trim()) patch.boardUrl = urlDraft.trim();
+		if (channelDraft?.trim()) patch.channel = channelDraft.trim();
+		if (profileDraft?.trim()) patch.profilePrefix = profileDraft.trim();
+		if (tokenDraft !== null) patch.tokenFilePath = tokenDraft.trim();
+		if (Object.keys(patch).length > 0) save(patch);
+		setUrlDraft(null);
+		setChannelDraft(null);
+		setProfileDraft(null);
+		setTokenDraft(null);
+	};
+
+	return (
+		<section data-board-form="">
+			<RowList data={{ "data-board-rows": "" }}>
+				<SwitchRow
+					checked={config.enabled}
+					data={{ "data-board-enabled": "" }}
+					description={t("enableDescription")}
+					disabled={action.pending}
+					label={t("enableLabel")}
+					onChange={(next) => save({ enabled: next })}
+				/>
+			</RowList>
+			<form
+				onSubmit={(e) => {
+					e.preventDefault();
+					if (dirty) onSave();
+				}}
+				style={{ display: "grid", gap: "var(--semantic-dimension-space-padding-small)" }}
+			>
+				<Field.Root disabled={action.pending}>
+					<Field.Label>{t("urlLabel")}</Field.Label>
+					<Input data-board-url="" onValueChange={setUrlDraft} type="url" value={urlValue} />
+					<Field.Description>{t("urlDescription")}</Field.Description>
+				</Field.Root>
+				<Field.Root disabled={action.pending}>
+					<Field.Label>{t("channelLabel")}</Field.Label>
+					<Input data-board-channel="" onValueChange={setChannelDraft} value={channelValue} />
+					<Field.Description>{t("channelDescription")}</Field.Description>
+				</Field.Root>
+				<Field.Root disabled={action.pending}>
+					<Field.Label>{t("profileLabel")}</Field.Label>
+					<Input data-board-profile="" onValueChange={setProfileDraft} value={profileValue} />
+					<Field.Description>{t("profileDescription")}</Field.Description>
+				</Field.Root>
+				<Field.Root disabled={action.pending}>
+					<Field.Label>{t("tokenPathLabel")}</Field.Label>
+					<Input data-board-token-path="" onValueChange={setTokenDraft} value={tokenValue} />
+					<Field.Description>{t("tokenPathDescription")}</Field.Description>
+				</Field.Root>
+				{dirty ? (
+					<div>
+						<Button density="compact" disabled={action.pending} hierarchy="secondary" type="submit">
+							{t("saveButton")}
+						</Button>
+					</div>
+				) : null}
+			</form>
+			<ErrorLine text={action.error} />
+		</section>
+	);
+}
+
+/** Reads the held service's `status` to show what the store now holds and the deliver-back loop's health. */
+function SyncStatus({ hold }: { readonly hold: Hold<typeof BoardService, typeof NO_READS> }) {
+	const { t } = useMessages(messages);
+	const [config] = usePreference(BoardPreference);
+	const [status, setStatus] = useState<Status | null>(null);
+	const [error, setError] = useState<string | undefined>(undefined);
+	const client = hold.kind === "ready" ? hold.held.plain : undefined;
+	const prefKey = JSON.stringify(config);
+
+	useEffect(() => {
+		if (!client) return;
+		void prefKey;
+		let cancelled = false;
+		setError(undefined);
+		void client
+			.status({}, BACKGROUND_CONTEXT)
+			.then((next) => {
+				if (!cancelled) setStatus(next);
+			})
+			.catch((err: unknown) => {
+				if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [client, prefKey]);
+
+	if (hold.kind === "unavailable")
+		return <RowNote data-board-sync="unavailable">{hold.why ?? t("syncOwnerOnly")}</RowNote>;
+	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
+	if (error !== undefined) return <ErrorLine text={error} />;
+	if (status === null) return <RowNote data-board-sync="loading">{t("syncLoading")}</RowNote>;
+	return (
+		<RowNote data-board-sync="ready">
+			{t(
+				"syncSummary",
+				status.enabled ? t("syncEnabledOn") : t("syncEnabledOff"),
+				String(status.tracked),
+				String(status.delivered),
+			)}
+			{status.lastError ? ` ${t("syncError", status.lastError)}` : ""}
+		</RowNote>
+	);
+}

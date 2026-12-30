@@ -1,0 +1,341 @@
+// Server facet for `viperfx.board`. It owns every board interaction (the Pi server cannot call MCP but can make plain
+// HTTP): the `BoardService` the session worker calls (delegate / list / get / claim / complete / fail), the one-way
+// owner-preference -> store sync, and the durable deliver-back loop.
+//
+// Deliver-back: when a task this plugin delegated reaches a terminal state, its result is pushed into the ORIGIN Roam
+// session (the one that delegated it) via `SessionControl.send` as this plugin — the same hand-off `viperfx.dreamwiki`
+// uses. The board task -> origin session map lives in the store (written at delegate time). The loop long-polls the
+// board doorbell (`GET /me/inbox/events?wait`) as a low-latency wake signal and reconciles every cycle regardless, so
+// a completion is delivered even when the doorbell never fires for a profile-owned task. Everything fails open: any
+// error is logged quietly, recorded for status, and retried on the next cycle.
+
+import { join } from "node:path";
+import {
+	allow,
+	BACKGROUND_CONTEXT,
+	constant,
+	contribute,
+	defineFacet,
+	deny,
+	forbidden,
+	type Host,
+	type PiRoamPrincipal,
+	type SessionId,
+} from "@earendil-works/pi-roam/v1";
+import { MyPreferences, readPreferenceValue } from "@earendil-works/pi-roam/v1/preferences";
+import { admitOwner, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
+import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	BoardPreference,
+	BoardService,
+	type DelegateResult,
+	DOORBELL_WAIT_SECONDS,
+	REQUEST_TIMEOUT_MS,
+	type Status,
+	type TaskDetail,
+	type TaskSummary,
+} from "./contract.ts";
+import { boardPlugin } from "./plugin.ts";
+import { BoardClient } from "./src/client.ts";
+import { reconcileDeliveries, type SendFn } from "./src/deliver.ts";
+import { syncBoardConfig } from "./src/pref-sync.ts";
+import { readOwnerToken, resolveTokenFilePath } from "./src/token.ts";
+import { BoardStore } from "./store.ts";
+
+/** Between failed cycles (and while disabled) the loop sleeps this long before trying again. */
+const LOOP_IDLE_MS = 5_000;
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+export default defineFacet((host, self) => {
+	self.contribute(Preferences, [BoardPreference]);
+
+	let store: BoardStore | undefined;
+	let activeDataDir: string | undefined;
+	let sharedServerHost: Host<PiRoamPrincipal> | undefined;
+	let stopped = false;
+
+	const ensureStore = (dataDir: string): BoardStore => {
+		if (!store || activeDataDir !== dataDir) {
+			store?.close();
+			activeDataDir = dataDir;
+			store = new BoardStore(join(dataDir, "board", "board.sqlite"));
+		}
+		return store;
+	};
+
+	/** Builds a board client for the current config: API base is `<boardUrl>/api/board`, token read fresh per call. */
+	const clientFor = (config: { boardUrl: string; tokenFilePath: string }): BoardClient => {
+		const base = `${config.boardUrl.replace(/\/+$/, "")}/api/board`;
+		return new BoardClient({
+			base,
+			token: () =>
+				readOwnerToken(
+					resolveTokenFilePath({
+						apiBase: base,
+						tokenFilePath: config.tokenFilePath,
+						home: process.env.HOME ?? "",
+						configHome: process.env.XDG_CONFIG_HOME,
+					}),
+				),
+		});
+	};
+
+	/** Delivers a board result into the origin session's agent as this plugin. Runs as the server (`root`). */
+	const send: SendFn = async ({ session, text, requestId }) => {
+		if (!sharedServerHost) throw new Error("viperfx.board: server host not ready");
+		await sharedServerHost.root(
+			async (ctx) =>
+				(await ctx.get(SessionControl, { session: session as SessionId })).send(
+					{
+						text,
+						author: { kind: "plugin", plugin: boardPlugin.name, name: "Board" },
+						requestId,
+						whenBusy: "followUp",
+					},
+					ctx,
+				),
+			BACKGROUND_CONTEXT,
+		);
+	};
+
+	/** One reconcile pass: deliver back every tracked task that has reached a terminal state. */
+	const reconcile = async (client: BoardClient, s: BoardStore): Promise<void> => {
+		const tracked = s.undeliveredTasks();
+		if (tracked.length === 0) return;
+		const delivered = await reconcileDeliveries({
+			tracked,
+			fetchDetail: (id) => client.getTask(id, { timeoutMs: REQUEST_TIMEOUT_MS }),
+			send,
+			markDelivered: (id) => s.markDelivered(id, Date.now()),
+		});
+		if (delivered.length > 0) {
+			console.log(`[viperfx.board] delivered ${delivered.length} board result(s): ${delivered.join(", ")}`);
+		}
+	};
+
+	/**
+	 * The durable deliver-back loop: while enabled, reconcile then long-poll the doorbell; while disabled or on error,
+	 * idle briefly. Started in `open`, stopped in `close`.
+	 */
+	const runLoop = async (): Promise<void> => {
+		while (!stopped) {
+			const s = activeDataDir ? ensureStore(activeDataDir) : undefined;
+			const config = s?.config();
+			if (!s || !config || !config.enabled) {
+				await sleep(LOOP_IDLE_MS);
+				continue;
+			}
+			try {
+				const client = clientFor(config);
+				await reconcile(client, s);
+				s.setLastError(null);
+				const page = await client.inboxEvents({ after: s.cursor(), waitSeconds: DOORBELL_WAIT_SECONDS });
+				if (page.cursor) s.setCursor(page.cursor);
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				s.setLastError(message);
+				console.warn(`[viperfx.board] deliver-back loop: ${message}`);
+				await sleep(LOOP_IDLE_MS);
+			}
+		}
+	};
+
+	// Open the store and start the loop once the server runtime is live.
+	contribute(host, boardPlugin.id("runtime"), (depSelf) => {
+		const runtime = depSelf.registry(ServerRuntime);
+		depSelf.open(
+			async () => {
+				sharedServerHost = runtime.value.host;
+				ensureStore(runtime.value.dataDir);
+				stopped = false;
+				void runLoop();
+				return null;
+			},
+			async () => {
+				stopped = true;
+				store?.close();
+				store = undefined;
+				activeDataDir = undefined;
+			},
+		);
+	});
+
+	host.serve(
+		BoardService,
+		(_params, principal, _admitted, svcSelf) => {
+			const runtime = svcSelf.registry(ServerRuntime);
+			const isPerson = principal?.kind === "person";
+			const configPref = isPerson ? svcSelf.get(MyPreferences, { key: BoardPreference.name }) : undefined;
+			const openStore = () => ensureStore(runtime.value.dataDir);
+
+			// One-way sync: persist the owner's config into the store so the principal-less deliver-back loop reads it.
+			if (configPref) {
+				svcSelf.on(configPref.current, ({ value }) => {
+					syncBoardConfig(openStore(), readPreferenceValue(BoardPreference, value));
+				});
+			}
+
+			const requireEnabled = (s: BoardStore) => {
+				if (!s.config().enabled) {
+					throw forbidden("viperfx.board: board integration is off (enable it in Preferences → Board).");
+				}
+			};
+
+			const profileFor = (s: BoardStore, session?: string): string => {
+				const prefix = s.config().profilePrefix || "pi";
+				return session ? `${prefix}/${session}` : prefix;
+			};
+
+			const toSummary = (t: {
+				id: string;
+				text: string;
+				state: string;
+				labels: Readonly<Record<string, string>>;
+				createdAt: string;
+			}): TaskSummary => ({
+				id: t.id,
+				text: t.text,
+				state: t.state,
+				bot: t.labels.bot ?? null,
+				labels: { ...t.labels },
+				createdAt: t.createdAt,
+			});
+
+			return {
+				delegate: async ({ session, task, bot, needs, labels }, ctx): Promise<DelegateResult> => {
+					if (ctx.principal?.kind === "worker" && ctx.principal.session !== session) {
+						throw forbidden("viperfx.board: a worker may only delegate for its own session");
+					}
+					const s = openStore();
+					requireEnabled(s);
+					const config = s.config();
+					const client = clientFor(config);
+					const mergedLabels: Record<string, string> = { ...(labels ?? {}) };
+					if (bot) mergedLabels.bot = bot;
+					const created = await client.createTask({
+						channel: config.channel,
+						text: task,
+						labels: mergedLabels,
+						...(needs && needs.length > 0 ? { needs } : {}),
+						profile: profileFor(s, session),
+						timeoutMs: REQUEST_TIMEOUT_MS,
+					});
+					s.trackTask({
+						taskId: created.id,
+						session,
+						bot: bot ?? null,
+						text: task,
+						channel: config.channel,
+						nowMs: Date.now(),
+					});
+					return {
+						taskId: created.id,
+						state: created.state,
+						channel: config.channel,
+						bot: bot ?? null,
+						tracked: true,
+					};
+				},
+
+				listTasks: async ({ filter }) => {
+					const s = openStore();
+					requireEnabled(s);
+					const config = s.config();
+					const client = clientFor(config);
+					const tasks = await client.listTasks({
+						channel: config.channel,
+						state: filter?.trim() ? filter.trim() : "open",
+						timeoutMs: REQUEST_TIMEOUT_MS,
+					});
+					return { tasks: tasks.map(toSummary) };
+				},
+
+				getTask: async ({ id }): Promise<TaskDetail> => {
+					const s = openStore();
+					requireEnabled(s);
+					const client = clientFor(s.config());
+					const detail = await client.getTask(id, { timeoutMs: REQUEST_TIMEOUT_MS });
+					return {
+						...toSummary(detail),
+						result: detail.result,
+						reason: detail.reason,
+						replies: detail.replies.map((r) => ({
+							id: r.id,
+							text: r.text,
+							author: r.author,
+							createdAt: r.createdAt,
+						})),
+					};
+				},
+
+				claimTask: async ({ id }, ctx) => {
+					const s = openStore();
+					requireEnabled(s);
+					const client = clientFor(s.config());
+					const session = ctx.principal?.kind === "worker" ? ctx.principal.session : undefined;
+					const claim = await client.claimTask(id, {
+						profile: profileFor(s, session),
+						timeoutMs: REQUEST_TIMEOUT_MS,
+					});
+					s.saveClaim(id, claim);
+					return { taskId: id, state: "claimed", until: claim.until };
+				},
+
+				completeTask: async ({ id, result }, ctx) => {
+					const s = openStore();
+					requireEnabled(s);
+					const claim = s.getClaim(id);
+					if (!claim) throw forbidden(`viperfx.board: no claim held for task ${id} (claim it first)`);
+					const session = ctx.principal?.kind === "worker" ? ctx.principal.session : undefined;
+					const client = clientFor(s.config());
+					await client.completeTask(id, {
+						epoch: claim.epoch,
+						token: claim.token,
+						...(result !== undefined ? { result } : {}),
+						profile: profileFor(s, session),
+					});
+					return { taskId: id, state: "completed" };
+				},
+
+				failTask: async ({ id, reason }, ctx) => {
+					const s = openStore();
+					requireEnabled(s);
+					const claim = s.getClaim(id);
+					if (!claim) throw forbidden(`viperfx.board: no claim held for task ${id} (claim it first)`);
+					const session = ctx.principal?.kind === "worker" ? ctx.principal.session : undefined;
+					const client = clientFor(s.config());
+					await client.failTask(id, {
+						epoch: claim.epoch,
+						token: claim.token,
+						reason,
+						profile: profileFor(s, session),
+					});
+					return { taskId: id, state: "failed" };
+				},
+
+				status: async (): Promise<Status> => {
+					const s = openStore();
+					const config = s.config();
+					return {
+						enabled: config.enabled,
+						boardUrl: config.boardUrl,
+						channel: config.channel,
+						tracked: s.trackedCount(),
+						delivered: s.deliveredCount(),
+						lastError: s.lastError(),
+					};
+				},
+			};
+		},
+		{
+			// Workers and servers may use the board tools; persons only as the machine owner (for status + the pref sync).
+			admit: (params, principal, admitSelf) => {
+				if (principal?.kind === "worker" || principal?.kind === "server") return constant(allow({}));
+				if (principal === undefined) return constant(deny("viperfx.board: authentication required"));
+				return admitOwner(params, principal, admitSelf);
+			},
+		},
+	);
+});

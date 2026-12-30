@@ -1,0 +1,160 @@
+// Shared wire schemas, the owner preference, and the server contract for `viperfx.board`. The service is reached by
+// the session worker (the `delegate_to_board` / list / get / claim / complete / fail tools); the deliver-back loop and
+// pref sync run inside the server facet. All board I/O is plain HTTP on the server (the Pi server cannot call MCP but
+// can make HTTP); the worker only talks to this service.
+
+import {
+	arr,
+	bool,
+	int,
+	map,
+	method,
+	nul,
+	obj,
+	opt,
+	Server,
+	SessionId,
+	type Static,
+	str,
+	union,
+} from "@earendil-works/pi-roam/v1";
+import { boardPlugin } from "./plugin.ts";
+
+/** The default board API origin on forge: `vb serve` listens on `127.0.0.1:4100`, API under `/api/board`. */
+export const DEFAULT_BOARD_URL = "http://127.0.0.1:4100";
+/** The delegation queue channel (DEPLOYMENT.md §6). */
+export const DEFAULT_CHANNEL = "work";
+/** The board-profile prefix an agent writes under: posts show as "pi via viperfx", one actor per session (`pi/<id>`). */
+export const DEFAULT_PROFILE_PREFIX = "pi";
+/** How long the deliver-back loop long-polls the doorbell before falling through to a reconcile pass. */
+export const DOORBELL_WAIT_SECONDS = 25;
+/** The per-request HTTP deadline for board reads/writes the worker triggers (ms). */
+export const REQUEST_TIMEOUT_MS = 15_000;
+
+/**
+ * Owner-configurable settings, mirroring `viperfx.dreamwiki`'s wiring: a master switch (off by default), the board
+ * origin, the channel, an optional owner-token file path (empty = the sha256 default `vb serve` writes), and the
+ * profile prefix. The owner token itself is NEVER part of this config — it is read on the machine at call time.
+ */
+export const BoardConfigSchema = obj({
+	/** Master switch. Off by default: the tools refuse and the deliver-back loop idles until the owner opts in. */
+	enabled: bool(),
+	/** The board origin, e.g. http://127.0.0.1:4100 (API base is this + `/api/board`). */
+	boardUrl: str({ min: 1, max: 500 }),
+	/** The delegation queue channel. */
+	channel: str({ min: 1, max: 200 }),
+	/** Override for the owner-token file path (`~` expanded). Empty = the sha256 default for the API base. */
+	tokenFilePath: str({ max: 1000 }),
+	/** The `x-board-profile` prefix; a session delegates as `<prefix>/<sessionId>`. */
+	profilePrefix: str({ min: 1, max: 100 }),
+});
+export type BoardConfig = Static<typeof BoardConfigSchema>;
+
+/** The off-by-default configuration pointed at the live forge board. */
+export const DEFAULT_BOARD_CONFIG: BoardConfig = {
+	enabled: false,
+	boardUrl: DEFAULT_BOARD_URL,
+	channel: DEFAULT_CHANNEL,
+	tokenFilePath: "",
+	profilePrefix: DEFAULT_PROFILE_PREFIX,
+};
+
+/** Owner preference holding the board configuration, synced into the store for the principal-less deliver-back loop. */
+export const BoardPreference = boardPlugin.preference<BoardConfig>("config", {
+	version: 1,
+	schema: BoardConfigSchema,
+	default: DEFAULT_BOARD_CONFIG,
+});
+
+/** A task as the tools summarize it. */
+export const TaskSummarySchema = obj({
+	id: str(),
+	text: str(),
+	state: str(),
+	bot: union([str(), nul()]),
+	labels: map(str()),
+	createdAt: str(),
+});
+export type TaskSummary = Static<typeof TaskSummarySchema>;
+
+/** A reply in a task's thread. */
+export const ReplySchema = obj({ id: str(), text: str(), author: str(), createdAt: str() });
+
+/** A task with its outcome and thread replies, as `getTask` returns it. */
+export const TaskDetailSchema = obj({
+	id: str(),
+	text: str(),
+	state: str(),
+	bot: union([str(), nul()]),
+	labels: map(str()),
+	createdAt: str(),
+	result: union([str(), nul()]),
+	reason: union([str(), nul()]),
+	replies: arr(ReplySchema),
+});
+export type TaskDetail = Static<typeof TaskDetailSchema>;
+
+/** The outcome of delegating a task: the created task's id/state, its channel, and whether it is now tracked. */
+export const DelegateResultSchema = obj({
+	taskId: str(),
+	state: str(),
+	channel: str(),
+	bot: union([str(), nul()]),
+	/** Whether the task was recorded for deliver-back (always true on success; here for clarity in the tool's output). */
+	tracked: bool(),
+});
+export type DelegateResult = Static<typeof DelegateResultSchema>;
+
+/** A claim outcome: the task id, its state after claiming, and the claim's lease expiry. */
+export const ClaimResultSchema = obj({ taskId: str(), state: str(), until: str() });
+
+/** A complete/fail outcome. */
+export const WriteResultSchema = obj({ taskId: str(), state: str() });
+
+/** The plugin's current state, for the tools and the Preferences pane. */
+export const StatusSchema = obj({
+	enabled: bool(),
+	boardUrl: str(),
+	channel: str(),
+	/** Tasks delegated and still awaiting their result. */
+	tracked: int({ min: 0 }),
+	/** Tasks whose result has been delivered back to its origin session. */
+	delivered: int({ min: 0 }),
+	/** The last deliver-back loop error, if any (for surfacing a misconfiguration); `null` when healthy. */
+	lastError: union([str(), nul()]),
+});
+export type Status = Static<typeof StatusSchema>;
+
+/**
+ * The server service. The worker calls it to delegate/list/get/claim/complete/fail; the deliver-back loop and the
+ * preference sync live in the same server facet (not exposed as methods).
+ */
+export const BoardService = boardPlugin.remote("service", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: {},
+	methods: {
+		delegate: method(
+			obj({
+				/** The origin session (the worker passes its own; a worker may only delegate for its own session). */
+				session: SessionId,
+				task: str({ min: 1, max: 20_000 }),
+				bot: opt(str({ max: 200 })),
+				needs: opt(arr(str({ max: 100 }))),
+				labels: opt(map(str())),
+			}),
+			DelegateResultSchema,
+		),
+		listTasks: method(obj({ filter: opt(str({ max: 50 })) }), obj({ tasks: arr(TaskSummarySchema) })),
+		getTask: method(obj({ id: str({ min: 1, max: 100 }) }), TaskDetailSchema),
+		claimTask: method(obj({ id: str({ min: 1, max: 100 }) }), ClaimResultSchema),
+		completeTask: method(
+			obj({ id: str({ min: 1, max: 100 }), result: opt(str({ max: 20_000 })) }),
+			WriteResultSchema,
+		),
+		failTask: method(obj({ id: str({ min: 1, max: 100 }), reason: str({ min: 1, max: 2000 }) }), WriteResultSchema),
+		status: method(obj({}), StatusSchema),
+	},
+});

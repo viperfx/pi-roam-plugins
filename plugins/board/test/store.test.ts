@@ -1,0 +1,83 @@
+// The board store: config roundtrip, the task -> origin session map (track / undelivered / markDelivered / counts),
+// held claims, the doorbell cursor, and the last-error marker.
+
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, it } from "node:test";
+import { DEFAULT_BOARD_CONFIG } from "../contract.ts";
+import { BoardStore } from "../store.ts";
+
+let dir: string;
+let store: BoardStore;
+
+beforeEach(() => {
+	dir = mkdtempSync(join(tmpdir(), "board-store-"));
+	store = new BoardStore(join(dir, "nested", "board.sqlite"));
+});
+
+afterEach(() => {
+	store.close();
+	rmSync(dir, { recursive: true, force: true });
+});
+
+it("returns the off-by-default config until one is stored, then roundtrips it", () => {
+	assert.deepEqual(store.config(), DEFAULT_BOARD_CONFIG);
+	assert.equal(store.config().enabled, false);
+	const next = { ...DEFAULT_BOARD_CONFIG, enabled: true, channel: "ops" };
+	store.setConfig(next);
+	assert.deepEqual(store.config(), next);
+});
+
+it("tracks a delegated task, lists it as undelivered, then marks it delivered", () => {
+	store.trackTask({ taskId: "42", session: "sess-A", bot: "grok", text: "do it", channel: "work", nowMs: 1 });
+	store.trackTask({ taskId: "43", session: "sess-B", bot: null, text: "other", channel: "work", nowMs: 2 });
+	const pending = store.undeliveredTasks();
+	assert.equal(pending.length, 2);
+	assert.equal(pending[0]?.taskId, "42");
+	assert.equal(pending[0]?.session, "sess-A");
+	assert.equal(pending[0]?.bot, "grok");
+	assert.equal(store.trackedCount(), 2);
+	assert.equal(store.deliveredCount(), 0);
+
+	store.markDelivered("42", 10);
+	assert.deepEqual(
+		store.undeliveredTasks().map((t) => t.taskId),
+		["43"],
+	);
+	assert.equal(store.trackedCount(), 1);
+	assert.equal(store.deliveredCount(), 1);
+	// Marking again is a no-op (idempotent).
+	store.markDelivered("42", 20);
+	assert.equal(store.deliveredCount(), 1);
+});
+
+it("tracking the same id again updates its mapping, not duplicates it", () => {
+	store.trackTask({ taskId: "42", session: "sess-A", bot: null, text: "v1", channel: "work", nowMs: 1 });
+	store.trackTask({ taskId: "42", session: "sess-A2", bot: "grok", text: "v2", channel: "work", nowMs: 2 });
+	const pending = store.undeliveredTasks();
+	assert.equal(pending.length, 1);
+	assert.equal(pending[0]?.session, "sess-A2");
+	assert.equal(pending[0]?.text, "v2");
+});
+
+it("stores and reads a held claim, overwriting on re-claim", () => {
+	assert.equal(store.getClaim("42"), undefined);
+	store.saveClaim("42", { epoch: 1, token: "t1", until: "u1" });
+	assert.deepEqual(store.getClaim("42"), { epoch: 1, token: "t1", until: "u1" });
+	store.saveClaim("42", { epoch: 2, token: "t2", until: "u2" });
+	assert.deepEqual(store.getClaim("42"), { epoch: 2, token: "t2", until: "u2" });
+});
+
+it("roundtrips the doorbell cursor and the last-error marker", () => {
+	assert.equal(store.cursor(), undefined);
+	store.setCursor("100");
+	assert.equal(store.cursor(), "100");
+
+	assert.equal(store.lastError(), null);
+	store.setLastError("boom");
+	assert.equal(store.lastError(), "boom");
+	store.setLastError(null);
+	assert.equal(store.lastError(), null);
+});

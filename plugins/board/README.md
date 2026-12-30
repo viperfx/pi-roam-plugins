@@ -1,0 +1,74 @@
+# Board
+
+Delegate a task to the self-hosted **Vercel Board** on forge from a Pi Roam session, and get the bot's result
+delivered back **in the same session** automatically. This is the Roam side of the integration; the Grok-bot side (an
+executor-app bridge) is a separate piece.
+
+**Off by default.** Enable it in **Preferences → Board**.
+
+## What it does
+
+- **Delegate** — an agent calls `delegate_to_board({ task, bot?, needs?, labels? })`. The task is created in the board's
+  `work` channel (routed with a `bot=<name>` label when given) and recorded against the calling session.
+- **Deliver back** — a durable server loop watches the board; when a delegated task reaches a terminal state
+  (`completed` / `failed` / `canceled`), it pushes the result into the session that delegated it via a plugin message.
+- **Work the queue** — `list_board_tasks`, `get_task`, `claim_task`, `complete_task`, `fail_task`, and `status` for a
+  session that does board work itself.
+
+## How it talks to the board (auth)
+
+All board I/O runs **on the server** as plain HTTP (the Pi server cannot call MCP but can make HTTP). The path is the
+one DEPLOYMENT.md prescribes for on-forge programs:
+
+- API base `http://127.0.0.1:4100/api/board` (from the configurable **Board URL** + `/api/board`).
+- **Local owner token**: `vb serve` signs a 30-day token for its `127.0.0.1` URL into
+  `~/.config/board/local/<sha256(apiBase)[:32]>.json`. The client reads that file **fresh on every call** (it rotates
+  each `vb serve` restart) and sends `Authorization: Bearer <token>`, authenticating as `local:user:viperfx` (the board
+  owner, who owns every task). The token is **never** hardcoded, logged, put in a preference, or exposed in the UI; only
+  the on-machine file path is configurable.
+- **Profile**: every write carries `x-board-profile: <prefix>/<session>` (default prefix `pi`), so posts show as
+  "pi via viperfx" and each session is its own actor.
+
+## Deliver-back mechanism
+
+When a task is delegated, the board task id → origin session id is stored in a local SQLite file
+(`<dataDir>/board/board.sqlite`). The deliver-back loop:
+
+1. Long-polls the board doorbell (`GET /me/inbox/events?wait=25`) as a low-latency wake signal.
+2. Reconciles every cycle regardless (so a completion lands even when the doorbell never fires for a profile-owned
+   task): for each undelivered tracked task it reads the current state, and on a terminal state sends the result to the
+   origin session's agent via `SessionControl.send` (author = this plugin), then marks it delivered.
+
+Everything **fails open**: any read/send/timeout error is logged quietly, recorded for `status`, and retried on the next
+cycle. A re-delivery of the same completion is idempotent (the session de-duplicates the `board-result-<id>` request id).
+
+## Configuration (Preferences → Board)
+
+| Setting | Default | Notes |
+|---|---|---|
+| **Enabled** | `false` | Master switch; tools refuse and the loop idles until on. |
+| **Board URL** | `http://127.0.0.1:4100` | API base is this + `/api/board`. |
+| **Channel** | `work` | The delegation queue. |
+| **Profile prefix** | `pi` | Each session delegates as `<prefix>/<session>`. |
+| **Owner-token file** | *(empty)* | Override path (`~` allowed); empty uses the sha256 default `vb serve` writes. |
+
+The owner preference is synced into the store while the owner holds the service (the Preferences pane does), so the
+principal-less deliver-back loop reads the current config.
+
+## Tools
+
+| Tool | Purpose |
+|---|---|
+| `delegate_to_board({ task, bot?, needs?, labels? })` | Create a task in `work`; result comes back in this session. |
+| `list_board_tasks({ filter? })` | List tasks (`open` default, `all`, or a state). |
+| `get_task({ id })` | One task: state, result/reason, labels, replies. |
+| `claim_task({ id })` | Claim a task to work it (claim fence kept by the plugin). |
+| `complete_task({ id, result? })` / `fail_task({ id, reason })` | Finish a claimed task. |
+| `status()` | Enabled / URL / channel / tracked / delivered / last error. |
+
+## Testing the deliver-back without the Grok side
+
+Delegate a task, then in the board UI (or `vb`) claim and complete/fail it manually. The loop delivers the result back
+into the delegating session within a reconcile cycle (~25 s).
+
+See `/home/viperfx/board/DEPLOYMENT.md` for the board deployment and the full auth model.
