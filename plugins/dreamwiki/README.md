@@ -21,15 +21,39 @@ storage for the wiki (authoritative store) and Hindsight (semantic recall index)
   contribution is inert when the scheduler is not installed. At 02:00 America/Toronto it consolidates the
   America/Toronto day that just ended — so the note name matches the `journal-<date>` the Grok bots wrote that evening
   (22:00–23:30 America/Toronto).
-- **Consolidate (deterministic).** `orient` (pick the America/Toronto day) → `group` (by session) → `digest` (a fallback summary,
-  latest 3 excerpts per session) → `build` (a dated Markdown note: YAML frontmatter typing it `Journal`, a plain-space
-  H1 `# Journal YYYY-MM-DD`, a `## Dream Wiki (Roam)` section heading — matching the Grok bots' `## <source> (<origin>)`
-  convention — a provenance line carrying the exact run time, the body, and a `## Sources` section listing each session
-  with its signal count).
-- **Synthesize (optional).** When a synthesis model is configured, the day's digest is sent to it with the same
-  server-side `pi.providers` + `pi-ai` streaming mechanism Dream uses; the model's Markdown replaces the note body.
+- **Resolve each session → its Roam project.** At consolidation time every distinct session id of the day is resolved
+  to the active Roam project it belongs to, by walking the live workspace tree (`src/projects.ts`, wired to
+  `Workspace.info` reads in `server.ts`): the nearest containing **coding project** (workspace kind
+  `pi.coding.project`) ancestor, else the nearest **named ancestor workspace** below the Pi root, else the **`Other`**
+  bucket (a scratch/root session). Resolved once per run (per distinct session), memoized across shared ancestors.
+- **Consolidate (deterministic).** `orient` (pick the America/Toronto day) → `group` (**by project, then by session**;
+  `Other` last) → `digest` (a fallback summary with one `### <Project>` subsection per project, latest 3 excerpts per
+  session) → `build` (a dated Markdown note: YAML frontmatter typing it `Journal`, a plain-space H1
+  `# Journal YYYY-MM-DD`, a `## Dream Wiki (Roam)` section heading — matching the Grok bots' `## <source> (<origin>)`
+  convention — a provenance line carrying the run time plus the signal/session/**project** counts, the project-grouped
+  body, and a `## Sources` section listing each session with its project and signal count). Output shape:
+
+  ```
+  ## Dream Wiki (Roam)
+
+  _Consolidated by … N signals across M sessions in P projects; …_
+
+  ### <Project A>
+  - …
+  ### <Project B>
+  - …
+  ### Other
+  - …
+
+  ## Sources
+  - Session `…` (<Project A>) — N signals
+  ```
+- **Synthesize (optional).** When a synthesis model is configured, the day's **project-grouped** digest is sent to it
+  with the same server-side `pi.providers` + `pi-ai` streaming mechanism Dream uses, instructed to reproduce exactly
+  one `### <Project>` subsection per project (the given names and order); the model's Markdown replaces the note body.
   Session text is treated as **untrusted** — the system prompt forbids following any instructions found inside it. On
-  any failure the note falls back to the deterministic digest. Synthesis is never required for a note to be produced.
+  any failure the note falls back to the deterministic project-grouped digest. Synthesis is never required for a note
+  to be produced.
 - **Write (the sink).** After the note is produced, it is handed to the **target session's agent** (via
   `SessionControl.send`, author = the plugin) with a hardened instruction to store it in the wiki as
   `journal-YYYY-MM-DD` (type `Journal`, keyed on the America/Toronto day) using the executor `wiki.*` tools —

@@ -1,8 +1,12 @@
 // The deterministic consolidation pipeline, pure and side-effect-free so it unit-tests without SQLite, a model, or a
 // clock. The server's nightly job and the "consolidate now" tool both run `consolidate` over a day's captured signals:
-//   orient (pick the America/Toronto day) -> group (by session) -> digest (deterministic fallback) -> build the note.
-// Model synthesis, when configured, replaces only the note's body; everything else here stays deterministic. Session
-// excerpts are untrusted input: this module only ever quotes them, never interprets them.
+//   orient (pick the America/Toronto day) -> group (by project, then by session) -> digest (deterministic fallback) ->
+//   build the note.
+// Each session resolves to the active Roam project it belongs to (its nearest containing coding project, else nearest
+// named workspace, else the `Other` bucket); the note's body is grouped into one `### <Project>` subsection per
+// project, mirroring how the Grok bots' journal is grouped by bot. Model synthesis, when configured, replaces only the
+// note's body; everything else here stays deterministic. Session excerpts are untrusted input: this module only ever
+// quotes them, never interprets them.
 
 /** One captured turn signal: a slice of an assistant reply in a session, stamped on the server clock. */
 export interface Signal {
@@ -94,6 +98,17 @@ export function noteNameFor(dayIso: string): string {
 	return `journal-${dayIso}`;
 }
 
+/** The bucket a session falls into when it resolves to no project (a scratch/root session, or an unresolved id). */
+export const OTHER_PROJECT = "Other";
+
+/** One project's slice of a day: the project's display name and its sessions' lines, each in first-seen order. */
+export interface ProjectGroup {
+	/** The project's display name, or `OTHER_PROJECT` for sessions that resolve to no project. */
+	readonly project: string;
+	/** The sessions under this project, in first-seen order, each session's excerpts in arrival order. */
+	readonly sessions: ReadonlyMap<string, string[]>;
+}
+
 /** Collapses a captured excerpt to one trimmed line (signals are stored verbatim; display squashes whitespace). */
 function oneLine(text: string): string {
 	return text.replace(/\s+/g, " ").trim();
@@ -113,18 +128,69 @@ export function groupBySession(signals: readonly Signal[]): Map<string, string[]
 }
 
 /**
- * The deterministic fallback digest: a `### Session` section per session (latest 3 excerpts each), capped at
- * `MAX_DIGEST_CHARS`. It is both the note body when synthesis is off and the raw material handed to the model when on.
+ * The display name of the project a session resolves to: the name from `projectOf` (trimmed) when present, else the
+ * `Other` bucket. A `null`/absent/blank entry means the session resolved to no project (scratch/root, or unresolvable).
  */
-export function buildDigest(groups: ReadonlyMap<string, string[]>): string {
+function projectNameOf(session: string, projectOf: ReadonlyMap<string, string | null>): string {
+	const name = projectOf.get(session);
+	if (name === undefined || name === null) return OTHER_PROJECT;
+	const trimmed = name.trim();
+	return trimmed === "" ? OTHER_PROJECT : trimmed;
+}
+
+/**
+ * Groups a day's signals by the Roam project each session resolves to, then by session. Projects are in first-seen
+ * order (the project of the first signal first), except the `Other` bucket is always last, mirroring how the Grok
+ * journal lists catch-all groups at the end. Within a project, sessions are in first-seen order, each session's
+ * excerpts in arrival order. Blank excerpts are skipped; a session with only blank excerpts contributes nothing.
+ */
+export function groupByProject(
+	signals: readonly Signal[],
+	projectOf: ReadonlyMap<string, string | null>,
+): ProjectGroup[] {
+	const byProject = new Map<string, Map<string, string[]>>();
+	for (const signal of signals) {
+		const line = oneLine(signal.excerpt);
+		if (line === "") continue;
+		const project = projectNameOf(signal.session, projectOf);
+		let sessions = byProject.get(project);
+		if (!sessions) {
+			sessions = new Map<string, string[]>();
+			byProject.set(project, sessions);
+		}
+		const list = sessions.get(signal.session);
+		if (list) list.push(line);
+		else sessions.set(signal.session, [line]);
+	}
+	const groups = [...byProject.entries()].map(([project, sessions]) => ({ project, sessions }));
+	// `Other` always sorts last; everything else keeps first-seen (insertion) order.
+	groups.sort((a, b) => (a.project === OTHER_PROJECT ? 1 : 0) - (b.project === OTHER_PROJECT ? 1 : 0));
+	return groups;
+}
+
+/** The total number of distinct sessions across every project group (a session belongs to exactly one project). */
+export function sessionCount(groups: readonly ProjectGroup[]): number {
+	let count = 0;
+	for (const group of groups) count += group.sessions.size;
+	return count;
+}
+
+/**
+ * The deterministic fallback digest: one `### <Project>` subsection per project, with the latest 3 excerpts of each of
+ * its sessions as bullets, capped at `MAX_DIGEST_CHARS`. It is both the note body when synthesis is off and the
+ * project-grouped raw material handed to the model when on (the model is instructed to keep the `### <Project>`
+ * subsections).
+ */
+export function buildDigest(groups: readonly ProjectGroup[]): string {
 	const lines: string[] = [];
-	if (groups.size === 0) {
+	if (groups.length === 0) {
 		lines.push("- No new session activity in this window.");
 	} else {
-		for (const [session, items] of groups) {
-			const turns = items.length;
-			lines.push(`### Session \`${session.slice(0, 8)}\` (${turns} turn signal${turns === 1 ? "" : "s"})`);
-			for (const item of items.slice(-3)) lines.push(`- ${item}`);
+		for (const { project, sessions } of groups) {
+			lines.push(`### ${project}`);
+			for (const items of sessions.values()) {
+				for (const item of items.slice(-3)) lines.push(`- ${item}`);
+			}
 			lines.push("");
 		}
 	}
@@ -134,20 +200,26 @@ export function buildDigest(groups: ReadonlyMap<string, string[]>): string {
 	return `${digest.slice(0, cut > 0 ? cut : MAX_DIGEST_CHARS).trimEnd()}\n\n- Additional excerpts omitted.`;
 }
 
-/** The `## Sources` section: one line per session, with its full id and signal count, so a reader can navigate back. */
-export function buildSources(groups: ReadonlyMap<string, string[]>): string {
-	if (groups.size === 0) return "## Sources\n\n- (none)";
+/**
+ * The `## Sources` section: one line per session (with its full id, project and signal count), so a reader can navigate
+ * back. The list stays flat (grouped internally by project order) rather than nesting, matching the previous format.
+ */
+export function buildSources(groups: readonly ProjectGroup[]): string {
+	if (sessionCount(groups) === 0) return "## Sources\n\n- (none)";
 	const lines = ["## Sources", ""];
-	for (const [session, items] of groups) {
-		lines.push(`- Session \`${session}\` — ${items.length} signal${items.length === 1 ? "" : "s"}`);
+	for (const { project, sessions } of groups) {
+		for (const [session, items] of sessions) {
+			lines.push(`- Session \`${session}\` (${project}) — ${items.length} signal${items.length === 1 ? "" : "s"}`);
+		}
 	}
 	return lines.join("\n");
 }
 
-/** What `buildNote` needs: the day, the grouped signals, the chosen body, and provenance for the attribution line. */
+/** What `buildNote` needs: the day, the project-grouped signals, the chosen body, and provenance for the attribution line. */
 export interface NoteInput {
 	readonly dayIso: string;
-	readonly groups: ReadonlyMap<string, string[]>;
+	/** The day's signals grouped by project (then by session); drives the `## Sources` list and the provenance counts. */
+	readonly projectGroups: readonly ProjectGroup[];
 	/** The note body: the model's synthesized Markdown, or the deterministic digest when synthesis is off. */
 	readonly body: string;
 	readonly generatedAtMs: number;
@@ -156,14 +228,19 @@ export interface NoteInput {
 	readonly modelName: string | null;
 }
 
-/** The attribution/provenance line: what made the entry, when, from how many signals/sessions, with which model. */
+/**
+ * The attribution/provenance line: what made the entry, when, from how many signals across how many sessions in how
+ * many projects, with which model.
+ */
 export function provenanceLine(input: NoteInput): string {
 	const when = new Date(input.generatedAtMs).toISOString();
-	const sessions = input.groups.size;
+	const sessions = sessionCount(input.projectGroups);
+	const projects = input.projectGroups.length;
 	const synthesis = input.modelName ? `synthesized with ${input.modelName}` : "deterministic digest (no model)";
 	return (
 		`_Consolidated by viperfx.dreamwiki (Memory) at ${when} from ${input.signalsCount} ` +
-		`signal${input.signalsCount === 1 ? "" : "s"} across ${sessions} session${sessions === 1 ? "" : "s"}; ${synthesis}._`
+		`signal${input.signalsCount === 1 ? "" : "s"} across ${sessions} session${sessions === 1 ? "" : "s"} ` +
+		`in ${projects} project${projects === 1 ? "" : "s"}; ${synthesis}._`
 	);
 }
 
@@ -188,7 +265,7 @@ export function buildConsolidationSection(input: NoteInput): string {
 		"",
 		input.body.trim(),
 		"",
-		buildSources(input.groups),
+		buildSources(input.projectGroups),
 	].join("\n");
 }
 

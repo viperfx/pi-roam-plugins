@@ -1,5 +1,5 @@
-// The deterministic pipeline: grouping, the fallback digest, the day window, and the dated note builder. Pure, so no
-// SQLite, model, or clock is involved.
+// The deterministic pipeline: grouping (by project, then session), the fallback digest, the day window, and the dated
+// note builder. Pure, so no SQLite, model, or clock is involved.
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
@@ -11,13 +11,20 @@ import {
 	consolidationHeading,
 	dayOf,
 	dayWindow,
+	groupByProject,
 	groupBySession,
 	JOURNAL_TZ,
 	noteNameFor,
+	OTHER_PROJECT,
+	type ProjectGroup,
 	type Signal,
+	sessionCount,
 } from "../src/pipeline.ts";
 
 const sig = (session: string, excerpt: string, timestampMs: number): Signal => ({ session, excerpt, timestampMs });
+
+/** A project map for the grouping tests. */
+const map = (entries: Record<string, string | null>): Map<string, string | null> => new Map(Object.entries(entries));
 
 it("derives the America/Toronto day and its window", () => {
 	assert.equal(JOURNAL_TZ, "America/Toronto");
@@ -66,35 +73,74 @@ it("groups signals by session in first-seen order, skipping blank excerpts", () 
 	assert.deepEqual(groups.get("s2"), ["other"]);
 });
 
-it("builds a deterministic digest with a section per session and the latest 3 excerpts", () => {
-	const groups = groupBySession([
-		sig("sessionAAA", "a1", 1),
-		sig("sessionAAA", "a2", 2),
-		sig("sessionAAA", "a3", 3),
-		sig("sessionAAA", "a4", 4),
-	]);
+it("groups signals by project then session, in first-seen order", () => {
+	const groups = groupByProject(
+		[sig("s1", "a1", 1), sig("s2", "b1", 2), sig("s1", "a2", 3), sig("s3", "a3", 4)],
+		map({ s1: "Alpha", s2: "Beta", s3: "Alpha" }),
+	);
+	assert.deepEqual(
+		groups.map((g) => g.project),
+		["Alpha", "Beta"],
+	);
+	const alpha = groups[0]!;
+	assert.deepEqual([...alpha.sessions.keys()], ["s1", "s3"]);
+	assert.deepEqual(alpha.sessions.get("s1"), ["a1", "a2"]);
+	assert.deepEqual(alpha.sessions.get("s3"), ["a3"]);
+	assert.equal(sessionCount(groups), 3);
+});
+
+it("buckets sessions with no (null/blank/absent) project under Other, always last", () => {
+	const groups = groupByProject(
+		[
+			sig("scratch", "x", 1), // no map entry -> Other
+			sig("s1", "y", 2), // mapped -> Alpha
+			sig("blank", "z", 3), // blank -> Other
+			sig("nullp", "w", 4), // null -> Other
+		],
+		map({ s1: "Alpha", blank: "   ", nullp: null }),
+	);
+	assert.deepEqual(
+		groups.map((g) => g.project),
+		["Alpha", OTHER_PROJECT],
+	);
+	const other = groups.at(-1)!;
+	assert.deepEqual([...other.sessions.keys()], ["scratch", "blank", "nullp"]);
+});
+
+it("builds a deterministic digest with a section per project and the latest 3 excerpts per session", () => {
+	const groups = groupByProject(
+		[sig("sA", "a1", 1), sig("sA", "a2", 2), sig("sA", "a3", 3), sig("sA", "a4", 4), sig("sB", "b1", 5)],
+		map({ sA: "Alpha", sB: "Alpha" }),
+	);
 	const digest = buildDigest(groups);
-	assert.match(digest, /### Session `sessionA` \(4 turn signals\)/);
-	assert.doesNotMatch(digest, /a1/); // only the latest 3 are shown
-	assert.match(digest, /- a2\n- a3\n- a4/);
+	assert.match(digest, /### Alpha/);
+	assert.doesNotMatch(digest, /### Session/); // sessions are no longer the digest's headings
+	assert.doesNotMatch(digest, /a1/); // only the latest 3 of sA are shown
+	assert.match(digest, /- a2\n- a3\n- a4\n- b1/);
 });
 
 it("digests an empty day to a clear marker", () => {
-	assert.match(buildDigest(new Map()), /No new session activity/);
+	assert.match(buildDigest([]), /No new session activity/);
 });
 
-it("builds a sources section listing each session with its signal count", () => {
-	const groups = groupBySession([sig("s1", "x", 1), sig("s1", "y", 2), sig("s2", "z", 3)]);
+it("builds a sources section listing each session with its project and signal count", () => {
+	const groups = groupByProject(
+		[sig("s1", "x", 1), sig("s1", "y", 2), sig("s2", "z", 3)],
+		map({ s1: "Alpha", s2: null }),
+	);
 	const sources = buildSources(groups);
-	assert.match(sources, /- Session `s1` — 2 signals/);
-	assert.match(sources, /- Session `s2` — 1 signal\b/);
+	assert.match(sources, /- Session `s1` \(Alpha\) \u2014 2 signals/);
+	assert.match(sources, /- Session `s2` \(Other\) \u2014 1 signal\b/);
 });
 
-it("builds a dated note with title, provenance, body and sources (deterministic, no model)", () => {
-	const groups = groupBySession([sig("s1", "did a thing", 1)]);
+const oneSignal = (project: string | null): ProjectGroup[] =>
+	groupByProject([sig("s1", "did a thing", 1)], map({ s1: project }));
+
+it("builds a dated note with title, provenance, project subsection and sources (deterministic, no model)", () => {
+	const groups = oneSignal("Pi Roam Plugins");
 	const note = buildNote({
 		dayIso: "2025-01-05",
-		groups,
+		projectGroups: groups,
 		body: buildDigest(groups),
 		generatedAtMs: Date.parse("2025-01-06T03:00:12Z"),
 		signalsCount: 1,
@@ -104,23 +150,25 @@ it("builds a dated note with title, provenance, body and sources (deterministic,
 	assert.match(note, /^---\ntype: Journal\ndate: 2025-01-05T00:00:00\.000Z\n---\n/);
 	// Plain-space H1 title (NOT an em-dash), matching the wiki convention.
 	assert.match(note, /\n# Journal 2025-01-05\n/);
-	assert.doesNotMatch(note, /# Journal —/);
+	assert.doesNotMatch(note, /# Journal \u2014/);
 	assert.match(
 		note,
-		/Consolidated by viperfx\.dreamwiki \(Memory\) at 2025-01-06T03:00:12\.000Z from 1 signal across 1 session; deterministic digest \(no model\)\./,
+		/Consolidated by viperfx\.dreamwiki \(Memory\) at 2025-01-06T03:00:12\.000Z from 1 signal across 1 session in 1 project; deterministic digest \(no model\)\./,
 	);
 	// Source-labelled section heading matching the Grok bots' `## <source> (<origin>)` convention.
 	assert.match(note, /\n## Dream Wiki \(Roam\)\n/);
 	assert.doesNotMatch(note, /Dream Wiki Memory/);
-	assert.match(note, /### Session `s1`/);
+	// The project subsection, not a per-session heading.
+	assert.match(note, /### Pi Roam Plugins/);
+	assert.doesNotMatch(note, /### Session/);
 	assert.match(note, /## Sources/);
 });
 
 it("builds a consolidation section (append form) with no frontmatter or H1 title", () => {
-	const groups = groupBySession([sig("s1", "did a thing", 1)]);
+	const groups = oneSignal("Alpha");
 	const section = buildConsolidationSection({
 		dayIso: "2025-01-05",
-		groups,
+		projectGroups: groups,
 		body: buildDigest(groups),
 		generatedAtMs: Date.parse("2025-01-06T03:00:12Z"),
 		signalsCount: 1,
@@ -135,18 +183,21 @@ it("builds a consolidation section (append form) with no frontmatter or H1 title
 	assert.equal(consolidationHeading(), "## Dream Wiki (Roam)");
 });
 
-it("notes the model in the provenance line when synthesized", () => {
-	const groups = groupBySession([sig("s1", "x", 1), sig("s2", "y", 2)]);
+it("counts sessions and projects in the provenance line when synthesized", () => {
+	const groups = groupByProject(
+		[sig("s1", "x", 1), sig("s2", "y", 2), sig("s3", "z", 3)],
+		map({ s1: "Alpha", s2: "Beta", s3: null }),
+	);
 	const note = buildNote({
 		dayIso: "2025-01-05",
-		groups,
-		body: "## Theme\n- synthesized bullet",
+		projectGroups: groups,
+		body: "### Alpha\n- synthesized bullet",
 		generatedAtMs: Date.parse("2025-01-06T03:00:00Z"),
-		signalsCount: 2,
+		signalsCount: 3,
 		modelName: "claude-haiku-4-5",
 	});
 	assert.match(note, /^---\ntype: Journal\ndate: 2025-01-05T00:00:00\.000Z\n---\n/);
 	assert.match(note, /\n# Journal 2025-01-05\n/);
-	assert.match(note, /from 2 signals across 2 sessions; synthesized with claude-haiku-4-5\./);
-	assert.match(note, /## Theme\n- synthesized bullet/);
+	assert.match(note, /from 3 signals across 3 sessions in 3 projects; synthesized with claude-haiku-4-5\./);
+	assert.match(note, /### Alpha\n- synthesized bullet/);
 });

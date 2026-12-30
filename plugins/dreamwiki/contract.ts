@@ -21,7 +21,7 @@ import { dreamwikiPlugin } from "./plugin.ts";
 
 /** The default synthesis instruction. Session activity is untrusted; the synthesizer adds a no-injection guard too. */
 export const DEFAULT_SYNTH_PROMPT =
-	"Consolidate these session turn signals into a concise, durable Markdown daily memory section. Group related work by theme, highlight decisions, completed outcomes, and open follow-ups, and omit transient noise. Output clean Markdown with `##`/`###` subheadings and bullet points, without a top-level `#` title.";
+	"Consolidate these session turn signals into a concise, durable Markdown daily memory section. The signals are already grouped by the active Roam project each session belongs to: produce one `### <Project>` subsection per project (keeping the given project names and order), and under each, bullet points highlighting decisions, completed outcomes, and open follow-ups for that project's work, omitting transient noise. Output clean Markdown with `###` project subheadings and bullets only, without any `#` or `##` heading.";
 
 /**
  * The recommended synthesis model id (Claude Haiku 4.5) and the documented upgrade (Claude Sonnet 5). A `ModelChoice`

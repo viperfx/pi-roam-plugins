@@ -15,9 +15,11 @@ import {
 	buildNote,
 	dayOf,
 	dayWindow,
-	groupBySession,
+	groupByProject,
 	noteNameFor,
+	type ProjectGroup,
 	type Signal,
+	sessionCount,
 } from "./src/pipeline.ts";
 
 /** Signals kept at most this many rows (newest wins), a hard cap against unbounded growth. */
@@ -42,10 +44,22 @@ export interface SynthesizeOutcome {
 /** The injected synthesis hook: turns a day's digest into Markdown, or returns `null` to keep the digest. */
 export type SynthesizeHook = (args: {
 	readonly config: SynthConfig;
+	/** The project-grouped deterministic digest (one `### <Project>` subsection per project) as untrusted raw material. */
 	readonly digest: string;
 	readonly dayIso: string;
 	readonly signalsCount: number;
+	/** The project display names present this run, in note order (`Other` last), for the model to reproduce. */
+	readonly projects: readonly string[];
 }) => Promise<SynthesizeOutcome>;
+
+/**
+ * The injected project resolver: maps each distinct session id of the day to its active Roam project display name
+ * (its nearest containing coding project, else nearest named workspace), or `null` for a session that resolves to no
+ * project (a scratch/root session). Called once per run with the day's distinct session ids; when omitted, every
+ * session falls into the `Other` bucket. The resolution touches the live workspace tree, so it lives in the server
+ * (injected here to keep the store pure and unit-testable).
+ */
+export type ResolveProjectsHook = (sessionIds: readonly string[]) => Promise<ReadonlyMap<string, string | null>>;
 
 export interface ConsolidateOptions {
 	readonly dayIso: string;
@@ -55,6 +69,8 @@ export interface ConsolidateOptions {
 	readonly config: SynthConfig;
 	/** When omitted, consolidation is purely deterministic (digest only). */
 	readonly synthesize?: SynthesizeHook;
+	/** Resolves each session to its Roam project; when omitted, every session falls into the `Other` bucket. */
+	readonly resolveProjects?: ResolveProjectsHook;
 	/**
 	 * Enqueue the note for a wiki write (a pending record the server then delivers to the target session). When false
 	 * or omitted, it is a dry run: the note is produced and returned but nothing is enqueued (`delivery: "dry_run"`).
@@ -269,7 +285,12 @@ export class SignalStore {
 	 */
 	async consolidate(opts: ConsolidateOptions): Promise<ConsolidationResult> {
 		const signals = this.signalsForDay(opts.dayIso);
-		const groups = groupBySession(signals);
+		// Resolve each distinct session to its Roam project once per run (not per signal), then group by project.
+		const distinctSessions = [...new Set(signals.map((s) => s.session))];
+		const projectOf = opts.resolveProjects
+			? await opts.resolveProjects(distinctSessions)
+			: new Map<string, string | null>();
+		const groups: ProjectGroup[] = groupByProject(signals, projectOf);
 		const digest = buildDigest(groups);
 
 		let body = digest;
@@ -283,6 +304,7 @@ export class SignalStore {
 				digest,
 				dayIso: opts.dayIso,
 				signalsCount: signals.length,
+				projects: groups.map((g) => g.project),
 			});
 			tokens = outcome.tokens;
 			if (outcome.markdown) {
@@ -294,7 +316,7 @@ export class SignalStore {
 
 		const noteInput = {
 			dayIso: opts.dayIso,
-			groups,
+			projectGroups: groups,
 			body,
 			generatedAtMs: opts.nowMs,
 			signalsCount: signals.length,
@@ -335,7 +357,7 @@ export class SignalStore {
 			noteName: noteNameFor(opts.dayIso),
 			markdown,
 			signalsProcessed: signals.length,
-			sessionsCovered: groups.size,
+			sessionsCovered: sessionCount(groups),
 			synthesized,
 			model: modelName,
 			tokens,

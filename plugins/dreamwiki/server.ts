@@ -23,10 +23,12 @@ import {
 	type SessionId,
 	type TableItem,
 	uuidv7,
+	Workspace,
+	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { MyPreferences, readPreferenceValue } from "@earendil-works/pi-roam/v1/preferences";
 import { ModelProvider } from "@earendil-works/pi-roam/v1/providers";
-import { admitOwner, type InterfaceHolder, ServerRuntime, thingAs } from "@earendil-works/pi-roam/v1/server";
+import { admitOwner, type InterfaceHolder, ServerRuntime, Things, thingAs } from "@earendil-works/pi-roam/v1/server";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { type ModelDefinitionSource, ModelDefinitions } from "@earendil-works/pi-roam/v1/server/providers";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
@@ -40,7 +42,8 @@ import {
 import { dreamwikiPlugin } from "./plugin.ts";
 import { deliverPending, type SendFn } from "./src/delivery.ts";
 import { syncSynthConfig, syncTargetSession } from "./src/pref-sync.ts";
-import { dayOf, SignalStore, type SynthesizeHook } from "./store.ts";
+import { resolveSessionProjects } from "./src/projects.ts";
+import { dayOf, type ResolveProjectsHook, SignalStore, type SynthesizeHook } from "./store.ts";
 import { runSynthesizer } from "./synthesizer.ts";
 
 /**
@@ -72,7 +75,7 @@ export default defineFacet((host, self) => {
 	let sharedHoldProvider: InterfaceHolder<typeof ModelProvider> | undefined;
 
 	// The synthesis hook handed to the store: resolves the owner-chosen provider/model and runs one `pi-ai` call.
-	const synthesize: SynthesizeHook = async ({ config, digest, dayIso, signalsCount }) => {
+	const synthesize: SynthesizeHook = async ({ config, digest, dayIso, signalsCount, projects }) => {
 		if (!sharedServerHost || !sharedHoldProvider || config.model === null) {
 			return { markdown: null, modelName: null, tokens: 0 };
 		}
@@ -85,7 +88,33 @@ export default defineFacet((host, self) => {
 			dayIso,
 			signalsCount,
 			digest,
+			projects,
 		});
+	};
+
+	// Resolves each distinct session id of a run to its active Roam project, by walking the live workspace tree as the
+	// server (`root`): the nearest containing coding project (`pi.coding.project`) ancestor, else the nearest named
+	// ancestor workspace below Pi, else `null` (the `Other` bucket). Called once per run with the day's session ids.
+	const resolveProjects: ResolveProjectsHook = async (sessionIds) => {
+		if (!sharedServerHost || sessionIds.length === 0) return new Map<string, string | null>();
+		return sharedServerHost.root(
+			(ctx) =>
+				resolveSessionProjects(sessionIds, {
+					piRoot: async () => (await ctx.get(Things, {})).pi({}, ctx),
+					infoOf: async (workspace) => {
+						const ref = await ctx.get(Workspace, { workspace: workspace as WorkspaceId });
+						try {
+							const info = ref.info.value;
+							return info
+								? { name: info.name, kind: info.kind as string, parent: (info.parent as string | null) ?? null }
+								: null;
+						} finally {
+							ref.release();
+						}
+					},
+				}),
+			BACKGROUND_CONTEXT,
+		);
 	};
 
 	const ensureStore = (dataDir: string): SignalStore => {
@@ -171,6 +200,7 @@ export default defineFacet((host, self) => {
 				force: false,
 				config: s.synthConfig(),
 				synthesize,
+				resolveProjects,
 				deliver: true,
 				targetSession: s.targetSession(),
 				newPendingId: () => uuidv7(),
@@ -240,6 +270,7 @@ export default defineFacet((host, self) => {
 						force: force ?? false,
 						config: s.synthConfig(),
 						synthesize,
+						resolveProjects,
 						deliver: deliver ?? false,
 						targetSession: s.targetSession(),
 						newPendingId: () => uuidv7(),

@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.6.0]
+
+Group the journal section by the active Roam project each session belongs to, mirroring how the Grok journal is grouped
+by bot. Inside the `## Dream Wiki (Roam)` section, the body is now split into one `### <Project>` subsection per
+project active that day, with an `### Other` bucket last for sessions that belong to no project.
+
+- **Session → project resolution (`src/projects.ts`):** `resolveSessionProjects` maps each distinct session id of a
+  run to its active Roam project by walking the live workspace tree — the nearest containing coding project
+  (workspace kind `pi.coding.project`, matched as a bare string since the kind is not exported to plugins) ancestor
+  wins; failing that, the nearest *named* ancestor workspace below the Pi root; failing that, `null` (the `Other`
+  bucket). The session's own workspace is skipped (walk starts at its parent), so a scratch session living directly
+  under Pi resolves to `Other`. The module is pure: the live reads (`piRoot`, `infoOf`) are injected, so it unit-tests
+  without a server. `server.ts` wires them to `Things.pi` and `Workspace.info` reads under the server's `root`
+  principal (a session's id is its workspace's id), memoized per run so shared ancestors are read once; a session whose
+  reads throw resolves to `Other` rather than failing the run.
+- **Project grouping (`src/pipeline.ts`):** `groupByProject(signals, projectOf)` replaces `groupBySession` as the
+  shaping step, returning `ProjectGroup[]` (project display name + its sessions), projects in first-seen order with
+  `Other` always last. `buildDigest` now emits a `### <Project>` subsection per project; the deterministic fallback
+  and the model's raw material are both project-grouped. `buildSources` keeps the flat `## Sources` list, now tagging
+  each session with its project. The provenance line gains an `in P projects` count. `NoteInput.groups` became
+  `NoteInput.projectGroups`.
+- **Synthesis:** one Haiku call per run still, now fed the project-grouped digest and told the exact project names and
+  order to reproduce as `### <Project>` subsections (`synthesizer.ts`, `DEFAULT_SYNTH_PROMPT`). Falls back to the
+  deterministic project-grouped digest when no model is configured or synthesis fails, as before.
+- **Kept:** frontmatter/title, the create-vs-append split, pending-note durability, the America/Toronto day, and the
+  `## Dream Wiki (Roam)` heading are all unchanged.
+
 ## [0.5.0]
 
 Align the journal output with the Grok bots' daily-journal convention, so Dream Wiki's section lands in the SAME
