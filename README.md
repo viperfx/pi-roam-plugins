@@ -51,6 +51,7 @@ below. If I ever fork one to change it, a copy moves into [`plugins/`](plugins) 
 | Maui | Colors, typography, controls and surfaces theme; follows Appearance and device scale | [tanishqkancharla/pi-roam-maui](https://github.com/tanishqkancharla/pi-roam-maui) | Tanishq Kancharla |
 | Monitor | Watches for agents — follow a command's output or a log, or a GitHub PR, and wake the agent when it changes | [noahsaso/pi-roam-monitor](https://github.com/noahsaso/pi-roam-monitor) | Noah Saso |
 | Claude artifacts | Create, update, read and discuss your claude.ai artifacts from Pi through your own Claude Code | [sudomagus/pi-roam-claude-artifacts](https://github.com/sudomagus/pi-roam-claude-artifacts) | sudomagus |
+| Kurowire | An infinite grid for your agents — place them, draw who talks to whom, and see the whole project at once | [pasevin/kurowire](https://github.com/pasevin/kurowire) | pasevin |
 
 See each source's README for the current install command.
 
