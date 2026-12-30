@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.3.0]
+
+Web preference controls — the two owner settings now render and are editable in Preferences.
+
+- **Dream Wiki section:** a dedicated `preferenceSection` (`Your preferences → Dream Wiki`,
+  `?modal=pi.chrome.me/dream-wiki`), mirroring `rcarmo.dream`'s web facet (a section drawing the preferences kit rows
+  plus the shared `ModelPicker`/`useSessionModels`). No server contract or consolidation change — only the missing web
+  facet (`web.tsx`, `messages.ts`).
+- **Journal synthesis:** a `SwitchRow` for on/off, a `ModelPicker` (`variant="rows"`) and the editable prompt, all
+  reading/writing `SynthPreference` (a `ModelChoice` + prompt) via `usePreference`. The model list comes from
+  `useSessionModels(pi, "new")` at the Pi workspace (`useWorkspace(PI_WORKSPACE)`); help text guides to Claude Haiku
+  4.5 and flags the deterministic-digest fallback while no model is chosen.
+- **Wiki target session:** a `PreferenceChoice` listing the owner's sessions by name (enumerated with `RolePlaces`
+  under Pi, session kind — the same source as the `@`-mention session picker) plus a "No target session" option,
+  writing `TargetSessionPreference` (a `SessionId`) via `usePreference`.
+- Setting any control updates the owner preference; the server's existing one-way sync persists it into the store, so
+  the nightly job and "consolidate now" pick it up. Adds `pi.chrome` to `requires` (the section renders in the
+  person's own modal route).
+
 ## [0.2.0]
 
 Milestone 2 — the wiki write (Option A hand-off to an agent turn).

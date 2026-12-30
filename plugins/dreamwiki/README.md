@@ -49,6 +49,10 @@ storage for the wiki (authoritative store) and Hindsight (semantic recall index)
 
 ## Configuration
 
+Both settings are edited in **`Your preferences → Dream Wiki`** (`?modal=pi.chrome.me/dream-wiki`): a model picker
+and on/off switch for synthesis (plus the editable prompt), and a session picker for the wiki target. Each control
+writes its owner preference; the server's one-way sync persists it into the store for the nightly job.
+
 - **Synthesis** (owner preference `viperfx.dreamwiki.synthesizer`): `{ enabled, model, prompt }`. Enabled by default;
   the model is **unset** until the owner picks one in Preferences (a `ModelChoice` needs a per-Pi provider *thing* id,
   so it cannot be a hard-coded default). Recommended model: **Claude Haiku 4.5** (`claude-haiku-4-5`); documented
