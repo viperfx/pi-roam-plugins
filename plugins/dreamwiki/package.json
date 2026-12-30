@@ -1,7 +1,7 @@
 {
 	"name": "viperfx-dreamwiki",
-	"version": "0.6.1",
-	"description": "Dream-style nightly memory consolidation: captures per-reply session signals and synthesizes a dated Markdown journal for the Tolaria wiki; recall is left to Hindsight.",
+	"version": "0.7.0",
+	"description": "Dream-style nightly memory consolidation: captures per-reply session signals and synthesizes a dated Markdown journal for the Tolaria wiki, and recalls relevant wiki passages back into agent turns from Hindsight (off by default).",
 	"keywords": [
 		"pi-roam-plugin"
 	],

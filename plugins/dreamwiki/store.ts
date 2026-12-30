@@ -7,7 +7,13 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { type ConsolidationResult, DEFAULT_SYNTH, type SynthConfig } from "./contract.ts";
+import {
+	type ConsolidationResult,
+	DEFAULT_RECALL,
+	DEFAULT_SYNTH,
+	type RecallConfig,
+	type SynthConfig,
+} from "./contract.ts";
 import type { PendingNote } from "./src/delivery.ts";
 import {
 	buildConsolidationSection,
@@ -214,6 +220,21 @@ export class SignalStore {
 	setTargetSession(session: string | null): void {
 		if (session) this.#setMeta("target_session", session);
 		else this.#db.prepare("DELETE FROM dreamwiki_meta WHERE key = ?").run("target_session");
+	}
+
+	/** The recall (read-half) config, synced from the owner preference; the off-by-default `DEFAULT_RECALL` until set. */
+	recallConfig(): RecallConfig {
+		const raw = this.#getMeta("recall_json");
+		if (!raw) return DEFAULT_RECALL;
+		try {
+			return { ...DEFAULT_RECALL, ...(JSON.parse(raw) as Partial<RecallConfig>) };
+		} catch {
+			return DEFAULT_RECALL;
+		}
+	}
+
+	setRecallConfig(config: RecallConfig): void {
+		this.#setMeta("recall_json", JSON.stringify(config));
 	}
 
 	/** Enqueues a pending wiki write (status `pending`, 0 attempts). */

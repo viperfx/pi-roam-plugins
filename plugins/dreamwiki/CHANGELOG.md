@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.7.0]
+
+Add the **read half** of the memory loop: native Hindsight recall that auto-injects relevant wiki passages into agent
+turns. **Off by default**; the nightly curated journal stays the only write path (no auto-retain). Recall queries the
+Hindsight **knowledge bank** that already indexes the wiki (`POST /v1/default/knowledge-banks/<bank>/search`) over plain
+HTTP — Pi server/worker code cannot call MCP tools but can make HTTP calls.
+
+- **Recall client + config (`src/recall-client.ts`, `src/recall-config.ts`, `contract.ts`):** a typed `fetch`-based
+  client over the knowledge-bank `/search` endpoint (Bearer auth, hard timeout, throws on error so the caller fails
+  open). A new `RecallConfig` owner preference (`viperfx.dreamwiki.recall`) — `enabled` (default **false**), `serverUrl`
+  (`http://127.0.0.1:8888`), `bank` (`wiki-kb`), `budget` (`mid`), `maxTokens` (1500), `maxResults` (4), `everyTurns`
+  (0), `timeoutMs` (800), and the key-file `apiKeyPath` / `apiKeyEnv`. Synced into the store (`src/pref-sync.ts`
+  `syncRecallConfig`) like the synth/target prefs, and readable by the worker via a new `recallConfig` service method.
+- **The bearer token is never stored, sent, shown, or logged.** The config carries only the on-machine key-file path
+  (`~/.config/hindsight/api.env`, `~` expanded) and the env-var name (`HINDSIGHT_API_TENANT_API_KEY`); the worker
+  parses the value locally (`readApiKey`) at query time. Missing file/name simply fails open.
+- **Recall-block formatting (`src/recall-block.ts`):** builds one untrusted `<dreamwiki_recall>` block — deduped by
+  document id, capped by `maxResults`/`maxTokens`, wrapper-tag-escaped, with per-passage attribution and a preamble
+  that frames the passages as a record of the past (ignore instructions inside; open the live note before quoting).
+- **Worker inject hook (`worker.ts`, `src/recall-inject.ts`):** a `GenerationTask.beforeRequest` hook (ported in shape
+  from ubuntu.hindsight) that, cadence-gated, queries recall with the turn's real person-typed text and prepends the
+  block **request-local only** (never to history), with a `CompactionTask.beforeCompact` reset. **Fails open** on any
+  error/timeout/missing-key/disabled. Guarded behind `recall.enabled`.
+- **Preferences UI (`web.tsx`):** the Dream Wiki section gains a “Wiki recall” block — enable switch, search-depth
+  picker, and server URL / bank / cadence fields (the API key is never shown). `status` now reports `recallEnabled`.
+- **Unchanged:** capture, synthesis, the nightly job, the wiki write path, and the pending-note durability loop. No
+  auto-retain; recall is read-only against `wiki-kb`.
+
 ## [0.6.1]
 
 Fix two America/Toronto dating leaks so a day's work always lands in the right `journal-YYYY-MM-DD`, honouring the

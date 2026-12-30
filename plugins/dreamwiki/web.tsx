@@ -15,7 +15,7 @@
 // `rcarmo.dream`'s `DreamSettingsPanel`, which holds `DreamService` for the same pref->store sync. `SyncStatus` reads
 // the service's `status` to surface what the store now holds, confirming the edits landed.
 
-import { Button, Field, TextArea } from "@earendil-works/elanor-react";
+import { Button, Field, Input, TextArea } from "@earendil-works/elanor-react";
 import {
 	BACKGROUND_CONTEXT,
 	defineFacet,
@@ -49,6 +49,9 @@ import { useEffect, useMemo, useState } from "react";
 import {
 	DEFAULT_SYNTH_PROMPT,
 	DreamwikiService,
+	type RecallBudget,
+	type RecallConfig,
+	RecallPreference,
 	type Status,
 	type SynthConfig,
 	SynthPreference,
@@ -96,6 +99,7 @@ function DreamWikiPreferenceSection() {
 			<RowNote>{t("sectionLead")}</RowNote>
 			<SynthSection />
 			<TargetSection />
+			<RecallSection />
 			<SyncStatus hold={hold} />
 		</div>
 	);
@@ -110,11 +114,12 @@ function SyncStatus({ hold }: { readonly hold: Hold<typeof DreamwikiService, typ
 	const { t } = useMessages(messages);
 	const [synth] = usePreference(SynthPreference);
 	const [target] = usePreference(TargetSessionPreference);
+	const [recall] = usePreference(RecallPreference);
 	const [status, setStatus] = useState<Status | null>(null);
 	const [error, setError] = useState<string | undefined>(undefined);
 	const client = hold.kind === "ready" ? hold.held.plain : undefined;
 	// Re-read on each preference edit; the server persists synchronously while the service is held, so this reflects it.
-	const prefKey = `${JSON.stringify(synth)}|${target ?? ""}`;
+	const prefKey = `${JSON.stringify(synth)}|${target ?? ""}|${JSON.stringify(recall)}`;
 
 	useEffect(() => {
 		if (!client) return;
@@ -145,6 +150,7 @@ function SyncStatus({ hold }: { readonly hold: Hold<typeof DreamwikiService, typ
 				"syncSummary",
 				status.synthModelId ?? t("syncNone"),
 				status.targetSession ? t("syncConfigured") : t("syncNone"),
+				status.recallEnabled ? t("syncRecallOn") : t("syncRecallOff"),
 			)}
 		</RowNote>
 	);
@@ -253,6 +259,101 @@ function PromptEditor({
 				</div>
 			) : null}
 		</form>
+	);
+}
+
+/** The recall (read-half) controls: enable + server URL / bank / budget / cadence. The API key is never shown here. */
+function RecallSection() {
+	const { t } = useMessages(messages);
+	const [recall, setRecall] = usePreference(RecallPreference);
+	const action = useAction();
+	const save = (patch: Partial<RecallConfig>) => void action.run((ctx) => setRecall({ ...recall, ...patch }, ctx));
+
+	// Text/number fields keep a local draft and save together; the switch and budget write immediately.
+	const [urlDraft, setUrlDraft] = useState<string | null>(null);
+	const [bankDraft, setBankDraft] = useState<string | null>(null);
+	const [cadenceDraft, setCadenceDraft] = useState<string | null>(null);
+	const urlValue = urlDraft ?? recall.serverUrl;
+	const bankValue = bankDraft ?? recall.bank;
+	const cadenceValue = cadenceDraft ?? String(recall.everyTurns);
+	const parsedCadence = Math.max(0, Math.min(1000, Math.trunc(Number(cadenceValue) || 0)));
+	const dirty =
+		(urlDraft !== null && urlDraft.trim() !== recall.serverUrl) ||
+		(bankDraft !== null && bankDraft.trim() !== recall.bank) ||
+		(cadenceDraft !== null && parsedCadence !== recall.everyTurns);
+
+	const budgetOptions: readonly ChoiceOption<string>[] = [
+		{ value: "low", label: "low" },
+		{ value: "mid", label: "mid" },
+		{ value: "high", label: "high" },
+	];
+
+	const onSave = () => {
+		const patch: Partial<RecallConfig> = {};
+		if (urlDraft?.trim()) patch.serverUrl = urlDraft.trim();
+		if (bankDraft?.trim()) patch.bank = bankDraft.trim();
+		if (cadenceDraft !== null) patch.everyTurns = parsedCadence;
+		if (Object.keys(patch).length > 0) save(patch);
+		setUrlDraft(null);
+		setBankDraft(null);
+		setCadenceDraft(null);
+	};
+
+	return (
+		<section data-dreamwiki-recall="">
+			<h3>{t("recallHeading")}</h3>
+			<RowNote>{t("recallLead")}</RowNote>
+			<RowList data={{ "data-dreamwiki-recall-rows": "" }}>
+				<SwitchRow
+					checked={recall.enabled}
+					data={{ "data-dreamwiki-recall-enabled": "" }}
+					description={t("recallEnableDescription")}
+					disabled={action.pending}
+					label={t("recallEnableLabel")}
+					onChange={(next) => save({ enabled: next })}
+				/>
+				<PreferenceChoice
+					data={{ "data-dreamwiki-recall-budget": "" }}
+					description={t("recallBudgetDescription")}
+					label={t("recallBudgetLabel")}
+					onPick={(value, ctx) => setRecall({ ...recall, budget: value as RecallBudget }, ctx)}
+					options={budgetOptions}
+					value={recall.budget}
+				/>
+			</RowList>
+			<form
+				onSubmit={(e) => {
+					e.preventDefault();
+					if (dirty) onSave();
+				}}
+				style={{ display: "grid", gap: "var(--semantic-dimension-space-padding-small)" }}
+			>
+				<Field.Root disabled={action.pending}>
+					<Field.Label>{t("recallUrlLabel")}</Field.Label>
+					<Input data-dreamwiki-recall-url="" onValueChange={setUrlDraft} type="url" value={urlValue} />
+					<Field.Description>{t("recallUrlDescription")}</Field.Description>
+				</Field.Root>
+				<Field.Root disabled={action.pending}>
+					<Field.Label>{t("recallBankLabel")}</Field.Label>
+					<Input data-dreamwiki-recall-bank="" onValueChange={setBankDraft} value={bankValue} />
+					<Field.Description>{t("recallBankDescription")}</Field.Description>
+				</Field.Root>
+				<Field.Root disabled={action.pending}>
+					<Field.Label>{t("recallCadenceLabel")}</Field.Label>
+					<Input data-dreamwiki-recall-cadence="" onValueChange={setCadenceDraft} value={cadenceValue} />
+					<Field.Description>{t("recallCadenceDescription")}</Field.Description>
+				</Field.Root>
+				{dirty ? (
+					<div>
+						<Button density="compact" disabled={action.pending} hierarchy="secondary" type="submit">
+							{t("recallSaveButton")}
+						</Button>
+					</div>
+				) : null}
+			</form>
+			<RowNote>{recall.enabled ? t("recallSavedNote") : t("recallOffNote")}</RowNote>
+			<ErrorLine text={action.error} />
+		</section>
 	);
 }
 

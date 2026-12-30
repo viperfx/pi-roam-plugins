@@ -16,6 +16,8 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import {
 	type AssistantMessage,
+	CompactionTask,
+	type ConversationId,
 	chord,
 	defineExtension,
 	GenerationTask,
@@ -23,11 +25,29 @@ import {
 	WorkerRuntime,
 } from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool, HarnessPlugins } from "@earendil-works/pi-roam/v1/worker/harness";
-import { ConsolidationResultSchema, DreamwikiService, StatusSchema } from "./contract.ts";
+import { ConsolidationResultSchema, DreamwikiService, type RecallConfig, StatusSchema } from "./contract.ts";
 import { dreamwikiPlugin } from "./plugin.ts";
+import { searchKnowledgeBank } from "./src/recall-client.ts";
+import { readApiKey } from "./src/recall-config.ts";
+import {
+	attachInjections,
+	type InjectionState,
+	messagePromptKey,
+	pruneInjectionBlocks,
+	resetOnCompaction,
+	safeRecallBlock,
+	shouldRequery,
+	stateFor,
+	userMessageText,
+} from "./src/recall-inject.ts";
 
 /** The longest excerpt kept per reply — a cheap, bounded fingerprint of the turn (mirrors Dream's 600). */
 const MAX_EXCERPT = 600;
+
+/** How long the worker caches the stored recall config before re-reading it from the service (one remote per minute). */
+const RECALL_CONFIG_TTL_MS = 60_000;
+/** Newest-first Durable entries fetched to match the request's user message to its original person-typed text. */
+const ENTRY_LOOKUP = 128;
 
 /** The assistant message's text blocks, joined and capped: the signal captured for the turn. */
 function excerptOf(message: AssistantMessage): string {
@@ -91,7 +111,7 @@ export default defineFacet((host: FacetHost<PiRoamPrincipal>) => {
 		const statusTool = defineTool({
 			name: "viperfx__dreamwiki__status",
 			description:
-				"Read memory consolidation status: pending (un-consolidated) signals, the last consolidation time, and whether model synthesis is configured. Recall of past memories is left to Hindsight (`search`) and the wiki (`search_notes`), not this plugin.",
+				"Read memory consolidation status: pending (un-consolidated) signals, the last consolidation time, whether model synthesis is configured, and whether recall auto-inject is enabled. When recall is on, relevant wiki passages are injected into your turns automatically; you can also recall explicitly via Hindsight (`search`) and the wiki (`search_notes`).",
 			parameters: obj({}),
 			structuredOutputSchema: StatusSchema,
 			replay: "safe",
@@ -99,12 +119,27 @@ export default defineFacet((host: FacetHost<PiRoamPrincipal>) => {
 				answered(await chord(async (ctx) => (await ctx.get(DreamwikiService, {})).status({}, ctx), context)),
 		});
 
+		// Recall (read-half): per-conversation request-local injection state, plus a short-lived cache of the stored
+		// recall config so the inject hook makes at most one service read per minute. Reset state on compaction.
+		const recallStates = new Map<ConversationId, InjectionState>();
+		let cachedRecall: { atMs: number; cfg: RecallConfig } | undefined;
+		const recallConfig = async (context: Parameters<typeof runtime.value.host.root>[1]): Promise<RecallConfig> => {
+			const now = Date.now();
+			if (cachedRecall && now - cachedRecall.atMs < RECALL_CONFIG_TTL_MS) return cachedRecall.cfg;
+			const cfg = await runtime.value.host.root(
+				async (ctx) => (await ctx.get(DreamwikiService, {})).recallConfig({}, ctx),
+				context,
+			);
+			cachedRecall = { atMs: now, cfg };
+			return cfg;
+		};
+
 		const extension = defineExtension({
 			name: dreamwikiPlugin.id("extension"),
 			namespace: {
 				name: "viperfx__dreamwiki",
 				description:
-					"Dream-style memory consolidation: run a consolidation now (produces the dated journal note and writes it to the wiki via the target session), report a memory-write outcome (confirm_write), or read status. Capture of session signals is automatic; recall is left to Hindsight and the wiki.",
+					"Dream-style memory consolidation: run a consolidation now (produces the dated journal note and writes it to the wiki via the target session), report a memory-write outcome (confirm_write), or read status. Capture of session signals is automatic; when recall is enabled, relevant wiki passages are auto-injected into turns (read-only, from Hindsight).",
 			},
 			tools: [consolidateTool, confirmWriteTool, statusTool],
 			hooks: [
@@ -118,6 +153,67 @@ export default defineFacet((host: FacetHost<PiRoamPrincipal>) => {
 								BACKGROUND_CONTEXT,
 							)
 							.catch(() => {});
+					},
+					// Recall inject: before a user turn, cadence-gated, query the wiki-kb and prepend an untrusted recall
+					// block to THIS request only (never to history). Fail open: any error/timeout/disabled => inject nothing.
+					async beforeRequest({ messages }, api, context) {
+						const id = api.conversationId;
+						try {
+							const cfg = await recallConfig(context);
+							if (!cfg.enabled) {
+								recallStates.delete(id);
+								return undefined;
+							}
+							const state = stateFor(recallStates, id);
+							const latest = messages.findLast((message) => message.role === "user");
+							if (latest && latest.role === "user") {
+								const latestKey = messagePromptKey(latest);
+								if (state.lastPromptKey !== latestKey) {
+									const turn = ++state.turns;
+									state.lastPromptKey = latestKey;
+									if (shouldRequery(state, turn, cfg.everyTurns)) {
+										const page = await api.entries({ order: "descending" }, ENTRY_LOOKUP, undefined, context);
+										const prompt = userMessageText(latest, page.items);
+										const apiKey = prompt ? readApiKey(cfg.apiKeyPath, cfg.apiKeyEnv) : undefined;
+										if (prompt && apiKey) {
+											const block = await safeRecallBlock(
+												prompt,
+												(query) =>
+													searchKnowledgeBank({
+														serverUrl: cfg.serverUrl,
+														bank: cfg.bank,
+														query,
+														budget: cfg.budget,
+														maxTokens: cfg.maxTokens,
+														apiKey,
+														timeoutMs: cfg.timeoutMs,
+													}),
+												{ maxResults: cfg.maxResults, maxTokens: cfg.maxTokens },
+											);
+											if (block) {
+												state.blocks.set(latestKey, block);
+												state.injectedAtTurn = turn;
+											}
+										}
+									}
+								}
+							}
+							pruneInjectionBlocks(state, messages);
+							if (context.abortSignal?.aborted) return undefined;
+							return state.blocks.size ? { messages: attachInjections(messages, state.blocks) } : undefined;
+						} catch (error) {
+							// Recall is best-effort: a failure is local to the hook; the model gets the unmodified request.
+							console.warn(
+								`[viperfx.dreamwiki] recall inject failed: ${error instanceof Error ? error.message : String(error)}`,
+							);
+							return undefined;
+						}
+					},
+				}),
+				hook(CompactionTask, {
+					beforeCompact(_compaction, api) {
+						resetOnCompaction(recallStates, api.conversationId);
+						return undefined;
 					},
 				}),
 			],

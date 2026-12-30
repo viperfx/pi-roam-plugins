@@ -40,6 +40,62 @@ export const UPGRADE_SYNTH_MODEL_ID = "claude-sonnet-5";
 export const DEFAULT_CRON = "0 2 * * *";
 export const DEFAULT_TIMEZONE = "America/Toronto";
 
+/**
+ * The recall budget passed to the Hindsight knowledge-bank `/search` endpoint: `low`/`mid`/`high` trade retrieval
+ * depth for latency (`mid` was ~85–95 ms against the live forge bank). Mirrors Hindsight's own `ReflectBudget`.
+ */
+export const RecallBudgetSchema = oneOf("low", "mid", "high");
+export type RecallBudget = Static<typeof RecallBudgetSchema>;
+
+/** The default Hindsight REST base, knowledge bank, key-file path and env var name — the live forge deployment. */
+export const DEFAULT_RECALL_SERVER_URL = "http://127.0.0.1:8888";
+export const DEFAULT_RECALL_BANK = "wiki-kb";
+export const DEFAULT_RECALL_API_KEY_PATH = "~/.config/hindsight/api.env";
+export const DEFAULT_RECALL_API_KEY_ENV = "HINDSIGHT_API_TENANT_API_KEY";
+
+/**
+ * The recall (read-half) setting: whether to auto-inject recalled wiki passages before an agent turn, and how. The
+ * bearer token is NEVER part of this config — only the on-machine file path and the env-var NAME to read it from are
+ * stored; the worker reads the value locally from that file and never puts it on the wire or in any preference/UI.
+ */
+export const RecallConfigSchema = obj({
+	/** Master switch for auto-inject. Off by default: nothing changes until the owner opts in. */
+	enabled: bool(),
+	/** Hindsight REST base (no trailing slash needed). */
+	serverUrl: str({ min: 1, max: 500 }),
+	/** The knowledge-bank id to search. */
+	bank: str({ min: 1, max: 200 }),
+	/** Search depth passed to `/search`. */
+	budget: RecallBudgetSchema,
+	/** Total recalled-text budget passed as `max_tokens`. */
+	maxTokens: int({ min: 1, max: 20_000 }),
+	/** Cap on how many passages are injected per turn. */
+	maxResults: int({ min: 1, max: 20 }),
+	/** Re-query cadence: 0 = first turn of a conversation + after compaction; N = every N user turns. */
+	everyTurns: int({ min: 0, max: 1000 }),
+	/** Hard per-query deadline in ms; on timeout, inject nothing (fail open). */
+	timeoutMs: int({ min: 1, max: 60_000 }),
+	/** The on-machine file holding the bearer token (a `KEY=value` env file). `~` is expanded to the home dir. */
+	apiKeyPath: str({ min: 1, max: 1000 }),
+	/** The env-var NAME to read from `apiKeyPath` (never the value). */
+	apiKeyEnv: str({ min: 1, max: 200 }),
+});
+export type RecallConfig = Static<typeof RecallConfigSchema>;
+
+/** Recall off by default, pointed at the live forge Hindsight `wiki-kb` knowledge bank with the plan's defaults. */
+export const DEFAULT_RECALL: RecallConfig = {
+	enabled: false,
+	serverUrl: DEFAULT_RECALL_SERVER_URL,
+	bank: DEFAULT_RECALL_BANK,
+	budget: "mid",
+	maxTokens: 1500,
+	maxResults: 4,
+	everyTurns: 0,
+	timeoutMs: 800,
+	apiKeyPath: DEFAULT_RECALL_API_KEY_PATH,
+	apiKeyEnv: DEFAULT_RECALL_API_KEY_ENV,
+};
+
 /** The synthesis setting: whether to call a model, which model (provider + id), and the editable prompt. */
 export const SynthConfigSchema = obj({
 	enabled: bool(),
@@ -94,6 +150,8 @@ export const StatusSchema = obj({
 	synthModelId: union([str(), nul()]),
 	targetSession: union([SessionId, nul()]),
 	pendingWrites: int({ min: 0 }),
+	/** Whether auto-inject recall is enabled in the stored config. */
+	recallEnabled: bool(),
 });
 export type Status = Static<typeof StatusSchema>;
 
@@ -114,6 +172,17 @@ export const TargetSessionPreference = dreamwikiPlugin.preference<string | null>
 	version: 1,
 	schema: union([SessionId, nul()]),
 	default: null,
+});
+
+/**
+ * Owner preference: the recall (read-half) config — whether and how to auto-inject recalled wiki passages before an
+ * agent turn. Owner-scoped, synced into the store so the (principal-less) worker can read it via `recallConfig`. The
+ * bearer token is never part of this preference; only the key-file path and env-var name are (see `RecallConfig`).
+ */
+export const RecallPreference = dreamwikiPlugin.preference<RecallConfig>("recall", {
+	version: 1,
+	schema: RecallConfigSchema,
+	default: DEFAULT_RECALL,
 });
 
 /**
@@ -144,5 +213,10 @@ export const DreamwikiService = dreamwikiPlugin.remote("service", {
 			obj({ confirmed: bool() }),
 		),
 		status: method(obj({}), StatusSchema),
+		/**
+		 * The stored recall config (no bearer token — only the key-file path and env-var name), read by the session
+		 * worker's inject hook each cadence to decide whether and how to recall.
+		 */
+		recallConfig: method(obj({}), RecallConfigSchema),
 	},
 });

@@ -36,12 +36,13 @@ import {
 	DEFAULT_CRON,
 	DEFAULT_TIMEZONE,
 	DreamwikiService,
+	RecallPreference,
 	SynthPreference,
 	TargetSessionPreference,
 } from "./contract.ts";
 import { dreamwikiPlugin } from "./plugin.ts";
 import { deliverPending, type SendFn } from "./src/delivery.ts";
-import { syncSynthConfig, syncTargetSession } from "./src/pref-sync.ts";
+import { syncRecallConfig, syncSynthConfig, syncTargetSession } from "./src/pref-sync.ts";
 import { resolveSessionProjects } from "./src/projects.ts";
 import { consolidationDayFor, type ResolveProjectsHook, SignalStore, type SynthesizeHook } from "./store.ts";
 import { runSynthesizer } from "./synthesizer.ts";
@@ -65,7 +66,7 @@ const SchedulerJobs = plugin("rcarmo.scheduler").registry<
 >("jobs", { version: 1 });
 
 export default defineFacet((host, self) => {
-	self.contribute(Preferences, [SynthPreference, TargetSessionPreference]);
+	self.contribute(Preferences, [SynthPreference, TargetSessionPreference, RecallPreference]);
 
 	let store: SignalStore | undefined;
 	let activeDataDir: string | undefined;
@@ -222,6 +223,7 @@ export default defineFacet((host, self) => {
 			const isPerson = principal?.kind === "person";
 			const synthPref = isPerson ? svcSelf.get(MyPreferences, { key: SynthPreference.name }) : undefined;
 			const targetPref = isPerson ? svcSelf.get(MyPreferences, { key: TargetSessionPreference.name }) : undefined;
+			const recallPref = isPerson ? svcSelf.get(MyPreferences, { key: RecallPreference.name }) : undefined;
 			const openStore = () => ensureStore(runtime.value.dataDir);
 
 			// One-way sync: persist the owner's preferences into the store so the (principal-less) nightly job and
@@ -236,6 +238,11 @@ export default defineFacet((host, self) => {
 					syncTargetSession(openStore(), readPreferenceValue(TargetSessionPreference, value));
 				});
 			}
+			if (recallPref) {
+				svcSelf.on(recallPref.current, ({ value }) => {
+					syncRecallConfig(openStore(), readPreferenceValue(RecallPreference, value));
+				});
+			}
 
 			const buildStatus = () => {
 				const s = openStore();
@@ -247,6 +254,7 @@ export default defineFacet((host, self) => {
 					synthModelId: synth.model?.model ?? null,
 					targetSession: (s.targetSession() as SessionId | null) ?? null,
 					pendingWrites: s.pendingWritesCount(),
+					recallEnabled: s.recallConfig().enabled,
 				};
 			};
 
@@ -293,6 +301,9 @@ export default defineFacet((host, self) => {
 					const confirmed = openStore().resolvePending(pendingId, ok, Date.now(), detail);
 					return { confirmed };
 				},
+				// The worker's inject hook reads the stored recall config each cadence. No bearer token crosses the wire:
+				// the config carries only the key-file path and env-var name; the worker reads the value locally.
+				recallConfig: async () => openStore().recallConfig(),
 			};
 		},
 		{

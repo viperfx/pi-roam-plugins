@@ -8,7 +8,7 @@
 // needless marker advance). Extracted here so the exact write path the subscription takes is unit-testable without a
 // server/web harness.
 
-import type { SynthConfig } from "../contract.ts";
+import type { RecallConfig, SynthConfig } from "../contract.ts";
 import type { SignalStore } from "../store.ts";
 
 /** Persist the owner's synthesis config into the store when it differs from what's stored. Returns whether it wrote. */
@@ -22,5 +22,12 @@ export function syncSynthConfig(store: SignalStore, next: SynthConfig): boolean 
 export function syncTargetSession(store: SignalStore, next: string | null): boolean {
 	if (store.targetSession() === next) return false;
 	store.setTargetSession(next);
+	return true;
+}
+
+/** Persist the owner's recall config into the store when it differs from what's stored. Returns whether it wrote. */
+export function syncRecallConfig(store: SignalStore, next: RecallConfig): boolean {
+	if (JSON.stringify(store.recallConfig()) === JSON.stringify(next)) return false;
+	store.setRecallConfig(next);
 	return true;
 }

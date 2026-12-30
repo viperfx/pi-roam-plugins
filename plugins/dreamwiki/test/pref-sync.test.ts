@@ -4,8 +4,8 @@
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import type { SynthConfig } from "../contract.ts";
-import { syncSynthConfig, syncTargetSession } from "../src/pref-sync.ts";
+import { DEFAULT_RECALL, type RecallConfig, type SynthConfig } from "../contract.ts";
+import { syncRecallConfig, syncSynthConfig, syncTargetSession } from "../src/pref-sync.ts";
 import { SignalStore } from "../store.ts";
 
 const withModel: SynthConfig = {
@@ -30,6 +30,27 @@ it("persists a changed synth config and leaves an unchanged one untouched", () =
 		const disabled: SynthConfig = { ...withModel, enabled: false, model: null };
 		assert.equal(syncSynthConfig(store, disabled), true);
 		assert.deepEqual(store.synthConfig(), disabled);
+	} finally {
+		store.close();
+	}
+});
+
+it("persists a changed recall config and leaves an unchanged one untouched", () => {
+	const store = new SignalStore(":memory:");
+	try {
+		// Default until the owner opts in.
+		assert.deepEqual(store.recallConfig(), DEFAULT_RECALL);
+		assert.equal(store.recallConfig().enabled, false);
+
+		const enabled: RecallConfig = { ...DEFAULT_RECALL, enabled: true, budget: "high", everyTurns: 5 };
+		assert.equal(syncRecallConfig(store, enabled), true);
+		assert.deepEqual(store.recallConfig(), enabled);
+
+		// Same value again: no write.
+		assert.equal(syncRecallConfig(store, { ...enabled }), false);
+
+		// The key-file path/env name are config; the bearer token is never stored.
+		assert.equal(store.recallConfig().apiKeyEnv, "HINDSIGHT_API_TENANT_API_KEY");
 	} finally {
 		store.close();
 	}
