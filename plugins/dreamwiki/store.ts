@@ -4,6 +4,8 @@
 // tests). Signals never leave the machine until a consolidated note is produced; raw per-turn excerpts are kept local
 // and pruned after 30 days, so only the synthesized journal is ever published.
 
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type ConsolidationResult, DEFAULT_SYNTH, type SynthConfig } from "./contract.ts";
 import {
@@ -61,6 +63,8 @@ export class SignalStore {
 	readonly #db: DatabaseSync;
 
 	constructor(dbPath: string) {
+		// SQLite cannot create intermediate directories; ensure the data folder exists before opening.
+		mkdirSync(dirname(dbPath), { recursive: true });
 		this.#db = new DatabaseSync(dbPath);
 		this.#db.exec("PRAGMA journal_mode = WAL");
 		this.#db.exec(`
