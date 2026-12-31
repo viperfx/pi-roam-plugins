@@ -17,8 +17,10 @@ import {
 	contribute,
 	defineFacet,
 	deny,
+	type FollowObserver,
 	forbidden,
 	type Host,
+	type JsonValue,
 	type PiRoamPrincipal,
 	type SessionId,
 	Workspace,
@@ -33,6 +35,7 @@ import {
 	BoardService,
 	type DelegateResult,
 	DOORBELL_WAIT_SECONDS,
+	ProjectBoard,
 	type ProjectTasksResult,
 	REQUEST_TIMEOUT_MS,
 	type ReplyTaskResult,
@@ -47,8 +50,9 @@ import { BoardClient } from "./src/client.ts";
 import { reconcileDeliveries, type SendFn } from "./src/deliver.ts";
 import { syncBoardConfig } from "./src/pref-sync.ts";
 import { resolveSessionProject } from "./src/projects.ts";
+import { type BoardSubscriber, SnapshotHub } from "./src/snapshots.ts";
 import { readOwnerToken, resolveTokenFilePath } from "./src/token.ts";
-import { toProjectRow } from "./src/view.ts";
+import { type ProjectTasksResult as ProjectBoardSnapshot, toProjectRow } from "./src/view.ts";
 import { wakeBot } from "./src/wake.ts";
 import { BoardStore } from "./store.ts";
 
@@ -145,6 +149,74 @@ export default defineFacet((host, self) => {
 		);
 	};
 
+	// The live Board panes and the channels they watch. Shared for the plugin's life by the ProjectBoard serve handler
+	// (adds/removes a subscriber per open pane) and the reconcile loop (pushes a fresh snapshot per viewed channel).
+	const hub = new SnapshotHub();
+
+	/** The board profile a session delegates under (`<prefix>/<session>`); the bare prefix when no session is given. */
+	const profileFor = (s: BoardStore, session?: string): string => {
+		const prefix = s.config().profilePrefix || "pi";
+		return session ? `${prefix}/${session}` : prefix;
+	};
+
+	/** The project channel (and resolved project name) a session's board lives in — the same routing `delegate` uses. */
+	const resolveSessionChannel = async (
+		s: BoardStore,
+		session: string,
+	): Promise<{ channel: string; project: string | null }> => {
+		const config = s.config();
+		const project = config.channelMode === "flat" ? null : await resolveProject(session);
+		const channel = resolveChannel({
+			mode: config.channelMode === "flat" ? "flat" : "project",
+			channel: config.channel,
+			fallbackChannel: config.fallbackChannel || config.channel,
+			project,
+		});
+		return { channel, project };
+	};
+
+	/** Reads a session's project board now: resolve its channel, list that channel (every state), map to slim rows. */
+	const fetchProjectBoard = async (s: BoardStore, session: string): Promise<ProjectTasksResult> => {
+		const { channel, project } = await resolveSessionChannel(s, session);
+		const client = clientFor(s.config());
+		const tasks = await client.listTasks({ channel, state: "all", timeoutMs: REQUEST_TIMEOUT_MS });
+		const myProfile = profileFor(s, session);
+		return { channel, project, tasks: tasks.map((task) => toProjectRow(task, myProfile)) };
+	};
+
+	/** Pushes `snapshot` to a pane's `follow` member by replacing its whole value (Chord's `[["r", value]]`). */
+	const advanceWith = (observer: FollowObserver<unknown>, snapshot: ProjectBoardSnapshot): void => {
+		// A whole-value replace op; the snapshot is plain JSON data (see `ProjectTasksResultSchema`).
+		const ops = [["r", snapshot as unknown as JsonValue]] as const;
+		observer.advance({ kind: "value", value: snapshot, ops, retired: false }, BACKGROUND_CONTEXT);
+	};
+
+	/** Lists one viewed channel once and pushes the fresh snapshot to each pane on it (per-session `isMine`). */
+	const refreshChannel = async (client: BoardClient, channel: string): Promise<void> => {
+		if (hub.subscribersOf(channel).length === 0) return;
+		const tasks = await client.listTasks({ channel, state: "all", timeoutMs: REQUEST_TIMEOUT_MS });
+		hub.publish(channel, (sub) => ({
+			channel,
+			project: sub.project,
+			tasks: tasks.map((task) => toProjectRow(task, sub.profile)),
+		}));
+	};
+
+	/**
+	 * Refreshes the snapshot of every currently-viewed channel and pushes the changes to its panes. Runs inside the
+	 * reconcile loop (no second poller); a no-op when no pane is open. Fail-open per channel: a broken channel keeps its
+	 * last snapshot and is retried next cycle (or on the next doorbell event).
+	 */
+	const refreshSnapshots = async (client: BoardClient): Promise<void> => {
+		for (const channel of hub.viewedChannels()) {
+			try {
+				await refreshChannel(client, channel);
+			} catch {
+				/* fail-open: keep the last snapshot; the next cycle (or doorbell event) retries this channel */
+			}
+		}
+	};
+
 	/**
 	 * One reconcile pass: deliver back every tracked task that has reached a terminal state, and — when reply
 	 * forwarding is enabled — forward any new worker/other replies on still-running tasks into their origin sessions.
@@ -185,6 +257,8 @@ export default defineFacet((host, self) => {
 			try {
 				const client = clientFor(config);
 				await reconcile(client, s);
+				// Reuse the same cadence to refresh the live Board panes' snapshots (viewed channels only; a no-op when none).
+				await refreshSnapshots(client);
 				s.setLastError(null);
 				const page = await client.inboxEvents({ after: s.cursor(), waitSeconds: DOORBELL_WAIT_SECONDS });
 				if (page.cursor) s.setCursor(page.cursor);
@@ -236,11 +310,6 @@ export default defineFacet((host, self) => {
 				if (!s.config().enabled) {
 					throw forbidden("viperfx.board: board integration is off (enable it in Preferences → Board).");
 				}
-			};
-
-			const profileFor = (s: BoardStore, session?: string): string => {
-				const prefix = s.config().profilePrefix || "pi";
-				return session ? `${prefix}/${session}` : prefix;
 			};
 
 			const toSummary = (t: {
@@ -475,22 +544,10 @@ export default defineFacet((host, self) => {
 				listProjectTasks: async ({ session }): Promise<ProjectTasksResult> => {
 					const s = openStore();
 					requireEnabled(s);
-					const config = s.config();
 					// The project-scoped channel the session's tasks live in — the same routing `delegate` uses, so the pane
 					// shows exactly what this project delegated. Fail-open: resolveProject returns null on any error, so the
-					// view falls back to the flat/fallback channel rather than failing.
-					const project = config.channelMode === "flat" ? null : await resolveProject(session);
-					const channel = resolveChannel({
-						mode: config.channelMode === "flat" ? "flat" : "project",
-						channel: config.channel,
-						fallbackChannel: config.fallbackChannel || config.channel,
-						project,
-					});
-					const client = clientFor(config);
-					// List the exact project channel (every state); deliver-back is id-based, so nothing here mutates.
-					const tasks = await client.listTasks({ channel, state: "all", timeoutMs: REQUEST_TIMEOUT_MS });
-					const myProfile = profileFor(s, session);
-					return { channel, project, tasks: tasks.map((task) => toProjectRow(task, myProfile)) };
+					// view falls back to the flat/fallback channel rather than failing. The poll FALLBACK path for the pane.
+					return fetchProjectBoard(s, session);
 				},
 
 				status: async (): Promise<Status> => {
@@ -509,6 +566,53 @@ export default defineFacet((host, self) => {
 		},
 		{
 			// Workers and servers may use the board tools; persons only as the machine owner (for status + the pref sync).
+			admit: (params, principal, admitSelf) => {
+				if (principal?.kind === "worker" || principal?.kind === "server") return constant(allow({}));
+				if (principal === undefined) return constant(deny("viperfx.board: authentication required"));
+				return admitOwner(params, principal, admitSelf);
+			},
+		},
+	);
+
+	// The read-only, reactively-pushed project board the pane subscribes to. One object per session (Chord dedups by
+	// params), so one `hub` subscriber per open pane. The `board` member FOLLOWS an in-memory snapshot the reconcile
+	// loop refreshes for every viewed channel; the pane re-renders the instant it changes, with no web-side poll timer.
+	host.serve(
+		ProjectBoard,
+		({ session }, _principal, _admitted, svcSelf) => {
+			const runtime = svcSelf.registry(ServerRuntime);
+			const openStore = () => ensureStore(runtime.value.dataDir);
+			const board = svcSelf.follow(async (observer) => {
+				const s = openStore();
+				// Gated off: the pane shows "disabled" and never reads this; publish an empty value and DON'T subscribe, so
+				// the loop polls nothing. The web holds this remote only while enabled, so enabling re-activates the follow.
+				if (!s.config().enabled) {
+					return { value: { channel: "", project: null, tasks: [] } as ProjectTasksResult, detach: () => {} };
+				}
+				// Read an initial snapshot inline so the pane paints at once; fail-open to the resolved channel + empty tasks
+				// (the pane's poll fallback then covers it until the next reconcile pass fills the snapshot).
+				let initial: ProjectTasksResult;
+				try {
+					initial = await fetchProjectBoard(s, session);
+				} catch {
+					const { channel, project } = await resolveSessionChannel(s, session);
+					initial = { channel, project, tasks: [] };
+				}
+				const subscriber: BoardSubscriber = {
+					session,
+					channel: initial.channel,
+					project: initial.project,
+					profile: profileFor(s, session),
+					last: initial,
+					notify: (snapshot) => advanceWith(observer, snapshot),
+				};
+				const unsubscribe = hub.add(subscriber);
+				return { value: initial, detach: unsubscribe };
+			});
+			return { board };
+		},
+		{
+			// Owner-only, as `BoardService`: the live view reads the owner's board with the owner token.
 			admit: (params, principal, admitSelf) => {
 				if (principal?.kind === "worker" || principal?.kind === "server") return constant(allow({}));
 				if (principal === undefined) return constant(deny("viperfx.board: authentication required"));

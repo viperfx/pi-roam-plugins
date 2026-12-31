@@ -46,11 +46,17 @@ channel.
 - **Grouped by state**: **Ready**, **Claimed** (with the bot and the claim lease / age), and **Completed & failed**
   (with the bot and a result snippet, newest first). Each row shows the bot and a relative age; tasks **this session**
   delegated are highlighted with an accent edge.
-- **Polled** every ~5 s while the pane is shown, paused while the page/tab is hidden. It is an on-demand read
-  (`BoardService.listProjectTasks({ session })`) — it does **not** add a background poller, and reactive push is left
-  to a later change.
+- **Live by server push** — the pane subscribes to a reactive remote (`ProjectBoard({ session })`, one state member
+  `board`) that the server refreshes **inside the existing deliver-back loop**: each cycle (and on every doorbell
+  event) the loop polls only the channels a pane is currently viewing and pushes the fresh snapshot, so the pane
+  re-renders the instant something changes, with **no web-side poll timer** and **no second server poller**. An idle
+  Pi with no open pane costs nothing extra.
+- **Poll fallback** — while the reactive subscription is not ready (loading / unavailable / failed), the pane falls
+  back to polling `BoardService.listProjectTasks({ session })` every ~5 s (paused while the tab is hidden) so it
+  **always** shows data; once the subscription is live the timer stops.
 - **Read-only**: no claim/cancel from the pane — delegating and working the queue stay with the tools. Gated behind
-  **Enabled**; if the board is unreachable it shows a quiet notice and keeps the last snapshot (never throws).
+  **Enabled**; if the board is unreachable the reactive member keeps its last snapshot (the fallback shows a quiet
+  notice), never throws.
 - Empty state: “No tasks in `work/<project>` yet — delegate one.”
 
 ## Two-way follow-ups

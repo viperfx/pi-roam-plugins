@@ -7,5 +7,5 @@ import { plugin } from "@earendil-works/pi-roam/v1/web";
 /** The plugin's names on the page: the Board side entry's token (no piece of its own, so a token of `undefined`). */
 const boardWeb = plugin("viperfx.board");
 
-/** The Board pane, a side entry of `SessionParts`: this session's project's live board (polled while shown). */
+/** The Board pane, a side entry of `SessionParts`: this session's project's live board (reactively pushed). */
 export const BoardPane = boardWeb.sidePart<undefined>("pane");

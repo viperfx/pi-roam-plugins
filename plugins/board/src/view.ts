@@ -40,6 +40,13 @@ export interface ProjectTaskRow {
 	readonly isMine: boolean;
 }
 
+/** The live, project-scoped board the pane shows: the resolved channel, the project name (or `null`), and its tasks. */
+export interface ProjectTasksResult {
+	readonly channel: string;
+	readonly project: string | null;
+	readonly tasks: readonly ProjectTaskRow[];
+}
+
 /** The three buckets the pane groups tasks into. */
 export type TaskGroup = "ready" | "claimed" | "done";
 

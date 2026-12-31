@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.8.0]
+
+The Board pane now updates **live by server push** instead of a ~5 s poll timer: a reactive, subscribable remote the
+server refreshes inside the existing deliver-back loop.
+
+- **New read-only remote `ProjectBoard({ session })`** (`contract.ts`) with one reactive state member
+  `board: ProjectTasksResult` (the same shape `listProjectTasks` returns). The server serves it with `self.follow`: a
+  per-session subscriber is added to an in-memory `SnapshotHub` on activation and removed (`detach`) when the pane
+  closes, and the member's value is replaced whole (`observer.advance({ ops: [["r", snapshot]] })`) whenever the
+  snapshot changes. Owner-only admission, same gate as `BoardService`.
+- **One poller, reused.** The deliver-back reconcile loop calls `refreshSnapshots` each cycle (and on every doorbell
+  event): it polls **only the channels a pane is currently viewing** (`SnapshotHub.viewedChannels()`), lists each one
+  once, and pushes the fresh snapshot to each of that channel's panes with that pane's own `isMine`. An idle Pi with
+  no open pane costs nothing extra; no second/background poller was added.
+- **Change-gated push.** A snapshot is pushed to a pane only when it actually changed (`sameProjectTasks` /
+  `sameProjectTaskRow`), so an unchanged board sends nothing.
+- **Web: subscribe, don't poll.** `board-pane.tsx` now holds `ProjectBoard({ session })` and renders its pushed value
+  with no `setInterval`. It keeps holding `BoardService` to keep the preference → store sync alive **and** as a
+  **poll FALLBACK**: while the reactive member is not ready (loading / unavailable / failed), it polls
+  `listProjectTasks` every ~5 s so the pane always shows data; once the subscription is live the timer stops. The
+  reactive hold is taken only while enabled, so toggling the Board on re-activates the subscription.
+- **No behaviour change** to delegate / wake / deliver-back / reply forwarding / `reply_to_task`. `listProjectTasks`
+  is unchanged (now the fallback read); the grouping/rendering in `src/view.ts` is unchanged.
+- Unit tests cover the snapshot diffing and the subscribed-channel tracking + change-gated publish (`SnapshotHub`).
+- **Needs live-Pi verification:** the `self.follow` member render in the pane, and that a third-party plugin's
+  `host.serve` reactive `state` member reaches the pane via `useHeld(ProjectBoard, { session }, ["board"])`.
+
 ## [0.7.0]
 
 Two-way **follow-ups** on a delegated task: reply to a bot after delegating — even after the task completed — and the

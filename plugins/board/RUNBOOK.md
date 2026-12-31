@@ -78,7 +78,7 @@ The board is **pull-only** — it never pushes. The bot is woken by our webhook
 (idle workers are "your own infrastructure"); Roam learns of completion because
 its plugin is a persistent server that polls.
 
-## Board pane (live view, v0.6.0)
+## Board pane (live view, reactive since v0.8.0)
 
 A read-only side panel beside the session transcript listing **this project's**
 board tasks. Open it from the session area's **"+"** menu ("Board"); it is a side
@@ -89,13 +89,24 @@ project and shows that project's channel (the same channel `delegate` posts to).
 - Groups: **Ready** / **Claimed** (bot + lease/age) / **Completed & failed** (bot
   + result snippet, newest first). Rows this session delegated get an accent edge
   (`isMine`, matched by the session's board profile against the task creator).
-- Polls `BoardService.listProjectTasks({ session })` every ~5 s while shown,
-  paused while the page is hidden. **No extra background poller** — it is an
-  on-demand read; reactive push is a later PR.
+- **Live by server push (v0.8.0).** The pane subscribes to `ProjectBoard({ session })`,
+  a reactive remote with one state member `board`. The server refreshes it
+  **inside the existing deliver-back loop** (`refreshSnapshots`): each reconcile
+  cycle and every doorbell event, the loop polls **only the channels a pane is
+  currently viewing** (`SnapshotHub.viewedChannels()`), lists each once, and
+  pushes the new snapshot to that channel's panes (each with its own `isMine`),
+  but only when it changed (`sameProjectTasks`). **No web-side timer and no
+  second server poller** — an idle Pi with no open pane polls nothing extra.
+- **Poll fallback.** While the reactive subscription is not ready (loading /
+  unavailable / failed), the pane falls back to polling
+  `BoardService.listProjectTasks({ session })` every ~5 s (paused while hidden)
+  so it always shows data; the timer stops once the subscription is live. The
+  reactive hold is taken only while **Enabled**, so enabling re-activates it.
 - Read-only (no claim/cancel here — that stays with the tools), gated behind
-  **Enabled**, **fail-open** (unreachable board → quiet notice, keeps the last
-  snapshot). The `claimUntil` lease is read best-effort from the board's task view
-  and may be blank until confirmed against a live board.
+  **Enabled**, **fail-open** (unreachable board → reactive keeps its last
+  snapshot; the fallback shows a quiet notice). The `claimUntil` lease is read
+  best-effort from the board's task view and may be blank until confirmed
+  against a live board.
 
 ## Add a bot
 

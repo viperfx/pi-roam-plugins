@@ -211,6 +211,24 @@ export const ProjectTasksResultSchema = obj({
 });
 export type ProjectTasksResult = Static<typeof ProjectTasksResultSchema>;
 
+/**
+ * A second, READ-ONLY remote scoped to one session: the live, project-scoped board the Board pane shows, pushed
+ * reactively. Its single state member `board` is the same `ProjectTasksResult` `listProjectTasks` returns; the server
+ * follows an in-memory snapshot that the deliver-back reconcile loop refreshes for every currently-viewed channel
+ * (and on each doorbell event), so the pane re-renders the instant the snapshot changes — no web-side poll timer.
+ * Kept separate from `BoardService` so the write surface and the read-only live view have separate admission. The
+ * pane also still holds `BoardService` (to keep the preference -> store sync alive and as a poll FALLBACK when this
+ * reactive member is not ready). Owner-only, like `BoardService`.
+ */
+export const ProjectBoard = boardPlugin.remote("project-board", {
+	version: 1,
+	params: { session: SessionId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: { board: ProjectTasksResultSchema },
+	methods: {},
+});
+
 /** The plugin's current state, for the tools and the Preferences pane. */
 export const StatusSchema = obj({
 	enabled: bool(),

@@ -1,22 +1,32 @@
 // The Board pane: a side entry of a session view (`SessionParts`) showing THIS session's project's live board,
-// read-only. It holds `BoardService` as the machine owner (the same hold the Preferences pane uses, which also keeps
-// the server's preference -> store sync alive) and polls `listProjectTasks({ session })` every ~5 s while the pane is
-// shown, pausing while the page is hidden. It never mutates: no claim/cancel from here (that is the worker tools').
-// Fail-open: an unreachable board shows a quiet notice and the poll keeps retrying; nothing throws.
+// read-only. It SUBSCRIBES to `ProjectBoard({ session })`, a reactive remote the server pushes to: the deliver-back
+// reconcile loop refreshes the snapshot for every viewed channel each cycle (and on each doorbell event), so the pane
+// re-renders live with NO web-side poll timer. It also holds `BoardService` to keep the server's preference -> store
+// sync alive (as the Preferences pane does) and as a poll FALLBACK: while the reactive member is not ready (loading /
+// unavailable / failed), it polls `listProjectTasks({ session })` every ~5 s so the pane always shows data. It never
+// mutates: no claim/cancel from here (that is the worker tools'). Fail-open throughout; nothing throws.
 
 import { BACKGROUND_CONTEXT, type SessionId } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, RowNote, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import type { SidePartProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ReactNode, useEffect, useState } from "react";
-import { BoardPreference, BoardService, type ProjectTaskRow, type ProjectTasksResult } from "./contract.ts";
+import {
+	BoardPreference,
+	BoardService,
+	ProjectBoard,
+	type ProjectTaskRow,
+	type ProjectTasksResult,
+} from "./contract.ts";
 import { messages } from "./messages.ts";
 import { formatDuration, groupProjectTasks } from "./src/view.ts";
 
-/** How often the pane re-reads the project board while it is shown (ms). */
+/** How often the FALLBACK poll re-reads the project board while the reactive member is not ready (ms). */
 const POLL_MS = 5_000;
 /** The service state is empty; the hold follows no member (holding it activates the server's pref -> store sync). */
 const NO_READS = [] as const;
+/** The reactive member the pane follows: the pushed project board. */
+const BOARD_READS = ["board"] as const;
 
 /** The pane for `session`, keyed by it so nothing from one session's board leaks into another's. */
 export function BoardPaneView({ session }: SidePartProps<undefined>) {
@@ -26,14 +36,22 @@ export function BoardPaneView({ session }: SidePartProps<undefined>) {
 function BoardPaneBody({ session }: { readonly session: SessionId }) {
 	const { t } = useMessages(messages);
 	const [config] = usePreference(BoardPreference);
-	const hold = useHeld(BoardService, {}, NO_READS);
-	const client = hold.kind === "ready" ? hold.held.plain : undefined;
-	const [data, setData] = useState<ProjectTasksResult | null>(null);
-	const [error, setError] = useState<string | undefined>(undefined);
 	const enabled = config.enabled;
+	// Holding BoardService keeps the server's preference -> store sync alive and is the poll fallback's client.
+	const svcHold = useHeld(BoardService, {}, NO_READS);
+	// The reactive, server-pushed board. Held only while enabled, so enabling re-activates the server-side follow.
+	const boardHold = useHeld(ProjectBoard, enabled ? { session } : undefined, BOARD_READS);
+	const reactive = boardHold.kind === "ready" ? boardHold.held.data.board : undefined;
+	const reactiveReady = reactive !== undefined;
 
+	const client = svcHold.kind === "ready" ? svcHold.held.plain : undefined;
+	const [polled, setPolled] = useState<ProjectTasksResult | null>(null);
+	const [pollError, setPollError] = useState<string | undefined>(undefined);
+
+	// Poll FALLBACK: runs only while the reactive member is not ready (so a working subscription has no timer), pausing
+	// while the page is hidden. Fail-open: an unreachable board sets an error but keeps the last snapshot showing.
 	useEffect(() => {
-		if (!client || !enabled) return;
+		if (!client || !enabled || reactiveReady) return;
 		let cancelled = false;
 		let inFlight = false;
 		const tick = async () => {
@@ -42,11 +60,11 @@ function BoardPaneBody({ session }: { readonly session: SessionId }) {
 			try {
 				const next = await client.listProjectTasks({ session }, BACKGROUND_CONTEXT);
 				if (!cancelled) {
-					setData(next);
-					setError(undefined);
+					setPolled(next);
+					setPollError(undefined);
 				}
 			} catch (err) {
-				if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+				if (!cancelled) setPollError(err instanceof Error ? err.message : String(err));
 			} finally {
 				inFlight = false;
 			}
@@ -62,7 +80,7 @@ function BoardPaneBody({ session }: { readonly session: SessionId }) {
 			clearInterval(id);
 			document.removeEventListener("visibilitychange", onVisible);
 		};
-	}, [client, session, enabled]);
+	}, [client, session, enabled, reactiveReady]);
 
 	if (!enabled)
 		return (
@@ -70,23 +88,22 @@ function BoardPaneBody({ session }: { readonly session: SessionId }) {
 				<RowNote data={{ "data-board-pane": "disabled" }}>{t("paneDisabled")}</RowNote>
 			</Shell>
 		);
-	if (hold.kind === "unavailable")
+	// Owner-only: the reactive hold (while enabled) says whether this person may see the board.
+	if (boardHold.kind === "unavailable")
 		return (
 			<Shell>
-				<RowNote data={{ "data-board-pane": "unavailable" }}>{hold.why ?? t("syncOwnerOnly")}</RowNote>
+				<RowNote data={{ "data-board-pane": "unavailable" }}>{boardHold.why ?? t("syncOwnerOnly")}</RowNote>
 			</Shell>
 		);
-	if (hold.kind === "failed")
-		return (
-			<Shell>
-				<ErrorLine text={hold.error} />
-			</Shell>
-		);
-	if (data === null) {
-		if (error !== undefined)
+	// Reactive subscription is live: trust it, no poll running. (A failed/loading reactive hold falls through to the
+	// poll fallback below rather than hard-failing, so the pane always shows data.)
+	if (reactiveReady) return <Board data={reactive} error={undefined} />;
+	// Fallback: whatever the poll has read so far.
+	if (polled === null) {
+		if (pollError !== undefined)
 			return (
 				<Shell>
-					<ErrorLine text={t("paneError", error)} />
+					<ErrorLine text={t("paneError", pollError)} />
 				</Shell>
 			);
 		return (
@@ -95,7 +112,7 @@ function BoardPaneBody({ session }: { readonly session: SessionId }) {
 			</Shell>
 		);
 	}
-	return <Board data={data} error={error} />;
+	return <Board data={polled} error={pollError} />;
 }
 
 /** The pane's padded, scrollable frame. */

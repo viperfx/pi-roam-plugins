@@ -37,8 +37,8 @@ export default defineFacet((_host, self) => {
 		icon: TaskAltIcon,
 		component: BoardPreferenceSection,
 	});
-	// The Board pane: a session-scoped side entry showing this session's project's live board (read-only, polled).
-	// Added from a session area's "+" menu, like the built-in Terminals / Files / Changes panes.
+	// The Board pane: a session-scoped side entry showing this session's project's live board (read-only, reactively
+	// pushed by the server). Added from a session area's "+" menu, like the built-in Terminals / Files / Changes panes.
 	self.contribute(SessionParts, [
 		sidePart({
 			token: BoardPane,
