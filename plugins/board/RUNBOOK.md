@@ -57,6 +57,25 @@ The board is **pull-only** — it never pushes. The bot is woken by our webhook
 (idle workers are "your own infrastructure"); Roam learns of completion because
 its plugin is a persistent server that polls.
 
+## Board pane (live view, v0.6.0)
+
+A read-only side panel beside the session transcript listing **this project's**
+board tasks. Open it from the session area's **"+"** menu ("Board"); it is a side
+entry of the session view (`SessionParts` + `sidePart`, like Terminals / Files /
+Changes). Session-scoped by construction: it resolves the session to its Roam
+project and shows that project's channel (the same channel `delegate` posts to).
+
+- Groups: **Ready** / **Claimed** (bot + lease/age) / **Completed & failed** (bot
+  + result snippet, newest first). Rows this session delegated get an accent edge
+  (`isMine`, matched by the session's board profile against the task creator).
+- Polls `BoardService.listProjectTasks({ session })` every ~5 s while shown,
+  paused while the page is hidden. **No extra background poller** — it is an
+  on-demand read; reactive push is a later PR.
+- Read-only (no claim/cancel here — that stays with the tools), gated behind
+  **Enabled**, **fail-open** (unreachable board → quiet notice, keeps the last
+  snapshot). The `claimUntil` lease is read best-effort from the board's task view
+  and may be blank until confirmed against a live board.
+
 ## Add a bot
 
 Two steps, **no code or deploy** (the plugin reads everything generically).

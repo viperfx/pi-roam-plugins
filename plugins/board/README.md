@@ -28,6 +28,25 @@ executor-app bridge) is a separate piece.
   session that does board work itself.
 - **Know the roster** — `list_bots` returns each bot's purpose and how to task it, so an agent can pick the right `bot`
   before delegating.
+- **Watch the board live** — a read-only **Board pane** beside the session transcript lists this project's board tasks
+  (see below).
+
+## Board pane (live, project-scoped)
+
+A read-only side panel, beside the session transcript, that lists **this project's** board tasks live. Add it from a
+session area's **"+"** menu (it is a side entry of the session view, like the built-in Terminals / Files / Changes
+panes); it is session-scoped by construction — it resolves the session to its Roam project and shows that project's
+channel.
+
+- **Grouped by state**: **Ready**, **Claimed** (with the bot and the claim lease / age), and **Completed & failed**
+  (with the bot and a result snippet, newest first). Each row shows the bot and a relative age; tasks **this session**
+  delegated are highlighted with an accent edge.
+- **Polled** every ~5 s while the pane is shown, paused while the page/tab is hidden. It is an on-demand read
+  (`BoardService.listProjectTasks({ session })`) — it does **not** add a background poller, and reactive push is left
+  to a later change.
+- **Read-only**: no claim/cancel from the pane — delegating and working the queue stay with the tools. Gated behind
+  **Enabled**; if the board is unreachable it shows a quiet notice and keeps the last snapshot (never throws).
+- Empty state: “No tasks in `work/<project>` yet — delegate one.”
 
 ## How it talks to the board (auth)
 

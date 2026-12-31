@@ -49,5 +49,20 @@ export const messages = boardPlugin.messages({
 		syncOwnerOnly: "Only the machine owner can configure the board.",
 
 		saveFailed: "Couldn't save the setting.",
+
+		paneTitle: "Board",
+		paneDisabled: "Board integration is off. Turn it on in Preferences → Board.",
+		paneLoading: "Reading this project's board…",
+		paneError: (message: string) => `Couldn't reach the board: ${message}`,
+		paneStale: "Can't reach the board right now — showing the last snapshot.",
+		paneHeader: (project: string) => `${project} — board`,
+		paneHeaderNoProject: "Board",
+		paneEmpty: (channel: string) => `No tasks in ${channel} yet — delegate one.`,
+		groupReady: "Ready",
+		groupClaimed: "Claimed",
+		groupDone: "Completed & failed",
+		ageAgo: (age: string) => `${age} ago`,
+		leaseLeft: (left: string) => `${left} left`,
+		leaseExpired: "lease expired",
 	},
 });

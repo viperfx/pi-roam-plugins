@@ -19,6 +19,8 @@ export interface BoardTask {
 	readonly result: string | null;
 	readonly reason: string | null;
 	readonly epoch: number;
+	/** When the current claim's lease expires (ISO), or `null` when the task is unclaimed / the board omits it. */
+	readonly claimUntil: string | null;
 	/** The task creator's board actor (the delegating profile, e.g. `local:user:viperfx+pi/<session>`); `""` if absent. */
 	readonly creator: string;
 }
@@ -76,7 +78,16 @@ function toTask(message: {
 	labels?: Record<string, string>;
 	createdAt: string;
 	by?: { actor?: string } | null;
-	task?: { state?: string; result?: string | null; reason?: string | null; epoch?: number } | null;
+	task?: {
+		state?: string;
+		result?: string | null;
+		reason?: string | null;
+		epoch?: number;
+		// The board may carry the live claim lease under a few shapes; read best-effort and tolerate its absence.
+		until?: string | null;
+		claim?: { until?: string | null } | null;
+		claimUntil?: string | null;
+	} | null;
 }): BoardTask {
 	return {
 		id: String(message.id),
@@ -89,6 +100,7 @@ function toTask(message: {
 		result: message.task?.result ?? null,
 		reason: message.task?.reason ?? null,
 		epoch: message.task?.epoch ?? 0,
+		claimUntil: message.task?.claim?.until ?? message.task?.claimUntil ?? message.task?.until ?? null,
 		creator: message.by?.actor ?? "",
 	};
 }

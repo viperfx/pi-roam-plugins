@@ -1,6 +1,6 @@
 {
 	"name": "viperfx-board",
-	"version": "0.5.0",
+	"version": "0.6.0",
 	"description": "Delegate a task to the self-hosted Vercel Board (forge) from a Roam session and get the bot's result delivered back in-session. Server-side HTTP to the board with the local owner token; off by default.",
 	"keywords": [
 		"pi-roam-plugin"
@@ -8,7 +8,8 @@
 	"license": "MIT",
 	"type": "module",
 	"exports": {
-		"./contract": "./contract.ts"
+		"./contract": "./contract.ts",
+		"./contract.web": "./contract.web.ts"
 	},
 	"engines": {
 		"node": ">=26.15.1"

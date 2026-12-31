@@ -19,8 +19,11 @@ import {
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import { preferenceSection, usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
+import { SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useState } from "react";
+import { BoardPaneView } from "./board-pane.tsx";
 import { type BoardConfig, BoardPreference, BoardService, type Status } from "./contract.ts";
+import { BoardPane } from "./contract.web.ts";
 import { messages } from "./messages.ts";
 
 /** The service state is empty, so the hold follows no member — holding it is purely to activate the server's sync. */
@@ -34,6 +37,20 @@ export default defineFacet((_host, self) => {
 		icon: TaskAltIcon,
 		component: BoardPreferenceSection,
 	});
+	// The Board pane: a session-scoped side entry showing this session's project's live board (read-only, polled).
+	// Added from a session area's "+" menu, like the built-in Terminals / Files / Changes panes.
+	self.contribute(SessionParts, [
+		sidePart({
+			token: BoardPane,
+			title: messages.message("paneTitle"),
+			icon: TaskAltIcon,
+			component: BoardPaneView,
+			// Delegation happens beside the transcript; the board sits there too, the transcript keeping most height.
+			placement: "beside",
+			// Re-mounting re-reads the board and drops the last snapshot; keep it mounted while another view shows.
+			keepMounted: true,
+		}),
+	]);
 });
 
 function BoardPreferenceSection() {

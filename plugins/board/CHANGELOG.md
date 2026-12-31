@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.6.0]
+
+A live, project-scoped **Board pane** inside Roam: a read-only side panel, beside the session transcript, that lists
+this project's board tasks live.
+
+- **Surface — a session side pane** (`SessionParts` + `sidePart` from `@earendil-works/pi-roam/v1/web/transcript`, the
+  same mechanism as the built-in Terminals / Files / Changes panes). It is added from a session area's "+" menu and is
+  inherently session-scoped: its component receives the `session` prop and resolves it to the project whose board it
+  shows. `plugin.json#requires` now lists `pi.transcript`. The Preferences section is unchanged.
+- **Data — Phase A polling.** A new read-only `BoardService.listProjectTasks({ session })` method resolves the
+  session's project channel (the same routing `delegate` uses), lists that channel's tasks over the board, and returns
+  slim rows (`id`, `channel`, `text`, `state`, `bot`, `claimUntil`, `resultSnippet`, `createdAt`, `isMine`). The pane
+  polls it every ~5 s while shown and pauses while the page is hidden — **no new background poller**; reactive push is
+  deferred to a later PR.
+- **The view** groups tasks into **Ready** / **Claimed** (bot + lease/age) / **Completed & failed** (bot + result
+  snippet, newest first), shows the bot and a relative age per task, and highlights the tasks this session delegated
+  (`isMine`). Empty state: “No tasks in `<channel>` yet — delegate one.”
+- **Read-only and fail-open.** No claim/cancel from the pane (that stays with the worker tools). An unreachable board
+  shows a quiet notice and keeps the last snapshot; nothing throws. Gated behind the existing **enabled** preference.
+- Pure shaping (`src/view.ts`: slim-task mapping, `isMine`, state grouping, duration format) is unit-tested.
+
 ## [0.5.0]
 
 Per-project scoped channels: a delegated task is routed to its Roam project's own channel instead of one flat queue.

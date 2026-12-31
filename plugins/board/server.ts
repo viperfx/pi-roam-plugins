@@ -33,6 +33,7 @@ import {
 	BoardService,
 	type DelegateResult,
 	DOORBELL_WAIT_SECONDS,
+	type ProjectTasksResult,
 	REQUEST_TIMEOUT_MS,
 	type Status,
 	type TaskDetail,
@@ -46,6 +47,7 @@ import { reconcileDeliveries, type SendFn } from "./src/deliver.ts";
 import { syncBoardConfig } from "./src/pref-sync.ts";
 import { resolveSessionProject } from "./src/projects.ts";
 import { readOwnerToken, resolveTokenFilePath } from "./src/token.ts";
+import { toProjectRow } from "./src/view.ts";
 import { wakeBot } from "./src/wake.ts";
 import { BoardStore } from "./store.ts";
 
@@ -429,6 +431,27 @@ export default defineFacet((host, self) => {
 						profile: profileFor(s, session),
 					});
 					return { taskId: id, state: "failed" };
+				},
+
+				listProjectTasks: async ({ session }): Promise<ProjectTasksResult> => {
+					const s = openStore();
+					requireEnabled(s);
+					const config = s.config();
+					// The project-scoped channel the session's tasks live in — the same routing `delegate` uses, so the pane
+					// shows exactly what this project delegated. Fail-open: resolveProject returns null on any error, so the
+					// view falls back to the flat/fallback channel rather than failing.
+					const project = config.channelMode === "flat" ? null : await resolveProject(session);
+					const channel = resolveChannel({
+						mode: config.channelMode === "flat" ? "flat" : "project",
+						channel: config.channel,
+						fallbackChannel: config.fallbackChannel || config.channel,
+						project,
+					});
+					const client = clientFor(config);
+					// List the exact project channel (every state); deliver-back is id-based, so nothing here mutates.
+					const tasks = await client.listTasks({ channel, state: "all", timeoutMs: REQUEST_TIMEOUT_MS });
+					const myProfile = profileFor(s, session);
+					return { channel, project, tasks: tasks.map((task) => toProjectRow(task, myProfile)) };
 				},
 
 				status: async (): Promise<Status> => {

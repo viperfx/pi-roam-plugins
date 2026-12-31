@@ -173,6 +173,34 @@ export const ClaimResultSchema = obj({ taskId: str(), state: str(), until: str()
 /** A complete/fail outcome. */
 export const WriteResultSchema = obj({ taskId: str(), state: str() });
 
+/** One task as the live Board pane draws it: the slim, project-scoped row `listProjectTasks` returns (see `src/view.ts`). */
+export const ProjectTaskRowSchema = obj({
+	id: str(),
+	channel: str(),
+	text: str(),
+	state: str(),
+	/** The target bot from the `bot=` label, `null` when none. */
+	bot: union([str(), nul()]),
+	/** The claim lease expiry (ISO) for a claimed task, else `null`. */
+	claimUntil: union([str(), nul()]),
+	/** A short snippet of the result (completed) or reason (failed); `null` while the task is still running/queued. */
+	resultSnippet: union([str(), nul()]),
+	createdAt: str(),
+	/** Whether THIS session delegated the task (its board profile created it). */
+	isMine: bool(),
+});
+export type ProjectTaskRow = Static<typeof ProjectTaskRowSchema>;
+
+/** The live, project-scoped board the pane shows: the resolved channel, the project name (or `null`), and its tasks. */
+export const ProjectTasksResultSchema = obj({
+	/** The exact channel the tasks were listed from (`<channel>/<project-slug>` in per-project mode, else the fallback). */
+	channel: str(),
+	/** The session's resolved Roam project name, `null` for a scratch session or in flat mode. */
+	project: union([str(), nul()]),
+	tasks: arr(ProjectTaskRowSchema),
+});
+export type ProjectTasksResult = Static<typeof ProjectTasksResultSchema>;
+
 /** The plugin's current state, for the tools and the Preferences pane. */
 export const StatusSchema = obj({
 	enabled: bool(),
@@ -218,6 +246,13 @@ export const BoardService = boardPlugin.remote("service", {
 			WriteResultSchema,
 		),
 		failTask: method(obj({ id: str({ min: 1, max: 100 }), reason: str({ min: 1, max: 2000 }) }), WriteResultSchema),
+		/**
+		 * The live, project-scoped board for `session`: resolves the session's project channel (the same routing
+		 * `delegate` uses), lists that channel's tasks (every state) over the board, and maps them to slim rows. A
+		 * read-only, on-demand read the Board pane polls; it adds no background poller. Fail-open callers treat an error
+		 * as a transient board-unreachable (the pane shows a quiet notice and keeps polling).
+		 */
+		listProjectTasks: method(obj({ session: SessionId }), ProjectTasksResultSchema),
 		status: method(obj({}), StatusSchema),
 	},
 });

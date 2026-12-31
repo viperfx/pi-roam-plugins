@@ -33,6 +33,7 @@ const detail = (over: Partial<BoardTaskDetail> = {}): BoardTaskDetail => ({
 	reason: null,
 	epoch: 1,
 	creator: "local:user:viperfx+pi/sess-A",
+	claimUntil: null,
 	replies: [],
 	...over,
 });
