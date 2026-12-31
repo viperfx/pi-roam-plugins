@@ -51,6 +51,8 @@ export const BoardConfigSchema = obj({
 	wakeBots: bool(),
 	/** Base dir for the per-bot webhook config files (`~` expanded). Empty = the default `~/.config/grok-bot`. */
 	grokBotDir: str({ max: 1000 }),
+	/** Override for the bot-catalog file path (`~` expanded). Empty = `<grokBotDir>/catalog.json`. NON-SECRET. */
+	catalogFile: str({ max: 1000 }),
 });
 export type BoardConfig = Static<typeof BoardConfigSchema>;
 
@@ -63,14 +65,16 @@ export const DEFAULT_BOARD_CONFIG: BoardConfig = {
 	profilePrefix: DEFAULT_PROFILE_PREFIX,
 	wakeBots: true,
 	grokBotDir: "",
+	catalogFile: "",
 };
 
 /**
  * Owner preference holding the board configuration, synced into the store for the principal-less deliver-back loop.
- * v2 added `wakeBots` / `grokBotDir`; the migration fills them in for a v1 value (waking defaults on, dir defaults empty).
+ * v2 added `wakeBots` / `grokBotDir`; v3 added `catalogFile`. The migration fills missing fields in for an older value
+ * (waking defaults on, dir/catalog default empty).
  */
 export const BoardPreference = boardPlugin.preference<BoardConfig>("config", {
-	version: 2,
+	version: 3,
 	schema: BoardConfigSchema,
 	default: DEFAULT_BOARD_CONFIG,
 	migrate: (old: unknown): BoardConfig => {
@@ -80,6 +84,7 @@ export const BoardPreference = boardPlugin.preference<BoardConfig>("config", {
 			...prev,
 			wakeBots: typeof prev.wakeBots === "boolean" ? prev.wakeBots : true,
 			grokBotDir: typeof prev.grokBotDir === "string" ? prev.grokBotDir : "",
+			catalogFile: typeof prev.catalogFile === "string" ? prev.catalogFile : "",
 		};
 	},
 });
@@ -122,8 +127,24 @@ export const DelegateResultSchema = obj({
 	tracked: bool(),
 	/** Whether the target bot's wake webhook was fired and answered 2xx. False when disabled, no bot, or the wake failed. */
 	woke: bool(),
+	/** The bot's catalog `taskHint` when present (how best to frame its task) — handy for the agent; never a secret. */
+	taskHint: opt(str()),
+	/** Set only when the delegate was REFUSED because `bot` is unknown (no catalog entry and no webhook `.env`). */
+	error: opt(str()),
+	/** The known bot slugs, included alongside `error`, so the caller can pick one (or call `list_bots`). */
+	knownBots: opt(arr(str())),
 });
 export type DelegateResult = Static<typeof DelegateResultSchema>;
+
+/** A roster bot as `listBots` reports it: catalog detail (empty strings when absent) and whether it is wired. */
+export const BotListingSchema = obj({
+	slug: str(),
+	name: str(),
+	purpose: str(),
+	taskHint: str(),
+	wired: bool(),
+});
+export type BotListing = Static<typeof BotListingSchema>;
 
 /** A claim outcome: the task id, its state after claiming, and the claim's lease expiry. */
 export const ClaimResultSchema = obj({ taskId: str(), state: str(), until: str() });
@@ -167,6 +188,7 @@ export const BoardService = boardPlugin.remote("service", {
 			}),
 			DelegateResultSchema,
 		),
+		listBots: method(obj({}), obj({ bots: arr(BotListingSchema) })),
 		listTasks: method(obj({ filter: opt(str({ max: 50 })) }), obj({ tasks: arr(TaskSummarySchema) })),
 		getTask: method(obj({ id: str({ min: 1, max: 100 }) }), TaskDetailSchema),
 		claimTask: method(obj({ id: str({ min: 1, max: 100 }) }), ClaimResultSchema),

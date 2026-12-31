@@ -18,6 +18,7 @@ import { chord, defineExtension, WorkerRuntime } from "@earendil-works/pi-roam/v
 import { answered, defineTool, HarnessPlugins } from "@earendil-works/pi-roam/v1/worker/harness";
 import {
 	BoardService,
+	BotListingSchema,
 	ClaimResultSchema,
 	DelegateResultSchema,
 	StatusSchema,
@@ -35,7 +36,7 @@ export default defineFacet((host: FacetHost<PiRoamPrincipal>) => {
 		const delegateTool = defineTool({
 			name: "viperfx__board__delegate_to_board",
 			description:
-				"Delegate a task to the shared Vercel Board's `work` queue. Give `task` (what to do), optionally `bot` (routes it with a `bot=<name>` label, e.g. pi-roam-watch or grok), `needs` (task ids this one waits for), and extra `labels`. The task is created as this session; when it completes (or fails) on the board, its result is delivered back into THIS session automatically. When a `bot` is given, its wake webhook is fired so it starts without a manual nudge — `woke` in the result says whether that succeeded. Returns the created task's id and state.",
+				"Delegate a task to the shared Vercel Board's `work` queue. Call `list_bots` first to see each roster bot's purpose and how to task it, then pick the `bot` that fits. Give `task` (what to do), optionally `bot` (routes it with a `bot=<name>` label), `needs` (task ids this one waits for), and extra `labels`. The task is created as this session; when it completes (or fails) on the board, its result is delivered back into THIS session automatically. When a known `bot` is given, its wake webhook is fired so it starts without a manual nudge — `woke` says whether that succeeded, and `taskHint` echoes how best to frame its task. If `bot` is unknown (no catalog entry and no webhook config) NO task is created and the result carries `error` plus `knownBots`; call `list_bots` and retry with a known slug. Returns the created task's id and state.",
 			parameters: obj({
 				task: str({ min: 1, max: 20_000 }),
 				bot: opt(str({ max: 200 })),
@@ -61,6 +62,17 @@ export default defineFacet((host: FacetHost<PiRoamPrincipal>) => {
 						context,
 					),
 				),
+		});
+
+		const listBotsTool = defineTool({
+			name: "viperfx__board__list_bots",
+			description:
+				"List the roster bots you can delegate to on the board, so you know which to pick and how to task it. Returns each bot's `slug` (pass as `delegate_to_board`'s `bot`), `name`, `purpose` (what it is for), `taskHint` (how best to frame its task), and `wired` (whether its wake webhook is configured — an unwired bot still accepts a task but is not auto-woken). Includes catalog-described bots and any bot with a webhook config. No secrets are returned. Call this before `delegate_to_board` when choosing a bot.",
+			parameters: obj({}),
+			structuredOutputSchema: obj({ bots: arr(BotListingSchema) }),
+			replay: "safe",
+			execute: async (_args, _api, context) =>
+				answered(await chord(async (ctx) => (await ctx.get(BoardService, {})).listBots({}, ctx), context)),
 		});
 
 		const listTool = defineTool({
@@ -150,9 +162,9 @@ export default defineFacet((host: FacetHost<PiRoamPrincipal>) => {
 			namespace: {
 				name: "viperfx__board",
 				description:
-					"Delegate tasks to the shared Vercel Board and get results back in-session: delegate_to_board (create a task routed by bot), list_board_tasks, get_task, claim_task / complete_task / fail_task to work the queue, and status.",
+					"Delegate tasks to the shared Vercel Board and get results back in-session: list_bots (each roster bot's purpose and how to task it), delegate_to_board (create a task routed by bot), list_board_tasks, get_task, claim_task / complete_task / fail_task to work the queue, and status.",
 			},
-			tools: [delegateTool, listTool, getTool, claimTool, completeTool, failTool, statusTool],
+			tools: [listBotsTool, delegateTool, listTool, getTool, claimTool, completeTool, failTool, statusTool],
 			hooks: [],
 		});
 

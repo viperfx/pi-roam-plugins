@@ -26,14 +26,18 @@ export function botEnvPrefix(bot: string): string {
 	return bot.toUpperCase().replace(/[^A-Z0-9]/g, "_");
 }
 
+/** Resolves the base dir holding the per-bot webhook config (and the catalog): the override or the default, `~` expanded, trailing slashes trimmed. */
+export function resolveGrokBotDir(opts: { readonly baseDir?: string | undefined; readonly home: string }): string {
+	return expandHome(opts.baseDir?.trim() || DEFAULT_GROK_BOT_DIR, opts.home).replace(/\/+$/, "");
+}
+
 /** Resolves a bot's config file path: `<baseDir or default>/<bot>.env`, with `~` expanded. */
 export function resolveBotConfigPath(opts: {
 	readonly bot: string;
 	readonly baseDir?: string | undefined;
 	readonly home: string;
 }): string {
-	const dir = expandHome(opts.baseDir?.trim() || DEFAULT_GROK_BOT_DIR, opts.home).replace(/\/+$/, "");
-	return `${dir}/${opts.bot}.env`;
+	return `${resolveGrokBotDir({ baseDir: opts.baseDir, home: opts.home })}/${opts.bot}.env`;
 }
 
 /** A minimal `.env` parser: `KEY=VALUE` lines, `#` comments and blanks skipped, optional `export`, surrounding quotes stripped. */

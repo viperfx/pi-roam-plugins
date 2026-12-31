@@ -1,0 +1,12 @@
+{
+	"last30days": {
+		"name": "Last 30 Days research",
+		"purpose": "Researches what people are actually saying about a topic across Reddit, X, YouTube, TikTok, Hacker News, Polymarket, GitHub and the web over roughly the last 30 days.",
+		"taskHint": "Send a research topic or question; returns a grounded brief with sources and dates. Good for reception/sentiment, what is resonating or criticised."
+	},
+	"mcp-idea-scout": {
+		"name": "MCP Idea Scout",
+		"purpose": "Scouts and vets product / MCP-server / business ideas and leads, scoring each against a rubric (demand, distribution, crowding, platform risk, build effort, fit; out of 30) to decide whether an idea is worth pursuing.",
+		"taskHint": "Send an idea, lead, or \"is X worth building / what is worth building in <space>\"; returns scored verdicts with sources. It applies its own scoring bar, so frame tasks as vetting/scouting, not generic research."
+	}
+}

@@ -61,17 +61,20 @@ function SettingsForm() {
 	const [profileDraft, setProfileDraft] = useState<string | null>(null);
 	const [tokenDraft, setTokenDraft] = useState<string | null>(null);
 	const [botDirDraft, setBotDirDraft] = useState<string | null>(null);
+	const [catalogDraft, setCatalogDraft] = useState<string | null>(null);
 	const urlValue = urlDraft ?? config.boardUrl;
 	const channelValue = channelDraft ?? config.channel;
 	const profileValue = profileDraft ?? config.profilePrefix;
 	const tokenValue = tokenDraft ?? config.tokenFilePath;
 	const botDirValue = botDirDraft ?? config.grokBotDir;
+	const catalogValue = catalogDraft ?? config.catalogFile;
 	const dirty =
 		(urlDraft !== null && urlDraft.trim() !== config.boardUrl) ||
 		(channelDraft !== null && channelDraft.trim() !== config.channel) ||
 		(profileDraft !== null && profileDraft.trim() !== config.profilePrefix) ||
 		(tokenDraft !== null && tokenDraft.trim() !== config.tokenFilePath) ||
-		(botDirDraft !== null && botDirDraft.trim() !== config.grokBotDir);
+		(botDirDraft !== null && botDirDraft.trim() !== config.grokBotDir) ||
+		(catalogDraft !== null && catalogDraft.trim() !== config.catalogFile);
 
 	const onSave = () => {
 		const patch: Partial<BoardConfig> = {};
@@ -80,12 +83,14 @@ function SettingsForm() {
 		if (profileDraft?.trim()) patch.profilePrefix = profileDraft.trim();
 		if (tokenDraft !== null) patch.tokenFilePath = tokenDraft.trim();
 		if (botDirDraft !== null) patch.grokBotDir = botDirDraft.trim();
+		if (catalogDraft !== null) patch.catalogFile = catalogDraft.trim();
 		if (Object.keys(patch).length > 0) save(patch);
 		setUrlDraft(null);
 		setChannelDraft(null);
 		setProfileDraft(null);
 		setTokenDraft(null);
 		setBotDirDraft(null);
+		setCatalogDraft(null);
 	};
 
 	return (
@@ -139,6 +144,11 @@ function SettingsForm() {
 					<Field.Label>{t("grokBotDirLabel")}</Field.Label>
 					<Input data-board-bot-dir="" onValueChange={setBotDirDraft} value={botDirValue} />
 					<Field.Description>{t("grokBotDirDescription")}</Field.Description>
+				</Field.Root>
+				<Field.Root disabled={action.pending}>
+					<Field.Label>{t("catalogFileLabel")}</Field.Label>
+					<Input data-board-catalog-file="" onValueChange={setCatalogDraft} value={catalogValue} />
+					<Field.Description>{t("catalogFileDescription")}</Field.Description>
 				</Field.Root>
 				{dirty ? (
 					<div>

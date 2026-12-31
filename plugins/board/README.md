@@ -17,6 +17,8 @@ executor-app bridge) is a separate piece.
   (`completed` / `failed` / `canceled`), it pushes the result into the session that delegated it via a plugin message.
 - **Work the queue** — `list_board_tasks`, `get_task`, `claim_task`, `complete_task`, `fail_task`, and `status` for a
   session that does board work itself.
+- **Know the roster** — `list_bots` returns each bot's purpose and how to task it, so an agent can pick the right `bot`
+  before delegating.
 
 ## How it talks to the board (auth)
 
@@ -62,6 +64,27 @@ Waking is strictly **fail-open**: no config file for the bot, missing keys, a no
 error all leave the delegate successful (the task is already on the board and the owner can nudge manually); `woke` is
 then `false`. **Wake bots on delegate** is a global off switch (on by default).
 
+## Bot catalog (which bot to pick, and how to task it)
+
+A delegating agent should call `list_bots` first to see each roster bot's purpose and how to frame its task, then pass
+the chosen `bot` to `delegate_to_board`. `list_bots` merges two sources:
+
+- A **NON-SECRET catalog file** at `<grokBotDir>/catalog.json` (override with the **Bot catalog file** preference;
+  `~` expanded). Shape `{ "<slug>": { "name": …, "purpose": …, "taskHint": … } }`, read **fresh per call** on the
+  server. A missing or invalid file yields an empty catalog (fail-open, never throws). It holds **no secrets** — the
+  webhook URL/key stay in the per-bot `<bot>.env` files. An example is in
+  [`examples/catalog.example.json`](examples/catalog.example.json).
+- The bots that have a readable **webhook `.env`** in the bot-webhook dir (the same resolution the wake path uses).
+
+Each entry reports `slug` (pass as `bot`), `name`, `purpose`, `taskHint`, and `wired` (whether its wake webhook is
+configured — an unwired bot still accepts a task but is not auto-woken). A catalog-described bot shows even when
+unwired; a wired bot with no catalog entry shows slug-only. The list is sorted by slug.
+
+If `delegate_to_board` is given a `bot` that is **unknown** (no catalog entry **and** no webhook `.env`), it creates
+**no task** and returns a result carrying `error` and `knownBots` (the known slugs), so the agent can call `list_bots`
+and retry with a valid slug. A known-but-unwired bot still posts (with `woke:false`), unchanged; the delegate result
+also echoes the bot's `taskHint` when present.
+
 ## Configuration (Preferences → Board)
 
 | Setting | Default | Notes |
@@ -73,6 +96,7 @@ then `false`. **Wake bots on delegate** is a global off switch (on by default).
 | **Owner-token file** | *(empty)* | Override path (`~` allowed); empty uses the sha256 default `vb serve` writes. |
 | **Wake bots on delegate** | `true` | Global off switch for firing a bot's wake webhook on delegate. |
 | **Bot webhook dir** | *(empty)* | Base dir of the per-bot `<bot>.env` webhook files (`~` allowed); empty uses `~/.config/grok-bot`. |
+| **Bot catalog file** | *(empty)* | Path to the non-secret bot catalog JSON `list_bots` reads (`~` allowed); empty uses `<bot webhook dir>/catalog.json`. |
 
 The owner preference is synced into the store while the owner holds the service (the Preferences pane does), so the
 principal-less deliver-back loop reads the current config.
@@ -81,7 +105,8 @@ principal-less deliver-back loop reads the current config.
 
 | Tool | Purpose |
 |---|---|
-| `delegate_to_board({ task, bot?, needs?, labels? })` | Create a task in `work`; result comes back in this session. Wakes the `bot` (returns `woke`). |
+| `list_bots()` | List the roster bots you can delegate to: each `slug`, `name`, `purpose`, `taskHint`, and `wired`. Call before delegating. |
+| `delegate_to_board({ task, bot?, needs?, labels? })` | Create a task in `work`; result comes back in this session. Wakes a known `bot` (returns `woke`); refuses an unknown `bot` with `error` + `knownBots`. |
 | `list_board_tasks({ filter? })` | List tasks (`open` default, `all`, or a state). |
 | `get_task({ id })` | One task: state, result/reason, labels, replies. |
 | `claim_task({ id })` | Claim a task to work it (claim fence kept by the plugin). |

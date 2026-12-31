@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.3.0]
+
+A bot catalog + `list_bots`, so a delegating agent knows each roster bot's purpose and how to task it.
+
+- New tool `list_bots` (no args): returns each known bot's `slug`, `name`, `purpose`, `taskHint`, and `wired` (whether
+  its wake webhook is configured). It merges a NON-SECRET catalog file with the bots that have a webhook `.env`: a
+  catalog entry shows even when unwired, and a wired bot with no catalog entry shows slug-only. Sorted by slug. No
+  secrets are returned (`src/catalog.ts`, pure + injectable).
+- Catalog source: `<grokBotDir>/catalog.json` (new **Bot catalog file** override preference, `~` expanded; empty =
+  `<bot webhook dir>/catalog.json`). Shape `{ "<slug>": { name, purpose, taskHint } }`, read fresh per call,
+  server-side. A missing or invalid file yields an empty catalog (fail-open, never throws). An example is in
+  `examples/catalog.example.json`.
+- `delegate_to_board`: when a named `bot` is unknown (no catalog entry AND no webhook `.env`), NO task is created and
+  the result carries `error` plus `knownBots` so the caller can pick a known slug or call `list_bots`. A
+  known-but-unwired bot still posts with `woke:false` (unchanged), and the result now echoes the bot's `taskHint` when
+  present. The fail-open wake is unchanged.
+- Tool descriptions point agents to call `list_bots` first. `BoardPreference` is v3 (migrated from v1/v2), adding the
+  `catalogFile` field.
+
 ## [0.2.0]
 
 Wake the target bot automatically on delegate.

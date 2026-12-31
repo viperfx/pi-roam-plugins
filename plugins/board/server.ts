@@ -37,6 +37,7 @@ import {
 	type TaskSummary,
 } from "./contract.ts";
 import { boardPlugin } from "./plugin.ts";
+import { findBot, listBots, refuseUnknownBot } from "./src/catalog.ts";
 import { BoardClient } from "./src/client.ts";
 import { reconcileDeliveries, type SendFn } from "./src/deliver.ts";
 import { syncBoardConfig } from "./src/pref-sync.ts";
@@ -204,7 +205,20 @@ export default defineFacet((host, self) => {
 				createdAt: t.createdAt,
 			});
 
+			const botsFor = (config: { grokBotDir: string; catalogFile: string }) =>
+				listBots({
+					grokBotDir: config.grokBotDir,
+					catalogFile: config.catalogFile,
+					home: process.env.HOME ?? "",
+				});
+
 			return {
+				listBots: async () => {
+					const s = openStore();
+					requireEnabled(s);
+					return { bots: botsFor(s.config()) };
+				},
+
 				delegate: async ({ session, task, bot, needs, labels }, ctx): Promise<DelegateResult> => {
 					if (ctx.principal?.kind === "worker" && ctx.principal.session !== session) {
 						throw forbidden("viperfx.board: a worker may only delegate for its own session");
@@ -212,6 +226,28 @@ export default defineFacet((host, self) => {
 					const s = openStore();
 					requireEnabled(s);
 					const config = s.config();
+					// When a bot is named, refuse (without creating a task) if it is unknown: no catalog entry AND no
+					// webhook `.env`. Returned as a non-throwing error result listing the known slugs so the caller can
+					// pick one or call `list_bots`. A known-but-unwired bot still posts (woke:false), unchanged.
+					let taskHint: string | undefined;
+					if (bot) {
+						const listing = botsFor(config);
+						const entry = findBot(listing, bot);
+						if (!entry) {
+							const { error, knownBots } = refuseUnknownBot(bot, listing);
+							return {
+								taskId: "",
+								state: "",
+								channel: config.channel,
+								bot,
+								tracked: false,
+								woke: false,
+								error,
+								knownBots,
+							};
+						}
+						if (entry.taskHint) taskHint = entry.taskHint;
+					}
 					const client = clientFor(config);
 					const mergedLabels: Record<string, string> = { ...(labels ?? {}) };
 					if (bot) mergedLabels.bot = bot;
@@ -250,6 +286,7 @@ export default defineFacet((host, self) => {
 						bot: bot ?? null,
 						tracked: true,
 						woke,
+						...(taskHint !== undefined ? { taskHint } : {}),
 					};
 				},
 

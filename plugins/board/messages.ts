@@ -28,6 +28,9 @@ export const messages = boardPlugin.messages({
 		grokBotDirLabel: "Bot webhook dir (optional)",
 		grokBotDirDescription:
 			"Base dir for the per-bot webhook config files (~ allowed), one <bot>.env per bot. Leave empty to use the default ~/.config/grok-bot.",
+		catalogFileLabel: "Bot catalog file (optional)",
+		catalogFileDescription:
+			"Path to the non-secret bot catalog JSON that list_bots reads (~ allowed): each bot's purpose and how to task it. Leave empty to use <bot webhook dir>/catalog.json.",
 		saveButton: "Save board settings",
 
 		syncLoading: "Checking what the server has stored…",
