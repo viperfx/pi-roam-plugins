@@ -1,14 +1,15 @@
 // The BoardPreference migration: an older stored value (no `wakeBots` / `grokBotDir` / `catalogFile` /
-// `forwardReplies` / `channelMode` / `fallbackChannel` / `showRailFold`) is filled in with waking + reply-forwarding
-// on, the default (empty) bot dir and catalog file, per-project channels on with a `work` fallback, and the rail fold
-// on, leaving earlier fields intact.
+// `forwardReplies` / `channelMode` / `fallbackChannel` / `showRailFold` / `resultsAsDocuments` / `minResultChars` /
+// `boardWebUrl`) is filled in with waking + reply-forwarding on, the default (empty) bot dir and catalog file,
+// per-project channels on with a `work` fallback, the rail fold on, result-documents on with the default threshold
+// and the default tailnet board URL, leaving earlier fields intact.
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { BoardPreference, DEFAULT_BOARD_CONFIG } from "../contract.ts";
 
-it("the preference is v6 with a migration", () => {
-	assert.equal(BoardPreference.version, 6);
+it("the preference is v7 with a migration", () => {
+	assert.equal(BoardPreference.version, 7);
 	assert.equal(typeof BoardPreference.migrate, "function");
 });
 
@@ -30,6 +31,9 @@ it("migrates a v1 value by adding the later fields (waking/forwarding on, per-pr
 		channelMode: "project",
 		fallbackChannel: "work",
 		showRailFold: true,
+		resultsAsDocuments: true,
+		minResultChars: 200,
+		boardWebUrl: "https://forge.tail87a29.ts.net:4325",
 	});
 });
 
@@ -50,7 +54,33 @@ it("migrates a v4 value by adding channelMode (project) + fallbackChannel (work)
 		channelMode: "project",
 		fallbackChannel: "work",
 		showRailFold: true,
+		resultsAsDocuments: true,
+		minResultChars: 200,
+		boardWebUrl: "https://forge.tail87a29.ts.net:4325",
 	});
+});
+
+it("migrates a v6 value by adding the result-document fields, keeping v6 fields", () => {
+	const migrated = BoardPreference.migrate?.({ showRailFold: false }, 6);
+	assert.equal(migrated?.resultsAsDocuments, true);
+	assert.equal(migrated?.minResultChars, 200);
+	assert.equal(migrated?.boardWebUrl, "https://forge.tail87a29.ts.net:4325");
+	assert.equal(migrated?.showRailFold, false);
+});
+
+it("preserves explicit result-document settings across a migration and rejects a bad threshold / blank web URL", () => {
+	assert.equal(BoardPreference.migrate?.({ resultsAsDocuments: false }, 6)?.resultsAsDocuments, false);
+	assert.equal(BoardPreference.migrate?.({ minResultChars: 0 }, 6)?.minResultChars, 0);
+	assert.equal(BoardPreference.migrate?.({ minResultChars: 500 }, 6)?.minResultChars, 500);
+	assert.equal(BoardPreference.migrate?.({ minResultChars: -5 }, 6)?.minResultChars, 200);
+	assert.equal(
+		BoardPreference.migrate?.({ boardWebUrl: "https://example.test" }, 6)?.boardWebUrl,
+		"https://example.test",
+	);
+	assert.equal(
+		BoardPreference.migrate?.({ boardWebUrl: "  " }, 6)?.boardWebUrl,
+		"https://forge.tail87a29.ts.net:4325",
+	);
 });
 
 it("preserves an explicit showRailFold=false across a migration", () => {

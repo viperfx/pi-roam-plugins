@@ -7,6 +7,7 @@
 // left undelivered so the next reconcile pass retries it. One slow or broken task never blocks the others.
 
 import type { BoardReply, BoardTaskDetail } from "./client.ts";
+import { resultContentLength, shouldCreateResultDoc } from "./doc.ts";
 
 /** The friendly label for a forwarded reply: the task's bot slug when known, else the reply's board actor. */
 function replyAuthorLabel(task: TrackedTask, reply: BoardReply): string {
@@ -79,6 +80,55 @@ export function buildDeliveryMessage(args: {
 		lines.push(replies);
 	}
 	return lines.join("\n");
+}
+
+/**
+ * The durable-document seam: whether the feature is on, the threshold, and the three store/things operations. Wired in
+ * the server facet to `makeThing` + the board store. Everything here is optional and strictly fail-open — a document
+ * that can't be created or recorded never affects deliver-back.
+ */
+export interface DocSeam {
+	readonly enabled: boolean;
+	readonly minResultChars: number;
+	/** Whether a document already exists for this task (idempotency: never create a second one). */
+	readonly hasDoc: (taskId: string) => boolean;
+	/** Creates the document for a completed task and returns its id. Throws on failure (caught and retried). */
+	readonly create: (task: TrackedTask, detail: BoardTaskDetail) => Promise<string>;
+	/** Records the created document's id for the task (clears any pending flag). */
+	readonly record: (taskId: string, docId: string) => void;
+	/** Flags the task so the loop revisits it next pass when a create attempt failed. */
+	readonly markPending: (taskId: string) => void;
+}
+
+/**
+ * Attempts to turn a terminal task's result into a durable document — idempotent (skipped when one already exists),
+ * gated (feature off, wrong state, or too-short result), and fully fail-open (a create/record failure is swallowed and
+ * the task flagged for a retry next pass). Independent of delivery, so it runs for a task whether or not its result was
+ * already delivered back.
+ */
+async function maybeCreateDoc(task: TrackedTask, detail: BoardTaskDetail, docs: DocSeam): Promise<void> {
+	if (
+		!shouldCreateResultDoc({
+			state: detail.state,
+			resultLength: resultContentLength(detail),
+			enabled: docs.enabled,
+			minResultChars: docs.minResultChars,
+			hasDoc: docs.hasDoc(task.taskId),
+		})
+	) {
+		return;
+	}
+	try {
+		const docId = await docs.create(task, detail);
+		docs.record(task.taskId, docId);
+	} catch {
+		// Fail-open: the document was not created; flag the task so the next reconcile pass retries it.
+		try {
+			docs.markPending(task.taskId);
+		} catch {
+			/* a store hiccup here is harmless: the task is retried while it stays tracked */
+		}
+	}
 }
 
 /** What the injected sender needs. Wired to `SessionControl.send` (author = this plugin) in the server facet. */
@@ -155,6 +205,8 @@ export async function reconcileDeliveries(opts: {
 	readonly markReplyForwarded?: (taskId: string, replyId: string) => void;
 	/** Marks a batch of reply ids handled for a task — used at terminal to suppress double-delivery of a result reply. */
 	readonly markRepliesHandled?: (taskId: string, replyIds: readonly string[]) => void;
+	/** The durable-document seam; when given, a completed task's result is also saved as a Roam document (fail-open). */
+	readonly docs?: DocSeam;
 }): Promise<{ delivered: string[]; forwarded: number }> {
 	const delivered: string[] = [];
 	let forwarded = 0;
@@ -162,6 +214,9 @@ export async function reconcileDeliveries(opts: {
 	for (const task of opts.tracked) {
 		try {
 			const detail = await opts.fetchDetail(task.taskId);
+			// Save the result as a durable document first, independent of (and before) delivery: idempotent and fail-open,
+			// so it runs for a terminal task whether or not its result was already delivered, and never blocks delivery.
+			if (opts.docs && isTerminalState(detail.state)) await maybeCreateDoc(task, detail, opts.docs);
 			if (!isTerminalState(detail.state) || task.delivered) {
 				// Still running, OR terminal-but-already-delivered (re-opened for a follow-up): in both cases forward any
 				// new worker/other replies as progress and never (re-)deliver the result. For a re-opened task the replies

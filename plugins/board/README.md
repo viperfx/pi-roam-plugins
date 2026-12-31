@@ -19,6 +19,11 @@ executor-app bridge) is a separate piece.
   the webhook answered. Waking is strictly **fail-open** — a failed wake never fails or delays the delegate.
 - **Deliver back** — a durable server loop watches the board; when a delegated task reaches a terminal state
   (`completed` / `failed` / `canceled`), it pushes the result into the session that delegated it via a plugin message.
+- **Save results as documents** — when a delegated task **completes** with a substantial result, the loop also saves
+  that result as a durable **Roam Markdown document** (a project artifact), so research accumulates as real docs, not
+  only chat. Additive (the in-session message is unchanged), idempotent (one document per task), and fail-open (a
+  document failure never affects delivery). Controlled by **Save results as documents** (on by default) and a
+  **Minimum result length** threshold. See **Result documents** below.
 - **Forward replies** — while a delegated task is still running, the loop also forwards the worker bot's (and anyone
   else's) **new replies** — the acknowledgement and any progress notes — into the origin session as one-line progress
   messages. The delegating session's own replies are skipped, each reply is forwarded at most once, and a reply posted
@@ -35,6 +40,36 @@ executor-app bridge) is a separate piece.
   before delegating.
 - **Watch the board live** — a read-only **Board pane** beside the session transcript lists this project's board tasks
   (see below), and an optional **coding-rail Board fold** shows this project's open-task count at a glance (see below).
+
+## Result documents
+
+With **Save results as documents** on (default), a delegated task that **completes** with a result at least
+**Minimum result length for a document** characters long (default **200**, counting the result plus its thread
+replies) is turned into a durable **Roam Markdown document** — in **addition** to the in-session delivery message.
+
+- **Automatic, server-side.** The document is created by the deliver-back loop itself (no agent turn), via
+  `makeThing(things, DocumentKind, …)` as **this plugin**. The agents get no role on it; the owner sees it where it
+  lives.
+- **Where it lands.** In the delegating session's **project workspace** when it has one (so each project's research
+  accumulates as its artifacts), else in the session's own workspace.
+- **What it holds.** Title `Board · <bot> · <short task> · <YYYY-MM-DD>`; body is YAML frontmatter
+  (`type: BoardResult`, task id, bot, channel, project, delegating session, completed-at) + an H1 + a metadata list
+  with a **clickable board link** (the tailnet **Board link URL** + task id + channel) + the original task text + the
+  full result + any thread replies.
+- **One per task.** The created document's id is stored; a re-delivery or a retry never makes a second. A failed
+  create is retried on a later pass until the document exists. Failed/canceled tasks and too-short results make no
+  document.
+
+The **Board link URL** is set in Preferences → Board; it is only for the document link (the API still uses the Board
+URL). `status` reports how many results have been saved as documents.
+
+### Filing to the shared wiki (future)
+
+Writing these results into the shared **wiki** is **intentionally not built here**: the owner's rule is that the wiki
+may be written only through the executor **wiki tools**, and a plugin server **cannot call MCP**. A future
+`fileResultsToWiki` option would route a result through an **owner-authorized agent turn** (the same hand-off
+`viperfx.dreamwiki` uses: a target session whose agent is standing-authorized to call `wiki.create_note` /
+`wiki.append_to_note`), never a direct write to `~/wiki`. See the RUNBOOK for the design.
 
 ## Board pane (live, project-scoped)
 

@@ -98,3 +98,33 @@ export async function resolveSessionProject(session: string, tree: WorkspaceTree
 	const map = await resolveSessionProjects([session], tree);
 	return map.get(session) ?? null;
 }
+
+/**
+ * The WORKSPACE ID of the nearest `pi.coding.project` ancestor of a session, or `null` when it has none (a scratch or
+ * root session, or an id whose reads throw). Unlike `resolveSessionProject` (which returns a project *name* for channel
+ * routing), this returns the project workspace's id so a durable result document can be placed in the project itself,
+ * where it accumulates as a project artifact. Fail-open and pure, mirroring the same ancestry walk.
+ */
+export async function resolveProjectWorkspace(session: string, tree: WorkspaceTree): Promise<string | null> {
+	try {
+		const piRoot = await tree.piRoot();
+		const cache = new Map<string, WorkspaceFacts | null>();
+		const read = async (id: string): Promise<WorkspaceFacts | null> => {
+			if (cache.has(id)) return cache.get(id) ?? null;
+			const facts = await tree.infoOf(id);
+			cache.set(id, facts);
+			return facts;
+		};
+		const self = await read(session);
+		let cursor = self?.parent ?? null;
+		for (let depth = 0; cursor !== null && cursor !== piRoot && depth < MAX_DEPTH; depth += 1) {
+			const facts = await read(cursor);
+			if (!facts) break;
+			if (facts.kind === CODING_PROJECT_KIND) return cursor;
+			cursor = facts.parent;
+		}
+		return null;
+	} catch {
+		return null;
+	}
+}

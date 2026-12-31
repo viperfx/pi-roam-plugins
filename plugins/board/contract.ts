@@ -30,6 +30,10 @@ export const DEFAULT_FALLBACK_CHANNEL = "work";
 export const DEFAULT_CHANNEL_MODE = "project";
 /** The board-profile prefix an agent writes under: posts show as "pi via viperfx", one actor per session (`pi/<id>`). */
 export const DEFAULT_PROFILE_PREFIX = "pi";
+/** The human-facing (tailnet) board URL, used only for the clickable link inside a result document. Non-secret. */
+export const DEFAULT_BOARD_WEB_URL = "https://forge.tail87a29.ts.net:4325";
+/** How short a completed task's result (plus its replies) may be before it is NOT turned into a document. */
+export const DEFAULT_MIN_RESULT_CHARS = 200;
 /** How long the deliver-back loop long-polls the doorbell before falling through to a reconcile pass. */
 export const DOORBELL_WAIT_SECONDS = 25;
 /** The per-request HTTP deadline for board reads/writes the worker triggers (ms). */
@@ -65,6 +69,12 @@ export const BoardConfigSchema = obj({
 	catalogFile: str({ max: 1000 }),
 	/** Whether the optional coding-rail Board fold shows (a quiet row with this project's open-task count). On by default. */
 	showRailFold: bool(),
+	/** Whether a completed delegated task's result is also saved as a durable Roam Markdown document. On by default. */
+	resultsAsDocuments: bool(),
+	/** The smallest result (result + replies, in characters) that is turned into a document; shorter ones are skipped. */
+	minResultChars: int({ min: 0, max: 100_000 }),
+	/** The human-facing (tailnet) board URL used for the clickable link in a result document (API base is still `boardUrl`). NON-SECRET. */
+	boardWebUrl: str({ max: 500 }),
 });
 export type BoardConfig = Static<typeof BoardConfigSchema>;
 
@@ -82,18 +92,23 @@ export const DEFAULT_BOARD_CONFIG: BoardConfig = {
 	grokBotDir: "",
 	catalogFile: "",
 	showRailFold: true,
+	resultsAsDocuments: true,
+	minResultChars: DEFAULT_MIN_RESULT_CHARS,
+	boardWebUrl: DEFAULT_BOARD_WEB_URL,
 };
 
 /**
  * Owner preference holding the board configuration, synced into the store for the principal-less deliver-back loop.
  * v2 added `wakeBots` / `grokBotDir`; v3 added `catalogFile`; v4 added `forwardReplies`; v5 added `channelMode` /
- * `fallbackChannel` for per-project channel routing; v6 added `showRailFold` (the optional coding-rail Board fold).
+ * `fallbackChannel` for per-project channel routing; v6 added `showRailFold` (the optional coding-rail Board fold);
+ * v7 added `resultsAsDocuments` / `minResultChars` / `boardWebUrl` (saving a completed result as a durable document).
  * The migration fills missing fields in for an older value (waking + reply-forwarding default on, dir/catalog default
  * empty, per-project routing on with the existing `channel` as the base and a `work` fallback — so an existing flat
- * `work` install keeps delegating under `work` — and the rail fold on).
+ * `work` install keeps delegating under `work` — the rail fold on, result-documents on with the default threshold and
+ * the default tailnet board URL).
  */
 export const BoardPreference = boardPlugin.preference<BoardConfig>("config", {
-	version: 6,
+	version: 7,
 	schema: BoardConfigSchema,
 	default: DEFAULT_BOARD_CONFIG,
 	migrate: (old: unknown): BoardConfig => {
@@ -111,6 +126,15 @@ export const BoardPreference = boardPlugin.preference<BoardConfig>("config", {
 					? prev.fallbackChannel
 					: DEFAULT_FALLBACK_CHANNEL,
 			showRailFold: typeof prev.showRailFold === "boolean" ? prev.showRailFold : true,
+			resultsAsDocuments: typeof prev.resultsAsDocuments === "boolean" ? prev.resultsAsDocuments : true,
+			minResultChars:
+				typeof prev.minResultChars === "number" && prev.minResultChars >= 0
+					? prev.minResultChars
+					: DEFAULT_MIN_RESULT_CHARS,
+			boardWebUrl:
+				typeof prev.boardWebUrl === "string" && prev.boardWebUrl.trim() !== ""
+					? prev.boardWebUrl
+					: DEFAULT_BOARD_WEB_URL,
 		};
 	},
 });
@@ -243,6 +267,8 @@ export const StatusSchema = obj({
 	tracked: int({ min: 0 }),
 	/** Tasks whose result has been delivered back to its origin session. */
 	delivered: int({ min: 0 }),
+	/** Tasks whose result has been saved as a durable Roam document. */
+	documents: int({ min: 0 }),
 	/** The last deliver-back loop error, if any (for surfacing a misconfiguration); `null` when healthy. */
 	lastError: union([str(), nul()]),
 });

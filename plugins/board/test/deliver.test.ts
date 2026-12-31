@@ -386,3 +386,160 @@ it("does not forward replies when forwardReplies is off (seams present)", async 
 	assert.equal(forwarded, 0);
 	assert.equal(sends.length, 0);
 });
+
+// ---- durable result documents -------------------------------------------------------------------------------------
+
+/** An in-memory stand-in for the store's doc columns: id per task + a pending-retry flag. */
+function makeDocStore() {
+	const docIds = new Map<string, string>();
+	const pending = new Set<string>();
+	return {
+		hasDoc: (taskId: string) => docIds.has(taskId),
+		record: (taskId: string, docId: string) => {
+			docIds.set(taskId, docId);
+			pending.delete(taskId);
+		},
+		markPending: (taskId: string) => {
+			if (!docIds.has(taskId)) pending.add(taskId);
+		},
+		docIds,
+		pending,
+	};
+}
+
+it("creates one document for a completed task over the threshold, and records its id", async () => {
+	const store = makeDocStore();
+	const created: string[] = [];
+	await reconcileDeliveries({
+		tracked: [tracked({ taskId: "1" })],
+		fetchDetail: async () => detail({ id: "1", state: "completed", result: "A".repeat(300) }),
+		send: async () => {},
+		markDelivered: () => {},
+		docs: {
+			enabled: true,
+			minResultChars: 200,
+			hasDoc: store.hasDoc,
+			create: async (task) => {
+				created.push(task.taskId);
+				return `doc-${task.taskId}`;
+			},
+			record: store.record,
+			markPending: store.markPending,
+		},
+	});
+	assert.deepEqual(created, ["1"]);
+	assert.equal(store.docIds.get("1"), "doc-1");
+});
+
+it("does not create a second document on a re-pass once one exists (idempotent)", async () => {
+	const store = makeDocStore();
+	store.record("1", "doc-1");
+	let calls = 0;
+	const opts = {
+		tracked: [tracked({ taskId: "1", delivered: true })],
+		fetchDetail: async () => detail({ id: "1", state: "completed", result: "A".repeat(300) }),
+		send: async () => {},
+		markDelivered: () => {},
+		docs: {
+			enabled: true,
+			minResultChars: 200,
+			hasDoc: store.hasDoc,
+			create: async () => {
+				calls += 1;
+				return "doc-again";
+			},
+			record: store.record,
+			markPending: store.markPending,
+		},
+	};
+	await reconcileDeliveries(opts);
+	assert.equal(calls, 0);
+	assert.equal(store.docIds.get("1"), "doc-1");
+});
+
+it("skips documents for a too-short result, a failed task, and when the feature is off", async () => {
+	const store = makeDocStore();
+	let calls = 0;
+	const mkDocs = (enabled: boolean) => ({
+		enabled,
+		minResultChars: 200,
+		hasDoc: store.hasDoc,
+		create: async () => {
+			calls += 1;
+			return "doc";
+		},
+		record: store.record,
+		markPending: store.markPending,
+	});
+	await reconcileDeliveries({
+		tracked: [tracked({ taskId: "short" }), tracked({ taskId: "failed" })],
+		fetchDetail: async (id) =>
+			id === "short"
+				? detail({ id, state: "completed", result: "tiny" })
+				: detail({ id, state: "failed", result: null, reason: "x" }),
+		send: async () => {},
+		markDelivered: () => {},
+		docs: mkDocs(true),
+	});
+	assert.equal(calls, 0);
+	// Feature off: even a long completed result makes no document.
+	await reconcileDeliveries({
+		tracked: [tracked({ taskId: "long" })],
+		fetchDetail: async () => detail({ id: "long", state: "completed", result: "A".repeat(300) }),
+		send: async () => {},
+		markDelivered: () => {},
+		docs: mkDocs(false),
+	});
+	assert.equal(calls, 0);
+});
+
+it("fails open: a create that throws flags the task pending and never breaks delivery", async () => {
+	const store = makeDocStore();
+	const marked: string[] = [];
+	const { delivered } = await reconcileDeliveries({
+		tracked: [tracked({ taskId: "1", session: "sess-1" })],
+		fetchDetail: async () => detail({ id: "1", state: "completed", result: "A".repeat(300) }),
+		send: async () => {},
+		markDelivered: (id) => marked.push(id),
+		docs: {
+			enabled: true,
+			minResultChars: 200,
+			hasDoc: store.hasDoc,
+			create: async () => {
+				throw new Error("makeThing failed");
+			},
+			record: store.record,
+			markPending: store.markPending,
+		},
+	});
+	// Delivery still happened despite the doc failure.
+	assert.deepEqual(delivered, ["1"]);
+	assert.deepEqual(marked, ["1"]);
+	// The task is flagged for a retry next pass.
+	assert.ok(store.pending.has("1"));
+	assert.ok(!store.hasDoc("1"));
+});
+
+it("attempts the document for a terminal task that was already delivered (retry after a prior failure)", async () => {
+	const store = makeDocStore();
+	const created: string[] = [];
+	await reconcileDeliveries({
+		tracked: [tracked({ taskId: "1", delivered: true })],
+		fetchDetail: async () => detail({ id: "1", state: "completed", result: "A".repeat(300) }),
+		send: async () => {},
+		markDelivered: () => {},
+		docs: {
+			enabled: true,
+			minResultChars: 200,
+			hasDoc: store.hasDoc,
+			create: async (task) => {
+				created.push(task.taskId);
+				return `doc-${task.taskId}`;
+			},
+			record: store.record,
+			markPending: store.markPending,
+		},
+	});
+	assert.deepEqual(created, ["1"]);
+	assert.equal(store.docIds.get("1"), "doc-1");
+});

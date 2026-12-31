@@ -89,6 +89,8 @@ function SettingsForm() {
 	const [botDirDraft, setBotDirDraft] = useState<string | null>(null);
 	const [catalogDraft, setCatalogDraft] = useState<string | null>(null);
 	const [fallbackDraft, setFallbackDraft] = useState<string | null>(null);
+	const [minCharsDraft, setMinCharsDraft] = useState<string | null>(null);
+	const [webUrlDraft, setWebUrlDraft] = useState<string | null>(null);
 	const urlValue = urlDraft ?? config.boardUrl;
 	const channelValue = channelDraft ?? config.channel;
 	const fallbackValue = fallbackDraft ?? config.fallbackChannel;
@@ -96,6 +98,8 @@ function SettingsForm() {
 	const tokenValue = tokenDraft ?? config.tokenFilePath;
 	const botDirValue = botDirDraft ?? config.grokBotDir;
 	const catalogValue = catalogDraft ?? config.catalogFile;
+	const minCharsValue = minCharsDraft ?? String(config.minResultChars);
+	const webUrlValue = webUrlDraft ?? config.boardWebUrl;
 	const dirty =
 		(urlDraft !== null && urlDraft.trim() !== config.boardUrl) ||
 		(channelDraft !== null && channelDraft.trim() !== config.channel) ||
@@ -103,7 +107,12 @@ function SettingsForm() {
 		(tokenDraft !== null && tokenDraft.trim() !== config.tokenFilePath) ||
 		(botDirDraft !== null && botDirDraft.trim() !== config.grokBotDir) ||
 		(catalogDraft !== null && catalogDraft.trim() !== config.catalogFile) ||
-		(fallbackDraft !== null && fallbackDraft.trim() !== config.fallbackChannel);
+		(fallbackDraft !== null && fallbackDraft.trim() !== config.fallbackChannel) ||
+		(webUrlDraft !== null && webUrlDraft.trim() !== config.boardWebUrl) ||
+		(minCharsDraft !== null &&
+			Number.isFinite(Number(minCharsDraft)) &&
+			Number(minCharsDraft) >= 0 &&
+			Number(minCharsDraft) !== config.minResultChars);
 
 	const onSave = () => {
 		const patch: Partial<BoardConfig> = {};
@@ -114,6 +123,11 @@ function SettingsForm() {
 		if (botDirDraft !== null) patch.grokBotDir = botDirDraft.trim();
 		if (catalogDraft !== null) patch.catalogFile = catalogDraft.trim();
 		if (fallbackDraft?.trim()) patch.fallbackChannel = fallbackDraft.trim();
+		if (webUrlDraft?.trim()) patch.boardWebUrl = webUrlDraft.trim();
+		if (minCharsDraft !== null) {
+			const n = Number(minCharsDraft);
+			if (Number.isFinite(n) && n >= 0) patch.minResultChars = Math.floor(n);
+		}
 		if (Object.keys(patch).length > 0) save(patch);
 		setUrlDraft(null);
 		setChannelDraft(null);
@@ -122,6 +136,8 @@ function SettingsForm() {
 		setBotDirDraft(null);
 		setCatalogDraft(null);
 		setFallbackDraft(null);
+		setMinCharsDraft(null);
+		setWebUrlDraft(null);
 	};
 
 	return (
@@ -158,6 +174,14 @@ function SettingsForm() {
 					disabled={action.pending}
 					label={t("railFoldLabel")}
 					onChange={(next) => save({ showRailFold: next })}
+				/>
+				<SwitchRow
+					checked={config.resultsAsDocuments}
+					data={{ "data-board-results-docs": "" }}
+					description={t("resultsAsDocumentsDescription")}
+					disabled={action.pending}
+					label={t("resultsAsDocumentsLabel")}
+					onChange={(next) => save({ resultsAsDocuments: next })}
 				/>
 			</RowList>
 			<form
@@ -201,6 +225,21 @@ function SettingsForm() {
 					<Field.Label>{t("catalogFileLabel")}</Field.Label>
 					<Input data-board-catalog-file="" onValueChange={setCatalogDraft} value={catalogValue} />
 					<Field.Description>{t("catalogFileDescription")}</Field.Description>
+				</Field.Root>
+				<Field.Root disabled={action.pending || !config.resultsAsDocuments}>
+					<Field.Label>{t("minResultCharsLabel")}</Field.Label>
+					<Input
+						data-board-min-result-chars=""
+						inputMode="numeric"
+						onValueChange={setMinCharsDraft}
+						value={minCharsValue}
+					/>
+					<Field.Description>{t("minResultCharsDescription")}</Field.Description>
+				</Field.Root>
+				<Field.Root disabled={action.pending || !config.resultsAsDocuments}>
+					<Field.Label>{t("boardWebUrlLabel")}</Field.Label>
+					<Input data-board-web-url="" onValueChange={setWebUrlDraft} type="url" value={webUrlValue} />
+					<Field.Description>{t("boardWebUrlDescription")}</Field.Description>
 				</Field.Root>
 				{dirty ? (
 					<div>
@@ -254,6 +293,7 @@ function SyncStatus({ hold }: { readonly hold: Hold<typeof BoardService, typeof 
 				status.enabled ? t("syncEnabledOn") : t("syncEnabledOff"),
 				String(status.tracked),
 				String(status.delivered),
+				String(status.documents),
 			)}
 			{status.lastError ? ` ${t("syncError", status.lastError)}` : ""}
 		</RowNote>

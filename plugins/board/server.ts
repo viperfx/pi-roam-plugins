@@ -13,6 +13,7 @@ import { join } from "node:path";
 import {
 	allow,
 	BACKGROUND_CONTEXT,
+	type Ctx,
 	constant,
 	contribute,
 	defineFacet,
@@ -26,8 +27,9 @@ import {
 	Workspace,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
+import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
 import { MyPreferences, readPreferenceValue } from "@earendil-works/pi-roam/v1/preferences";
-import { admitOwner, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
+import { admitOwner, makeThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -46,10 +48,11 @@ import {
 import { boardPlugin } from "./plugin.ts";
 import { findBot, listBots, refuseUnknownBot } from "./src/catalog.ts";
 import { resolveChannel } from "./src/channel.ts";
-import { BoardClient } from "./src/client.ts";
+import { BoardClient, type BoardTaskDetail } from "./src/client.ts";
 import { reconcileDeliveries, type SendFn } from "./src/deliver.ts";
+import { buildResultDoc } from "./src/doc.ts";
 import { syncBoardConfig } from "./src/pref-sync.ts";
-import { resolveSessionProject } from "./src/projects.ts";
+import { resolveProjectWorkspace, resolveSessionProject, type WorkspaceTree } from "./src/projects.ts";
 import { type BoardSubscriber, SnapshotHub } from "./src/snapshots.ts";
 import { readOwnerToken, resolveTokenFilePath } from "./src/token.ts";
 import { type ProjectTasksResult as ProjectBoardSnapshot, toProjectRow } from "./src/view.ts";
@@ -101,34 +104,69 @@ export default defineFacet((host, self) => {
 	 * `viperfx.dreamwiki` uses (a session's id is its workspace's id). Fail-open: any failure resolves to `null`, so
 	 * the task falls back to the flat channel and the delegate is never dropped.
 	 */
+	/** A live workspace-tree reader over a root context (`Workspace.info`), shared by the project resolvers below. */
+	const treeFor = (ctx: Ctx<PiRoamPrincipal>): WorkspaceTree => ({
+		piRoot: async () => (await ctx.get(Things, {})).pi({}, ctx),
+		infoOf: async (workspace) => {
+			const ref = await ctx.get(Workspace, { workspace: workspace as WorkspaceId });
+			try {
+				const info = ref.info.value;
+				return info
+					? { name: info.name, kind: info.kind as string, parent: (info.parent as string | null) ?? null }
+					: null;
+			} finally {
+				ref.release();
+			}
+		},
+	});
+
 	const resolveProject = async (session: string): Promise<string | null> => {
 		if (!sharedServerHost) return null;
 		try {
-			return await sharedServerHost.root(
-				(ctx) =>
-					resolveSessionProject(session, {
-						piRoot: async () => (await ctx.get(Things, {})).pi({}, ctx),
-						infoOf: async (workspace) => {
-							const ref = await ctx.get(Workspace, { workspace: workspace as WorkspaceId });
-							try {
-								const info = ref.info.value;
-								return info
-									? {
-											name: info.name,
-											kind: info.kind as string,
-											parent: (info.parent as string | null) ?? null,
-										}
-									: null;
-							} finally {
-								ref.release();
-							}
-						},
-					}),
-				BACKGROUND_CONTEXT,
-			);
+			return await sharedServerHost.root((ctx) => resolveSessionProject(session, treeFor(ctx)), BACKGROUND_CONTEXT);
 		} catch {
 			return null;
 		}
+	};
+
+	/**
+	 * Turns a completed task's result into a durable Roam Markdown document and answers its id. Runs as the server
+	 * (`root`): it resolves the session's project workspace (so the document lands in the project, accumulating as an
+	 * artifact) — falling back to the session's own workspace when there is no project — builds the document body, and
+	 * creates it with `makeThing` as this plugin (the agents get no row on it; the owner sees it where it lives). The
+	 * injected `docs.create` seam; any throw is caught by `maybeCreateDoc` and retried next pass.
+	 */
+	const createResultDoc = async (
+		task: { readonly taskId: string; readonly session: string; readonly bot: string | null; readonly text: string },
+		detail: BoardTaskDetail,
+	): Promise<string> => {
+		if (!sharedServerHost) throw new Error("viperfx.board: server host not ready");
+		const config = activeDataDir ? ensureStore(activeDataDir).config() : undefined;
+		if (!config) throw new Error("viperfx.board: store not ready");
+		const completedAtIso = new Date().toISOString();
+		return await sharedServerHost.root(async (ctx) => {
+			const things = await ctx.get(Things, {});
+			const tree = treeFor(ctx);
+			const projectWs = await resolveProjectWorkspace(task.session, tree);
+			const project = await resolveSessionProject(task.session, tree);
+			const channel = detail.channel || config.channel;
+			const { title, markdown } = buildResultDoc({
+				task,
+				detail,
+				project,
+				channel,
+				boardWebUrl: config.boardWebUrl,
+				completedAtIso,
+			});
+			const workspace = (projectWs ?? task.session) as WorkspaceId;
+			const { thing } = await makeThing(
+				things,
+				DocumentKind,
+				{ workspace, name: title, input: { markdown }, by: { kind: "plugin", plugin: boardPlugin.name } },
+				ctx,
+			);
+			return thing as unknown as string;
+		}, BACKGROUND_CONTEXT);
 	};
 
 	/** Delivers a board result into the origin session's agent as this plugin. Runs as the server (`root`). */
@@ -224,15 +262,25 @@ export default defineFacet((host, self) => {
 	const reconcile = async (client: BoardClient, s: BoardStore): Promise<void> => {
 		const tracked = s.undeliveredTasks();
 		if (tracked.length === 0) return;
+		const config = s.config();
 		const { delivered, forwarded } = await reconcileDeliveries({
 			tracked,
 			fetchDetail: (id) => client.getTask(id, { timeoutMs: REQUEST_TIMEOUT_MS }),
 			send,
 			markDelivered: (id) => s.markDelivered(id, Date.now()),
-			forwardReplies: s.config().forwardReplies,
+			forwardReplies: config.forwardReplies,
 			forwardedReplyIds: (id) => s.forwardedReplyIds(id),
 			markReplyForwarded: (id, replyId) => s.markReplyForwarded(id, replyId, Date.now()),
 			markRepliesHandled: (id, ids) => s.markRepliesForwarded(id, ids, Date.now()),
+			// Save a completed task's result as a durable Roam document (fail-open, idempotent); gated by the owner pref.
+			docs: {
+				enabled: config.resultsAsDocuments,
+				minResultChars: config.minResultChars,
+				hasDoc: (id) => s.docIdFor(id) !== null,
+				create: (task, detail) => createResultDoc(task, detail),
+				record: (id, docId) => s.recordDoc(id, docId),
+				markPending: (id) => s.setDocPending(id),
+			},
 		});
 		if (delivered.length > 0) {
 			console.log(`[viperfx.board] delivered ${delivered.length} board result(s): ${delivered.join(", ")}`);
@@ -559,6 +607,7 @@ export default defineFacet((host, self) => {
 						channel: config.channel,
 						tracked: s.trackedCount(),
 						delivered: s.deliveredCount(),
+						documents: s.docCount(),
 						lastError: s.lastError(),
 					};
 				},

@@ -17,6 +17,10 @@ interface TrackedRow {
 	readonly delivered_at_ms: number | null;
 }
 
+interface DocRow {
+	readonly doc_id: string | null;
+}
+
 interface ClaimRow {
 	readonly epoch: number;
 	readonly token: string;
@@ -44,7 +48,9 @@ export class BoardStore {
 				channel TEXT NOT NULL,
 				created_at_ms INTEGER NOT NULL,
 				delivered_at_ms INTEGER,
-				follow_up_open INTEGER NOT NULL DEFAULT 0
+				follow_up_open INTEGER NOT NULL DEFAULT 0,
+				doc_id TEXT,
+				doc_pending INTEGER NOT NULL DEFAULT 0
 			);
 			CREATE INDEX IF NOT EXISTS idx_board_tasks_delivered ON board_tasks (delivered_at_ms);
 			CREATE TABLE IF NOT EXISTS board_claims (
@@ -60,10 +66,16 @@ export class BoardStore {
 				PRIMARY KEY (task_id, reply_id)
 			);
 		`);
-		// Migration for stores created before follow-up tracking: add the column if an older schema lacks it.
+		// Migrations for stores created before a column existed: add any the current schema has but an older file lacks.
 		const cols = this.#db.prepare("PRAGMA table_info(board_tasks)").all() as unknown as { name: string }[];
-		if (!cols.some((c) => c.name === "follow_up_open")) {
+		const has = (name: string) => cols.some((c) => c.name === name);
+		if (!has("follow_up_open")) {
 			this.#db.exec("ALTER TABLE board_tasks ADD COLUMN follow_up_open INTEGER NOT NULL DEFAULT 0");
+		}
+		// Added for durable result documents: the created document's id and a retry flag for a failed create.
+		if (!has("doc_id")) this.#db.exec("ALTER TABLE board_tasks ADD COLUMN doc_id TEXT");
+		if (!has("doc_pending")) {
+			this.#db.exec("ALTER TABLE board_tasks ADD COLUMN doc_pending INTEGER NOT NULL DEFAULT 0");
 		}
 	}
 
@@ -144,7 +156,8 @@ export class BoardStore {
 		const rows = this.#db
 			.prepare(
 				"SELECT task_id, session, bot, text, delivered_at_ms FROM board_tasks " +
-					"WHERE delivered_at_ms IS NULL OR follow_up_open = 1 ORDER BY created_at_ms ASC",
+					"WHERE delivered_at_ms IS NULL OR follow_up_open = 1 OR (doc_pending = 1 AND doc_id IS NULL) " +
+					"ORDER BY created_at_ms ASC",
 			)
 			.all() as unknown as TrackedRow[];
 		return rows.map((r) => ({
@@ -181,6 +194,32 @@ export class BoardStore {
 	reopenTask(taskId: string): boolean {
 		const info = this.#db.prepare("UPDATE board_tasks SET follow_up_open = 1 WHERE task_id = ?").run(taskId);
 		return info.changes > 0;
+	}
+
+	/** The id of the durable document created for a task, or `null` when none exists yet (idempotency key). */
+	docIdFor(taskId: string): string | null {
+		const row = this.#db.prepare("SELECT doc_id FROM board_tasks WHERE task_id = ?").get(taskId) as
+			| DocRow
+			| undefined;
+		return row?.doc_id ?? null;
+	}
+
+	/** Records the durable document created for a task, clearing any pending-retry flag; idempotent on the task id. */
+	recordDoc(taskId: string, docId: string): void {
+		this.#db.prepare("UPDATE board_tasks SET doc_id = ?, doc_pending = 0 WHERE task_id = ?").run(docId, taskId);
+	}
+
+	/** Flags a task whose document create failed so `undeliveredTasks` surfaces it again for a retry (no-op once a doc exists). */
+	setDocPending(taskId: string): void {
+		this.#db.prepare("UPDATE board_tasks SET doc_pending = 1 WHERE task_id = ? AND doc_id IS NULL").run(taskId);
+	}
+
+	/** Count of tasks whose result was saved as a durable document. */
+	docCount(): number {
+		const row = this.#db.prepare("SELECT COUNT(*) AS cnt FROM board_tasks WHERE doc_id IS NOT NULL").get() as {
+			cnt: number;
+		};
+		return row.cnt;
 	}
 
 	/** Marks a tracked task's result delivered back to its origin session. */

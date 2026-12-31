@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.10.0]
+
+**Durable result artifacts.** When a delegated task **completes** with a substantial result, the deliver-back loop now
+also saves that result as a durable **Roam Markdown document** (a project artifact), so research accumulates as real
+docs instead of only chat messages. Additive — the in-session delivery message is unchanged.
+
+- **Server-side document creation** (`server.ts`) — the document is created automatically by server code, no agent turn
+  needed, via `makeThing(things, DocumentKind, { workspace, name, input: { markdown }, by })` from
+  `@earendil-works/pi-roam/v1/server` + `@earendil-works/pi-roam/v1/markdown-documents`. It is made **by this plugin**
+  (the agents get no row on it; the owner sees it where it lives), placed in the session's **project workspace** when it
+  has one (so it accumulates as a project artifact), else in the session's own workspace.
+- **One document, title `Board · <bot> · <short task> · <YYYY-MM-DD>`** (`src/doc.ts`, pure) — body is YAML frontmatter
+  (`type: BoardResult`, task id, bot, channel, project, delegating session, completed-at) + an H1 + a metadata list
+  with a **clickable board link** (tailnet URL + task id + channel) + the original task text + the full result + any
+  thread replies.
+- **Idempotent** — the created document's id is stored per task (`doc_id` column); a re-delivery or a re-pass never
+  creates a second document. A create that fails sets a `doc_pending` retry flag so `undeliveredTasks` surfaces the
+  task again next pass, until the document exists.
+- **Fail-open** — a document-creation failure never breaks (or delays) deliver-back; the result message is still
+  delivered and the document is retried.
+- **Threshold** — a completed result (plus its thread replies) shorter than **`minResultChars`** characters (default
+  **200**) is not turned into a document, so trivial one-line answers don't spawn docs. Failed/canceled tasks never do.
+- **Preferences → Board** gains **Save results as documents** (default on), **Minimum result length for a document**,
+  and **Board link URL (for documents)** (the human-facing tailnet URL, used only for the document link; the API still
+  uses the Board URL). `BoardConfig` gains `resultsAsDocuments` / `minResultChars` / `boardWebUrl`; `BoardPreference`
+  bumped to **v7** with a migration (result-documents on, threshold 200, the default tailnet board URL). `status` now
+  reports a `documents` count.
+- `plugin.json` gains `pi.markdown-documents` in `requires`.
+- **Wiki filing is deliberately NOT built here** (see the RUNBOOK) — the owner's rule is that the shared wiki may be
+  written only through the executor wiki tools, and the plugin server cannot call MCP. A `fileResultsToWiki` option is
+  **designed as a documented future follow-up** routing through an owner-authorized agent turn (as `viperfx.dreamwiki`
+  does), never a direct file write.
+- Pure parts (`src/doc.ts`: the create gate, the content-length measure, the title, the link, the body builder),
+  the store idempotency/retry columns, the deliver orchestration, and `resolveProjectWorkspace` are all unit-tested.
+- **Needs live-Pi verification:** a completed task's result renders as a document in the Project panel artifacts; the
+  document lands in the project workspace (not just the session); and `makeThing` of `DocumentKind` as a `plugin`
+  source succeeds as the server root.
+
 ## [0.9.0]
 
 An **optional coding-rail Board fold**: a quiet "Board" row in the coding sidebar showing **this project's open-task

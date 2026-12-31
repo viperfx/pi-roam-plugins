@@ -41,11 +41,22 @@ export const messages = boardPlugin.messages({
 		catalogFileLabel: "Bot catalog file (optional)",
 		catalogFileDescription:
 			"Path to the non-secret bot catalog JSON that list_bots reads (~ allowed): each bot's purpose and how to task it. Leave empty to use <bot webhook dir>/catalog.json.",
+
+		resultsAsDocumentsLabel: "Save results as documents",
+		resultsAsDocumentsDescription:
+			"On by default. When on, a completed delegated task's result is also saved as a durable Roam Markdown document (a project artifact) — in addition to the in-session message — so research accumulates as real docs. The document lands in the session's project when it has one, else in the session. Fail-open: a failed document never blocks the result delivery.",
+		minResultCharsLabel: "Minimum result length for a document",
+		minResultCharsDescription:
+			"A completed task whose result (plus thread replies) is shorter than this many characters is not turned into a document. Defaults to 200, so trivial one-line answers don't spawn docs.",
+		boardWebUrlLabel: "Board link URL (for documents)",
+		boardWebUrlDescription:
+			"The human-facing (tailnet) board URL used only for the clickable link inside a result document, e.g. https://forge.tail87a29.ts.net:4325. The API still uses the Board URL above.",
+
 		saveButton: "Save board settings",
 
 		syncLoading: "Checking what the server has stored…",
-		syncSummary: (state: string, tracked: string, delivered: string) =>
-			`Stored — ${state}; ${tracked} awaiting a result, ${delivered} delivered back.`,
+		syncSummary: (state: string, tracked: string, delivered: string, documents: string) =>
+			`Stored — ${state}; ${tracked} awaiting a result, ${delivered} delivered back, ${documents} saved as documents.`,
 		syncEnabledOn: "enabled",
 		syncEnabledOff: "off",
 		syncError: (message: string) => `Last error: ${message}`,

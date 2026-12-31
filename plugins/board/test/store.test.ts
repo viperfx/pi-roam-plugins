@@ -139,3 +139,29 @@ it("roundtrips the doorbell cursor and the last-error marker", () => {
 	store.setLastError(null);
 	assert.equal(store.lastError(), null);
 });
+
+it("tracks a result document per task: idempotent record, pending-retry flag, and counts", () => {
+	store.trackTask({ taskId: "42", session: "s", bot: "grok", text: "t", channel: "work", nowMs: 1 });
+	store.trackTask({ taskId: "43", session: "s", bot: null, text: "t2", channel: "work", nowMs: 2 });
+	// No doc yet.
+	assert.equal(store.docIdFor("42"), null);
+	assert.equal(store.docCount(), 0);
+	// Record one; idempotency key reads back.
+	store.recordDoc("42", "doc-42");
+	assert.equal(store.docIdFor("42"), "doc-42");
+	assert.equal(store.docCount(), 1);
+	// A failed create flags the OTHER task pending; a delivered-but-doc-pending task stays in undeliveredTasks.
+	store.markDelivered("43", 3);
+	store.setDocPending("43");
+	const tracked = store.undeliveredTasks().map((t) => t.taskId);
+	assert.ok(tracked.includes("43"));
+	// Once its doc is recorded, the pending flag clears and it drops out of undeliveredTasks.
+	store.recordDoc("43", "doc-43");
+	assert.equal(store.docIdFor("43"), "doc-43");
+	assert.ok(!store.undeliveredTasks().some((t) => t.taskId === "43"));
+	assert.equal(store.docCount(), 2);
+	// setDocPending is a no-op once a doc exists: a delivered task that already has its doc stays out of undeliveredTasks.
+	store.markDelivered("42", 4);
+	store.setDocPending("42");
+	assert.ok(!store.undeliveredTasks().some((t) => t.taskId === "42"));
+});

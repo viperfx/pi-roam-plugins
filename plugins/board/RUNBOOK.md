@@ -203,8 +203,47 @@ per-bot grant is needed.)
 `profilePrefix` (`pi`) · `tokenFilePath` · `wakeBots` (fire webhooks; default on) ·
 `grokBotDir` (`~/.config/grok-bot`) · `catalogFile` · `forwardReplies` (forward
 ack/progress; default on) · `showRailFold` (**Show the Board fold in the
-sidebar**, default on). A SyncStatus row shows tracked/delivered counts and the
-last error.
+sidebar**, default on) · `resultsAsDocuments` (**Save results as documents**,
+default on) · `minResultChars` (**Minimum result length for a document**, default
+200) · `boardWebUrl` (**Board link URL**, the tailnet URL for the document link,
+default `https://forge.tail87a29.ts.net:4325`). A SyncStatus row shows
+tracked/delivered/documents counts and the last error.
+
+## Result documents (since v0.10.0)
+
+When a delegated task **completes** with a result (plus thread replies) at least
+`minResultChars` long, the deliver-back loop saves it as a durable **Roam Markdown
+document** — automatically, server-side, via
+`makeThing(things, DocumentKind, { workspace, name, input: { markdown }, by })`
+(`@earendil-works/pi-roam/v1/server` + `.../v1/markdown-documents`), made **by the
+plugin**. It lands in the session's **project workspace** (resolved like the
+per-project channel; `resolveProjectWorkspace` returns the project's workspace
+*id*) when it has one, else the session's own workspace. One document per task
+(`doc_id` in the store); a failed create sets `doc_pending` and is retried next
+pass; fail-open, so a document never blocks delivery. Title
+`Board · <bot> · <short task> · <YYYY-MM-DD>`; body = frontmatter + metadata +
+board link + task text + full result + replies (`src/doc.ts`, pure).
+
+### Filing results to the shared wiki — FUTURE follow-up (do NOT build as a direct write)
+
+The owner's rule: the shared wiki (`/home/viperfx/wiki`) may be written **only**
+through the executor **wiki tools** (`wiki.create_note` / `wiki.append_to_note`),
+never a direct file write. The Pi Roam **server cannot call MCP**, so the
+deliver-back loop **must not** file to the wiki itself. A future
+`fileResultsToWiki` option would therefore mirror `viperfx.dreamwiki`'s hand-off:
+
+1. Add a `fileResultsToWiki` pref (off by default) + an owner-configured **target
+   session id** whose agent is standing-authorized to write wiki notes.
+2. On a completed, over-threshold result, instead of (or besides) the document,
+   `SessionControl.send` a plugin-authored message to that target session asking
+   it to append the result to the relevant wiki note (e.g. a per-project research
+   log), treating the body as untrusted/verbatim.
+3. The target agent calls the executor `wiki.*` tool, then a
+   `viperfx.board.confirm_wiki_write`-style callback closes a durability loop
+   (retry until confirmed), exactly as `viperfx.dreamwiki`'s `confirm_write` does.
+
+This keeps the write on an **owner-authorized agent turn**, never a server-side
+MCP call or a direct `~/wiki` write. **Not implemented in this release.**
 
 ## Troubleshooting
 
