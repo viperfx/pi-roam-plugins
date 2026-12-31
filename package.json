@@ -1,6 +1,6 @@
 {
 	"name": "@benvinegar/pi-roam-projects",
-	"version": "0.8.0",
+	"version": "0.9.1",
 	"description": "Projects with an orchestrator: one long-running session splits the work into threads (subagents), listed in a panel beside it with what they published. The coding app's sidebar lists the projects and which of them need you.",
 	"keywords": [
 		"pi-roam-plugin"

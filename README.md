@@ -36,9 +36,9 @@ Threads started together take up one line in the chat. Point at it to see how ea
 
 ## It asks when it's your call
 
-![A thread asks whether to ship a search index that makes the app 18 MB larger, with two answers to choose from.](docs/images/question.png)
+![In the list of threads, one asks whether to ship a search index that makes the app 18 MB larger, with two answers to choose from.](docs/images/question.png)
 
-A question puts an amber dot on the project and moves the thread to the top of the list. Failed checks, merge conflicts and a maintainer's review don't come to you first. They go back to the thread that opened the pull request, and it carries on from there.
+A question puts an amber dot on the project and moves the thread to the top of the list, where you answer it. Failed checks and merge conflicts don't come to you first. They go back to the thread that opened the pull request, and it carries on from there. So does a maintainer's review, in repositories you can write to.
 
 ## Use the other computer too
 

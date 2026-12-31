@@ -1,6 +1,7 @@
 // A project on a session's worker: while the session holds one, its agents get the prompt of their role (the main
-// conversation orchestrates, every other one is a thread) and the tool that sets a thread's note, and the orchestrator is
-// refused calls that wait for a thread: they would hold the person's messages back.
+// conversation orchestrates, every other one is a thread) and the tool that sets a thread's note, the orchestrator is
+// refused calls that wait for a thread (they would hold the person's messages back), and it hears of each finished run of
+// a thread (`src/agents/reports.ts`).
 
 import {
 	agentTool,
@@ -36,7 +37,10 @@ import {
 	answered,
 	defineTool,
 	getThingWith,
+	type HarnessTool,
+	SessionHarness,
 	SessionSettings,
+	shownText,
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import {
@@ -52,20 +56,25 @@ import {
 	Steps,
 } from "./contract.ts";
 import { projectsPlugin } from "./plugin.ts";
+import { machineNames } from "./src/agents/machine-names.ts";
 import {
+	fileWords,
 	followsMain,
 	locationWords,
 	machineNamed,
 	notHere,
 	notOwn,
-	placeLine,
 	threadNow,
 } from "./src/agents/places.ts";
-import { NO_WAITING, projectPrompt, type ToolNames, waitsForThread } from "./src/agents/prompt.ts";
+import { type Item, NO_WAITING, projectPrompt, type ToolNames, waitsForThread } from "./src/agents/prompt.ts";
+import { threadReports } from "./src/agents/reports.ts";
+import { PROJECT_SECTION, toldSection } from "./src/agents/told.ts";
 import { BRANCH_PATTERN, makeWorktree, REPO_PATTERN, removeWorktree } from "./src/agents/worktrees.ts";
+import { pullAddress } from "./src/pull-requests/address.ts";
 import { pullsIn } from "./src/pull-requests/pulls-in.ts";
-import { samePin } from "./src/shared/items.ts";
+import { fileKey, pinKey, samePin } from "./src/shared/items.ts";
 import { firstProject } from "./src/shared/one-project.ts";
+import { quoted } from "./src/shared/plain-text.ts";
 
 const NOTE = agentTool(ProjectKind.name, "note");
 const ADD_FILES = agentTool(ProjectKind.name, "add-files");
@@ -78,6 +87,21 @@ const REMOVE_WORKTREE = agentTool(ProjectKind.name, "remove-worktree");
 /** Pi's own tools that move a thread: the orchestrator's for any, and the one a conversation moves itself with. */
 const UPDATE = agentTool(SubagentToolsKind.name, "update");
 const CONFIGURE = agentTool(SessionWorkspace.name, "configure");
+
+/** Pi's own tools that take a thing out of its place. */
+const TAKES_OUT: readonly string[] = [agentTool(Workspace.name, "remove"), agentTool(Workspace.name, "move")];
+
+const STAYS =
+	"projects: agents can't delete or move the project they work in: its instructions, memory and machines are the person's. " +
+	"If it should go, ask the person to delete it in this session's settings.";
+
+const BASH = "bash";
+const NO_SHELL = "projects: worktrees need Bash, which you don't have here. Ask the person to switch it on.";
+
+/** Whether the conversation of a call has Bash. */
+type HasShell = (
+	call: Pick<Parameters<NonNullable<HarnessTool["execute"]>>[1], "registry" | "conversationId">,
+) => boolean;
 
 /** A location as Pi's tools take it: `null` back to where the main agent works, no machine the one it is on. */
 type AskedLocation = { readonly machine?: string } | null | undefined;
@@ -99,10 +123,19 @@ const NAMES: ToolNames = {
 export default defineFacet((host) => {
 	contribute(host, projectsPlugin.id("project-part"), (self) => {
 		const settings = self.registry(SessionSettings);
+		const harness = self.registry(SessionHarness);
+		const reports = threadReports({ settings, harness });
+		const machines = machineNames();
 		/** Whether a conversation is the orchestrator's; `undefined` while the session's settings aren't known. */
 		const orchestrates = (conversation: Parameters<typeof conversationKey>[0]) => {
 			const now = settings.value;
 			return now?.known === true ? conversationKey(conversation) === now.main : undefined;
+		};
+		/** Whether a conversation has Bash now: switched on here, and among its own tools where it was given only some. */
+		const hasShell: HasShell = ({ registry, conversationId: asking }) => {
+			const now = settings.value;
+			const own = now?.known === true ? now.conversations.get(conversationKey(asking))?.tools : undefined;
+			return registry.tools().some(({ tool }) => tool.name === BASH) && (own?.includes(BASH) ?? true);
 		};
 		/** Where a conversation works: its own choice, else the main one's, else the session's. */
 		const locationOf = (conversation: Parameters<typeof conversationKey>[0]) => {
@@ -193,6 +226,13 @@ export default defineFacet((host) => {
 		});
 		// The project held last: the hook below is made once, as `neverWait`.
 		let held: ProjectId | undefined;
+		/** The project stays with its session, whatever its agents may do with other things there. */
+		const keepsProject = hook(ToolTask, {
+			beforeTool: async (call) =>
+				held !== undefined && TAKES_OUT.includes(call.name) && call.arguments.thing === held
+					? { block: STAYS }
+					: undefined,
+		});
 		/** A pull request a thread opens with the GitHub CLI is its output, whether or not it says so. */
 		const pullsOpened = hook(ToolTask, {
 			afterTool: async (call, result, api, context) => {
@@ -219,7 +259,8 @@ export default defineFacet((host) => {
 			// The panel's, too: one living above the session, or a second one here, is not this session's.
 			const project = firstProject(things.filter(({ depth }) => depth === 0));
 			held = project?.thing;
-			if (project === undefined) return {};
+			// A report on its way still arrives once the project is gone.
+			if (project === undefined) return { tasks: reports.tasks };
 			const read = withTicks(project.ref, "read");
 			placesNow = () => read?.places.value ?? [];
 			sessionNow = () => here.info.value.workspace;
@@ -235,13 +276,19 @@ export default defineFacet((host) => {
 			return {
 				description:
 					"This session's project: the line each thread shows in the person's list, the project's files and shared memory, and worktrees for threads.",
-				hooks: [neverWait, onlyPlaces, pullsOpened],
+				hooks: [neverWait, onlyPlaces, keepsProject, pullsOpened, ...reports.hooks],
+				tasks: reports.tasks,
+				effect: async (h, context) => {
+					machines.follow(here.info.value.workspace, context);
+					await reports.catchUp(h, context);
+				},
+				ready: machines.ready,
 				tools: [
 					noteTool(project.thing),
 					addFilesTool(project.thing, locationOf),
 					showArtifactTool(project.thing, () => here.info.value.workspace),
 					...memoryTools(project.thing),
-					...worktreeTools(async (conversation, folder, context) => {
+					...worktreeTools(hasShell, async (conversation, folder, context) => {
 						const at = locationOf(conversation);
 						if (at === null || orchestrates(conversation) !== false) return;
 						const configure = withTicks(agent, "configure");
@@ -253,23 +300,36 @@ export default defineFacet((host) => {
 				],
 				prompt: [
 					{
-						key: "project",
-						render: ({ conversationId: asking }) => {
+						key: PROJECT_SECTION,
+						render: ({ conversationId: asking, shown }, context) => {
 							const main = orchestrates(asking);
-							if (main === undefined) return undefined;
+							// Not known yet, as while a worker starts: the text stays, never dropped and added again.
+							if (main === undefined || read === undefined) return shownText(shown, PROJECT_SECTION);
 							const own = locationOf(asking);
-							return projectPrompt(
-								main ? "orchestrator" : "thread",
+							const role = main ? "orchestrator" : "thread";
+							const names = machines.now();
+							return toldSection(
+								harness.value,
+								{ conversationId: asking, shown },
+								role,
 								{
-									instructions: read?.goal.value ?? "",
-									memory: read?.memory.value ?? "",
-									places: placesNow().map((place) => placeLine(place, threadsOn(place.machine))),
+									instructions: read.goal.value,
+									memory: read.memory.value,
+									places: placesNow().map((place) => ({
+										name: place.name,
+										at: locationWords(place),
+										threads: threadsOn(place.machine),
+									})),
 									own: own === null ? undefined : locationWords(own),
 									vm: placesNow().some(({ machine, vms }) => vms && machine === own?.machine),
-									pins: (read?.pins.value ?? []).map(pinWords),
-									files: unpinned(read?.files.value ?? [], read?.pins.value ?? []).map(({ path }) => path),
+									pins: read.pins.value.map((pin) => pinItem(pin, names)),
+									files: unpinned(read.files.value, read.pins.value).map((file) => ({
+										id: fileKey(file),
+										words: fileWords(file, names),
+									})),
 								},
-								NAMES,
+								(project, mark) => projectPrompt(role, project, NAMES, mark),
+								context,
 							);
 						},
 					},
@@ -295,6 +355,8 @@ function noteTool(project: ProjectId) {
 		execute: async ({ line, status, pull_request, steps, done }, api, context) => {
 			if (status !== undefined && line === undefined)
 				throw invalid("args", "projects: give the `line` that goes with the status");
+			if (pull_request !== undefined && pullAddress(pull_request) === undefined)
+				throw invalid("args", "projects: that is no pull request's address");
 			const conversation = conversationKey(api.conversationId);
 			await chord(async (ctx) => {
 				const write = await getThingWith(ProjectKind, project, "write", ctx);
@@ -316,9 +378,13 @@ function noteTool(project: ProjectId) {
 	});
 }
 
-/** A pin as the prompt says it: a path, or a thing by its name and id. */
-function pinWords(pin: Pin): string {
-	return pin.kind === "file" ? pin.file.path : `"${pin.name}" (thing ${pin.thing} in this session)`;
+/** A pin as the prompt says it: a file with its machine, or a thing by its name and id. */
+function pinItem(pin: Pin, names: ReadonlyMap<string, string>): Item {
+	const id = pinKey(pin);
+	if (pin.kind === "file") return { id, words: fileWords(pin.file, names) };
+	// One without a name is gone, or not these agents' to see: told of once it has one.
+	if (pin.name === "") return { id: `${id}:hidden`, words: "" };
+	return { id, words: `${quoted(pin.name)} (thing ${pin.thing} in this session)` };
 }
 
 /** The files not pinned too: each is said once. */
@@ -388,7 +454,7 @@ function memoryTools(project: ProjectId) {
 			name: REMEMBER,
 			description:
 				"Adds one line to the project's shared memory, which the orchestrator and every thread read: a decision, a " +
-				"requirement, a pitfall. Say it so that it stands alone.",
+				"requirement, a pitfall. Say it on one line, so that it stands alone.",
 			parameters: obj({ line: str({ min: 1, max: 1_000 }) }),
 			structuredOutputSchema: obj({}),
 			execute: async ({ line }, _api, context) => {
@@ -402,7 +468,7 @@ function memoryTools(project: ProjectId) {
 		defineTool({
 			name: EDIT_MEMORY,
 			description:
-				"Corrects the project's shared memory: replaces `old`, which must occur exactly once in it, by `new` (empty: drops it).",
+				"Corrects the project's shared memory: replaces `old`, which must occur exactly once in it, by `new` (empty: drops it). Leave out the bar your prompt has before each line.",
 			parameters: obj({ old: str({ min: 1 }), new: str() }),
 			structuredOutputSchema: obj({}),
 			execute: async (change, _api, context) => {
@@ -416,8 +482,12 @@ function memoryTools(project: ProjectId) {
 	];
 }
 
-/** Worktrees on the machine the calling conversation works on; `move` makes a thread work in another folder there. */
+/**
+ * Worktrees on the machine the calling conversation works on; `move` makes a thread work in another folder there. git runs
+ * what a repository's settings name, so they are for who has Bash: `hasShell` says whether a conversation does.
+ */
 const worktreeTools = (
+	hasShell: HasShell,
 	move: (conversation: Parameters<typeof conversationKey>[0], folder: string, context: Context) => Promise<void>,
 ) => [
 	defineTool({
@@ -432,8 +502,10 @@ const worktreeTools = (
 			branch: str({ min: 1, max: 120, pattern: BRANCH_PATTERN }),
 		}),
 		structuredOutputSchema: obj({ folder: str(), base: str(), fresh: bool() }),
-		execute: async ({ repo, branch }, { env, conversationId: caller }, context) => {
+		execute: async ({ repo, branch }, api, context) => {
+			const { env, conversationId: caller } = api;
 			if (env === undefined) throw forbidden("projects: you work on no machine");
+			if (!hasShell(api)) throw forbidden(NO_SHELL);
 			const made = await makeWorktree(env, repo, branch, context);
 			await move(caller, made.folder, context);
 			return answered(made);
@@ -443,11 +515,13 @@ const worktreeTools = (
 		name: REMOVE_WORKTREE,
 		description:
 			"Removes a worktree made for a thread, once its work is merged or dropped. Refused while it holds uncommitted " +
-			"changes; its branch stays. You then work in the repository's own folder.",
+			"changes, or files git ignores that no install or build makes again; its branch stays. You then work in the repository's own folder.",
 		parameters: obj({ folder: str({ min: 1 }) }),
 		structuredOutputSchema: obj({}),
-		execute: async ({ folder }, { env, conversationId: caller }, context) => {
+		execute: async ({ folder }, api, context) => {
+			const { env, conversationId: caller } = api;
 			if (env === undefined) throw forbidden("projects: you work on no machine");
+			if (!hasShell(api)) throw forbidden(NO_SHELL);
 			await move(caller, await removeWorktree(env, folder, context), context);
 			return answered({});
 		},

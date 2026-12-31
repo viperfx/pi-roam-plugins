@@ -38,10 +38,11 @@ let page: OpenedPage;
 
 /** A `gh` that opens pull request 7 and says how each stands: from 20 on merged, else open with a failed check. */
 const GH = `#!/bin/sh
+if [ "$1" = api ]; then echo maya; exit; fi
 if [ "$2" = create ]; then echo "https://github.com/acme/films/pull/7"; exit; fi
 case "$3" in
-*/pull/2?) echo '{"state":"MERGED","isDraft":false,"title":"Older work","statusCheckRollup":[]}' ;;
-*) echo '{"state":"OPEN","isDraft":false,"title":"Export comments","headRefOid":"abc1234def","statusCheckRollup":[{"conclusion":"FAILURE"}]}' ;;
+*/pull/2?) echo '{"state":"MERGED","isDraft":false,"title":"Older work","author":{"login":"maya"},"statusCheckRollup":[]}' ;;
+*) echo '{"state":"OPEN","isDraft":false,"title":"Export comments","author":{"login":"maya"},"headRefOid":"abc1234def","statusCheckRollup":[{"conclusion":"FAILURE"}]}' ;;
 esac
 `;
 
@@ -292,6 +293,8 @@ it("runs a project from its first message to a resolved thread", async () => {
 	);
 	await browser.enter();
 	await browser.wait(`${tabs} === 'Film studio,Film studio,Cutting room'`);
+	// The sheet closes with a step back in the history, which would call off a reload under way.
+	await browser.wait("document.querySelector('[data-projects-rename-view]') === null");
 	await browser.reload();
 	await browser.settled('[data-projects-view="shown"]');
 	await browser.wait(`${tabs} === 'Film studio,Film studio,Cutting room'`);
@@ -372,7 +375,7 @@ it("runs a project from its first message to a resolved thread", async () => {
 		{ principal: page.as },
 	);
 	await browser.settled('[data-projects-view="gone"]');
-	await browser.wait(`${tabs} === 'Film studio,Film studio'`);
+	await browser.wait(`${tabs} === 'Custom view,Custom view'`);
 	await shot("6h-artifact-gone");
 	await browser.click('[data-projects-tab="threads"]');
 	await browser.settled("[data-projects-thread]");

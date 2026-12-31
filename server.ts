@@ -2,8 +2,19 @@
 // "listed" mark and the Selection the sidebar shows.
 // roam-test: keeps no state
 
-import { arr, bool, defineFacet, type EpochMs, forbidden, invalid, str } from "@earendil-works/pi-roam/v1";
-import { serveMarks, serveSelections, thingServer } from "@earendil-works/pi-roam/v1/server";
+import {
+	arr,
+	bool,
+	callerKeyOf,
+	defineFacet,
+	type EpochMs,
+	forbidden,
+	int,
+	invalid,
+	map,
+	str,
+} from "@earendil-works/pi-roam/v1";
+import { Gives, serveMarks, serveSelections, thingServer } from "@earendil-works/pi-roam/v1/server";
 import {
 	FILES_KEPT,
 	GOAL_MAX,
@@ -21,6 +32,7 @@ import {
 	ProjectSessions,
 	Projects,
 	PULLS_KEPT,
+	type PullState,
 	Pulls,
 	SessionItems,
 	VIEWS_KEPT,
@@ -29,11 +41,13 @@ import {
 } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { projectsPlugin } from "./plugin.ts";
-import { newsOf, told } from "./src/pull-requests/news.ts";
-import { readPulls } from "./src/pull-requests/pulls.ts";
+import { outputsOnce, pullAddresses, watchedOnce } from "./src/pull-requests/address.ts";
+import { followed, MISSED_MAX, newsOf, newWords, type PullNow, told } from "./src/pull-requests/news.ts";
+import { nextAsked, readPulls, wordOfWriter } from "./src/pull-requests/pulls.ts";
 import { serveWatch } from "./src/pull-requests/watch.ts";
 import { sameFile, samePin } from "./src/shared/items.ts";
 import { projectIn } from "./src/shared/one-project.ts";
+import { oneLine } from "./src/shared/plain-text.ts";
 import { planned } from "./src/shared/plan.ts";
 
 /** How many threads' notes a project keeps, the newest: a long project's old ones go. */
@@ -55,7 +69,10 @@ const Pins = projectsPlugin.thingValue(ProjectKind, "pins", { version: 1, schema
 
 const StoredOutputs = projectsPlugin.thingValue(ProjectKind, "outputs", { version: 1, schema: Outputs, empty: {} });
 
-const StoredPulls = projectsPlugin.thingValue(ProjectKind, "pulls", { version: 1, schema: Pulls, empty: {} });
+/** What 0.8.0 read of any pull request, whoever wrote it. Nobody reads it any more; it goes with the project. */
+const OldPulls = projectsPlugin.thingValue(ProjectKind, "pulls", { version: 1, schema: Pulls, empty: {} });
+
+const StoredPulls = projectsPlugin.thingValue(ProjectKind, "own-pulls", { version: 1, schema: Pulls, empty: {} });
 
 const Memory = projectsPlugin.thingValue(ProjectKind, "memory", {
 	version: 1,
@@ -71,8 +88,8 @@ const Views = projectsPlugin.thingValue(ProjectKind, "views", { version: 1, sche
 
 const StoredWatch = projectsPlugin.thingValue(ProjectKind, "watch", { version: 1, schema: Watch, empty: {} });
 
-/** How many opened pull requests a project watches, the newest. */
-const WATCHED_KEPT = 200;
+/** How often reviews and comments woke a thread, by the pull request's address. */
+const Heard = projectsPlugin.thingValue(ProjectKind, "heard-words", { version: 1, schema: map(int()), empty: {} });
 
 const MEMORY_FULL = `projects: the shared memory holds ${MEMORY_MAX} characters: shorten or drop what no longer matters first`;
 
@@ -80,6 +97,12 @@ const VIEWS_FULL = `projects: a project has at most ${VIEWS_KEPT} custom views: 
 
 /** How long a pull request's state holds before it is asked for again. */
 const PULL_LASTS_MS = 60_000;
+
+/** The projects whose pull requests are being asked for because someone looks: once at a time for each. */
+const refreshing = new Set<string>();
+
+/** How many looks in a row found nothing of a followed pull request, by project and address. A restart begins anew. */
+const missed = new Map<string, number>();
 
 export default defineFacet((host) => {
 	serveMarks(host, [Listed]);
@@ -93,10 +116,12 @@ export default defineFacet((host) => {
 			Files,
 			Pins,
 			StoredOutputs,
+			OldPulls,
 			StoredPulls,
 			Memory,
 			Reacts,
 			StoredWatch,
+			Heard,
 			Places,
 			Views,
 		],
@@ -105,7 +130,10 @@ export default defineFacet((host) => {
 			if ((await projectIn(workspace, ctx)) !== undefined)
 				throw forbidden("projects: this session is a project already", { message: messages.message("makeSecond") });
 		},
-		implement: ({ thing, self }) => {
+		implement: ({ thing, workspace, caller, self }) => {
+			// An artifact's name comes from the artifact, for a caller who may see it; for anyone else it is left empty.
+			const given = self.get(Gives, { workspace, callerKey: callerKeyOf(caller) }).answers;
+			const nameIn = (seen: typeof given.value, artifact: string) => seen[artifact]?.name.slice(0, 200) ?? "";
 			const goal = Goal.at(self, thing);
 			const notes = StoredNotes.at(self, thing);
 			const plans = StoredPlans.at(self, thing);
@@ -118,6 +146,17 @@ export default defineFacet((host) => {
 			const places = Places.at(self, thing);
 			const views = Views.at(self, thing);
 			const watch = StoredWatch.at(self, thing);
+			const heard = Heard.at(self, thing);
+			/** When a pull request was last asked for. */
+			const askedAt = (url: string) => pulls.value.value[url]?.at ?? 0;
+			/** Whether this look is one too many that found nothing of a followed pull request. */
+			const isMissed = (url: string, { state }: PullState) => {
+				const key = `${thing} ${url}`;
+				const times = state === "unknown" ? (missed.get(key) ?? 0) + 1 : 0;
+				if (times === 0) missed.delete(key);
+				else missed.set(key, times);
+				return times >= MISSED_MAX;
+			};
 			/** Changes one thread's outputs. */
 			const change = (
 				conversation: string,
@@ -131,24 +170,34 @@ export default defineFacet((host) => {
 					return Object.fromEntries([...Object.entries(others), [conversation, next]].slice(-NOTES_KEPT));
 				}, ctx);
 			return {
-				outputs: () => outputs.value,
+				outputs: () => self.derive([outputs.value], ([all]) => outputsOnce(all)),
 				pulls: () => pulls.value,
 				memory: () => memory.value,
 				reacts: () => reacts.value,
 				places: () => places.value,
-				views: () => views.value,
+				views: () =>
+					self.derive([views.value, given], ([all, seen]) =>
+						all.map(({ artifact, ...view }) =>
+							artifact === undefined
+								? view
+								: { ...view, artifact: { ...artifact, name: nameIn(seen, artifact.thing) } },
+						),
+					),
 				goal: () => goal.value,
 				notes: () => notes.value,
 				plans: () => plans.value,
 				files: () => files.value,
-				pins: () => pins.value,
+				pins: () =>
+					self.derive([pins.value, given], ([all, seen]) =>
+						all.map((pin) => (pin.kind === "file" ? pin : { ...pin, name: nameIn(seen, pin.thing) })),
+					),
 				setGoal: async ({ goal: text }, ctx) => {
 					await goal.update(() => text, ctx);
 					return null;
 				},
 				setNote: async ({ conversation, line, status }, ctx) => {
 					const at = Date.now() as EpochMs;
-					await notes.update((before) => newest({ ...before, [conversation]: { line, at } }), ctx);
+					await notes.update((before) => newest({ ...before, [conversation]: { line: oneLine(line), at } }), ctx);
 					await change(
 						conversation,
 						({ files, pulls }) => ({ files, pulls, ...(status === undefined ? {} : { status }) }),
@@ -160,7 +209,7 @@ export default defineFacet((host) => {
 					await plans.update((all) => {
 						// The newest thread last, so the oldest go first.
 						const { [conversation]: before, ...others } = all;
-						const next = planned(before, steps, done);
+						const next = planned(before, steps?.map(oneLine), done);
 						if (next === undefined) throw invalid("args", "projects: give `steps` before `done`");
 						return Object.fromEntries([...Object.entries(others), [conversation, next]].slice(-NOTES_KEPT));
 					}, ctx);
@@ -188,21 +237,16 @@ export default defineFacet((host) => {
 				addPulls: async ({ conversation, pulls: added, opened }, ctx) => {
 					await change(
 						conversation,
-						(before) => ({ ...before, pulls: [...new Set([...before.pulls, ...added])].slice(-PULLS_KEPT) }),
+						(before) => ({ ...before, pulls: pullAddresses([...before.pulls, ...added]).slice(-PULLS_KEPT) }),
 						ctx,
 					);
-					if (opened === true)
-						await watch.update((before) => {
-							const fresh = { conversation, failed: "", conflict: "", said: "", wakes: 0 };
-							const all = Object.entries({ ...Object.fromEntries(added.map((url) => [url, fresh])), ...before });
-							return Object.fromEntries(all.slice(-WATCHED_KEPT));
-						}, ctx);
+					if (opened === true) await watch.update((before) => followed(before, added, conversation), ctx);
 					return null;
 				},
 				remember: async ({ line }, ctx) => {
 					await memory.update((before) => {
 						const kept = before.trimEnd();
-						const after = `${kept}${kept === "" ? "" : "\n"}- ${line.trim()}`;
+						const after = `${kept}${kept === "" ? "" : "\n"}- ${oneLine(line)}`;
 						if (after.length > MEMORY_MAX) throw invalid("args", MEMORY_FULL);
 						return after;
 					}, ctx);
@@ -245,21 +289,40 @@ export default defineFacet((host) => {
 				},
 				pullNews: async (_args, ctx) => {
 					if (!reacts.value.value) return [];
-					const open = Object.entries(watch.value.value).filter(([url]) => {
-						const state = pulls.value.value[url]?.is.state;
-						return state !== "merged" && state !== "closed";
-					});
-					if (open.length === 0) return [];
-					const now = await readPulls(open.map(([url]) => url));
+					const written = Object.keys(watch.value.value);
+					const all = Object.keys(watchedOnce(watch.value.value));
+					if (written.length === 0) return [];
+					const over = all.filter((url) => isDone(pulls.value.value[url]?.is));
+					const open = all.filter((url) => !over.includes(url));
+					const now = await readPulls(nextAsked(open, askedAt));
+					for (const [url, { is, address = url }] of now)
+						if (isDone(is) || isMissed(url, is) || (address !== url && all.includes(address))) over.push(url);
+					if (over.length > 0 || written.some((url) => !all.includes(url))) {
+						for (const url of over) missed.delete(`${thing} ${url}`);
+						await watch.update(
+							(before) =>
+								Object.fromEntries(Object.entries(watchedOnce(before)).filter(([url]) => !over.includes(url))),
+							ctx,
+						);
+					}
 					const at = Date.now() as EpochMs;
-					const read = Object.fromEntries([...now].map(([url, { is }]) => [url, { is, at }]));
-					await pulls.update((before) => ({ ...before, ...read }), ctx);
-					return open.flatMap(([url, before]) => {
-						const is = now.get(url);
-						return is === undefined ? [] : newsOf(url, before, is);
+					await pulls.update((before) => ({ ...before, ...asked(before, now, at) }), ctx);
+					const news = [...now].map(async ([url, is]) => {
+						const before = watch.value.value[url];
+						if (before === undefined) return [];
+						const count = heard.value.value[url] ?? 0;
+						const said = await wordOfWriter(url, newWords(before, is, count));
+						return newsOf(url, before, is, said, count);
 					});
+					return (await Promise.all(news)).flat();
 				},
 				newsTold: async ({ news }, ctx) => {
+					const { url, kind, wake } = news;
+					if (kind === "said")
+						await heard.update((before) => {
+							const watched = Object.entries(before).filter(([one]) => watch.value.value[one] !== undefined);
+							return { ...Object.fromEntries(watched), [url]: wake ?? 1 };
+						}, ctx);
 					await watch.update((before) => {
 						const watched = before[news.url];
 						return watched === undefined ? before : { ...before, [news.url]: told(watched, news) };
@@ -267,18 +330,25 @@ export default defineFacet((host) => {
 					return null;
 				},
 				refreshPulls: async (_args, ctx) => {
+					// What another look brings shows to all.
+					if (refreshing.has(thing)) return null;
 					const now = Date.now() as EpochMs;
-					const named = new Set(Object.values(outputs.value.value).flatMap((output) => output.pulls));
+					const named = new Set(Object.values(outputsOnce(outputs.value.value)).flatMap((output) => output.pulls));
 					const due = [...named].filter((url) => {
 						const known = pulls.value.value[url];
 						return known === undefined || (known.is.state !== "merged" && now - known.at >= PULL_LASTS_MS);
 					});
 					if (due.length === 0) return null;
-					const read = [...(await readPulls(due))].map(([url, { is }]) => [url, { is, at: now }] as const);
-					await pulls.update((before) => {
-						const kept = Object.entries(before).filter(([url]) => named.has(url));
-						return { ...Object.fromEntries(kept), ...Object.fromEntries(read) };
-					}, ctx);
+					refreshing.add(thing);
+					try {
+						const read = await readPulls(nextAsked(due, askedAt));
+						await pulls.update((before) => {
+							const kept = Object.entries(before).filter(([url]) => named.has(url));
+							return { ...Object.fromEntries(kept), ...asked(before, read, now) };
+						}, ctx);
+					} finally {
+						refreshing.delete(thing);
+					}
 					return null;
 				},
 				removeFile: async ({ file }, ctx) => {
@@ -340,6 +410,16 @@ export default defineFacet((host) => {
 		},
 	});
 });
+
+/** Whether a pull request is over: it is followed no more. */
+const isDone = (is: PullState | undefined) => is?.state === "merged" || is?.state === "closed";
+
+/** What was `read` at `at`; a read that failed says nothing new, so the state known before stays. */
+function asked(before: Pulls, read: ReadonlyMap<string, PullNow>, at: EpochMs): Pulls {
+	return Object.fromEntries(
+		[...read].map(([url, { is }]) => [url, { is: is.state === "unknown" ? (before[url]?.is ?? is) : is, at }]),
+	);
+}
 
 /** A new custom view's id. */
 function newViewId(): string {

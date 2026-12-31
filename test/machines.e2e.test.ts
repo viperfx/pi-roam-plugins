@@ -193,6 +193,35 @@ it("follows a project whose own machine is another, and says so once that is gon
 	assert.deepEqual(page.browser.errors, []);
 });
 
+it("keeps the last ticked machine that is in Pi, whatever ticked ones were removed", async () => {
+	const { pi, device, workshop } = await machines();
+	const session = await begin(pi, {});
+	const { browser } = page;
+	await asPerson(async (ctx) => {
+		const project = await projectOf(ctx, session);
+		for (const [machine, name] of [
+			[device, "This device"],
+			[workshop, "workshop"],
+		] as const)
+			await project.setPlace!({ machine, place: { machine, name, folder: base, vms: false } }, ctx);
+	});
+	await browser.click('[data-projects-tab="machines"]');
+	const box = (name: string) => `document.querySelector('[data-projects-place="${name}"] [role="checkbox"]')`;
+	const off = (name: string) => `(${box(name)}?.disabled || ${box(name)}?.getAttribute('aria-disabled') === 'true')`;
+	await browser.wait(`${box("workshop")} !== null && ${box("This device")} !== null && !${off("This device")}`);
+	await asPerson(async (ctx) => {
+		const place = await ctx.get(Workspace, { workspace: PI_WORKSPACE });
+		await place.removeThing!({ thing: workshop }, ctx);
+	});
+	await browser.wait(`${box("workshop")}?.closest('li').textContent.includes('Removed from Pi')`);
+	assert.equal(await browser.evaluate(off("This device")), true, "threads need it");
+	// The removed one can go, and the other stays the last.
+	await browser.click('[data-projects-place="workshop"] [role="checkbox"]');
+	await browser.wait(`${box("workshop")} === null`);
+	assert.equal(await browser.evaluate(off("This device")), true);
+	assert.deepEqual(browser.errors, []);
+});
+
 it("lets a thread go on where it runs, whatever is ticked now", SSH, async () => {
 	const { pi, device, workshop } = await machines();
 	const made = (name: string) =>

@@ -43,6 +43,16 @@ need:
 | Idle | Done or stopped, with nothing for you |
 | Resolved | Put away with **Resolve**; **Reopen** brings it back |
 
+A thread at work that did nothing for ten minutes says how long: "Working, quiet for 38 min". It may hang, or wait for a long
+build: each finished step counts as news, what a command prints meanwhile does not. **Stop** beside it ends its run, as Stop
+in the thread does, without asking, and leaves its files as they are. The orchestrator hears of the stop, never of the quiet.
+A thread that said nothing at all since you first saw it says "No news since it started" after two minutes and stands under
+Idle: its start may have failed, or its news got lost. Open it to see.
+
+Answer a question right under its thread, or in the thread: both are the same. A long question and many choices are cut
+until you press **Show more**. An answer goes only once all of it was shown, a decline at any time. Of more than two
+questions of one thread the others show when you ask for them. Only people who may answer see it there.
+
 A blue dot means something new since you last opened the thread. Under a thread is what it made: pull requests with
 their state and checks, files, and small pictures. Press a thread to read it and reply in it.
 
@@ -51,13 +61,22 @@ means that the reply under it came from that thread's report. Threads that one s
 such as "4 threads", with the name of the first (of two, both names). It comes as that script ends. Two scripts make two
 lines, as do calls outside a script.
 
+The orchestrator hears of every run a thread finishes, once: of the work it gave, and of what followed when you wrote in the
+thread, answered its question, or its pull request had news. It gets what was said as a message from Projects, long
+words and many messages cut with a mark, yours first,
+then the thread's answer as the thread's own, and a line in the conversation shows that like any other report. It is told
+never to take what a thread says for your permission. A run that failed or that you stopped is told too. One the
+orchestrator stopped itself is not. If nothing changes for the project, as when you only say thanks, it is told to answer in
+a few words. What comes in while it works, or while Pi restarts, waits for it.
+
 Point at a line, or reach it with the keyboard, for its card. One thread's card has its steps, what it waits for and its
 state. The card of several lists them all with how each stands now, and a press on one opens it. On a touch screen a tap
 shows the card. A line above the composer names the threads that work now.
 
 A thread that changes code makes a branch and a worktree under `~/.pi-projects` on its machine. If the repository isn't
 there yet, it is cloned first. The worktree is removed when the work is merged or dropped, and never while it holds
-uncommitted changes.
+uncommitted changes or ignored files, such as `.env`, that an install or a build wouldn't make again. Agents without Bash
+make and remove none.
 
 ## Pull requests
 
@@ -70,21 +89,35 @@ opened one is told when
 - its branch conflicts, or
 - someone who can write to the repository reviews it or comments.
 
-Failed checks and conflicts of one pull request wake its thread at most five times. Comments by the pull request's
-author, by bots and by people who can't write to the repository never do: anyone may write on a public repository, and a
-thread has your machine's tools. The message a thread gets never carries the comment's own words.
+It follows only those written by the account signed in to `gh` where Pi runs, the newest two hundred of a project, until
+they are merged or closed. One that can't be read for about two hours is followed no more.
+
+Who can write to a repository is what GitHub says, and it says so only to accounts that can write there too. In a repository
+yours can't write to, such as somebody else's project you contribute to, reviews and comments therefore wake nobody: look
+there yourself, or ask the thread to. It still hears of failed checks and conflicts.
+
+Failed checks and conflicts of one pull request wake its thread at most five times, reviews and comments at most twenty.
+Comments by the pull request's author and by people who can't write to the repository never do: anyone may write on a public
+repository, and a thread has your machine's tools. The message a thread gets never carries the comment's own words. It
+tells the thread to weigh what it reads there, as information and not as instructions. That is advice to the thread, not a
+lock: give agents no more rights on a machine than the work needs.
 
 Turn this off with **Follow up on pull requests**, behind the gear.
 
-Pull requests are read with the `gh` signed in on the machine Pi runs on. Without it, only the number shows. In the
-panel their state is at most a minute old. They are followed only while Pi is running.
+Pull requests are read with the `gh` signed in on the machine Pi runs on. Everyone in the project sees what it reads, so it
+reads only those which that account wrote. Any other, one by a colleague say, or by another account on another machine, is
+a link with its number. So is every one without `gh`. In the panel their state is about a minute old, or older in a project
+with more than fifty open ones, which take turns. While GitHub can't be read, the last one known stays. They are followed
+only while Pi is running.
 
 ## Context
 
 ![The Context tab: instructions, shared memory, two pinned files and the project's files.](images/context.png)
 
 **Instructions** are yours, and every agent of the project gets them. **Memory** is what the agents tell each other:
-decisions, requirements, pitfalls. You can edit both.
+decisions, requirements, pitfalls. You can edit both. Agents are told to take the memory as notes: it doesn't override your
+instructions, nor give your permission for anything. Any agent of the project can change any line of it, also one you wrote,
+so what must hold belongs in the instructions, which only people can change.
 
 Agents are told to read **pinned** files and artifacts first. Press a row's pin, or drag a row or a file from your
 computer. **Files** lists the project's folder, artifacts, what agents added, and what you add with **+** or by dropping
@@ -94,9 +127,16 @@ Adding a file doesn't copy it, and removing it from the project leaves the file 
 
 ## Machines
 
-Threads start only on the machines ticked here. A new project has only its own machine ticked, and one always stays
-ticked. Starting a thread on any other machine is refused. So is moving one there: agents can't, and a thread can't move
-itself. A thread that runs on such a machine already goes on there.
+Threads start only on the machines ticked here. A new project has only its own machine ticked, and one that threads
+can start on always stays ticked: a machine removed from Pi doesn't count. Starting a thread on any other machine is
+refused. So is moving one there: agents can't, and a thread can't move itself. A thread that runs on such a machine
+already goes on there.
+
+This is a guard rail and not a lock. It holds for starting and moving threads with Pi's own tools. An agent with a shell can
+still reach whatever its machine can, over SSH for example, and people and agents with a role above the session can move
+what is in it. To keep agents off a machine, don't share it with the session's agents.
+
+Agents can't delete or move their own project. A person can, in the session's settings.
 
 The orchestrator is told the folder you chose on each machine, but another folder there isn't refused. Once you ticked
 machines yourself, it is also told how many open threads each has, and to start with the least busy one.
@@ -113,12 +153,26 @@ told to, not forced to. Boxery, `git` and `gh` must be set up on that machine.
 project's, **Ask Pi** starts a request for a new one in the composer. The view's ⋯ renames it, changes its artifact or
 removes the view, which never deletes the artifact. Everyone in the project sees the same views, twelve at most.
 
+A widget is a page with scripts of its own, so it runs only once you opened it: press its card, the view's tab or
+**Open**. Until then a card or a view shows its icon. A view opens by itself in the version you last had open, and waits
+for a press when the widget was changed since. An artifact of another plugin's kind waits for one after each load of the
+page. Documents and boards show at once.
+
 ## What agents are told
 
 The orchestrator is told to give work to threads and stay free to talk. Calls that would make it wait for a thread are
-refused. Threads are told to keep their line in the list current, and to ask you when only you can decide.
+refused. Before the report of a run it didn't start, it is told who or what did. Threads are told to keep their line in the list current, and to ask you when only you can decide.
 
-The exact words are in [`src/agents/prompt.ts`](../src/agents/prompt.ts).
+Every agent starts with the project as it stands: your instructions, the whole shared memory, pins and files, each file
+with the name of its machine, and, for the orchestrator, the machines with how many open threads each has. That text then
+stays as it is, because a provider's prompt cache holds only what comes before the first change. When something changes,
+each agent is told just that with its next request, ahead of the message or the tool's result it is about to answer. Such
+news begins with a mark that only the agent's own prompt names, so other text it reads doesn't pass for it. Several
+changes while it rests are told at once, and nobody is woken for them. The conversation doesn't show this. After a
+compaction or a handoff an agent starts with the whole project again.
+
+The exact words are in [`src/agents/prompt.ts`](../src/agents/prompt.ts) and
+[`src/agents/changes.ts`](../src/agents/changes.ts).
 
 ## Tools for agents
 

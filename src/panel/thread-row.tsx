@@ -1,7 +1,7 @@
 // One thread in the panel's list: how it stands, its name and line, its time or a dot while it has something new, and,
 // joined to it by a line, what it made: its pull requests by their state on GitHub, its files, small pictures.
 
-import type { Context } from "@earendil-works/pi-roam/v1";
+import type { Context, RequestView, SessionId } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import {
 	CheckIcon,
@@ -19,7 +19,10 @@ import { fileKey, fileName } from "../shared/items.ts";
 import { PullMark, StandMark } from "../shared/marks.tsx";
 import styles from "../shared/projects.module.css";
 import { type PullGroup, pullGroups, type Thread, type ThreadPull } from "../shared/threads.ts";
+import { useStand } from "../shared/use-quiet.ts";
 import { NoSuchFile } from "./machine-files.tsx";
+import { StopThread } from "./stop-thread.tsx";
+import { ThreadAsks } from "./thread-asks.tsx";
 import { isPicture, Thumbnail } from "./thumbnail.tsx";
 
 /** How many of a thread's pictures and other files its row shows: all of them are in Context. */
@@ -28,16 +31,22 @@ const OTHERS = 2;
 
 export function ThreadRow({
 	thread,
+	asks,
 	isNew,
 	machine,
+	stops,
 	onOpen,
 	onFile,
 	url,
 }: {
 	readonly thread: Thread;
+	/** What it asks the reader. */
+	readonly asks: readonly RequestView[];
 	readonly isNew: boolean;
 	/** The machine it runs on, when that isn't the project's own. */
 	readonly machine: string | undefined;
+	/** The session, for a reader who may stop its threads. */
+	readonly stops: SessionId | undefined;
 	readonly onOpen: (conversation: ConversationKey) => void;
 	/** Opens a file it made; left out where the session shows without an area. */
 	readonly onFile: ((file: ProjectFile) => void) | undefined;
@@ -45,14 +54,17 @@ export function ThreadRow({
 	readonly url: (file: ProjectFile, ctx: Context) => Promise<string>;
 }) {
 	const { t } = useMessages(messages);
+	const { stand } = useStand();
 	const failure = useFailureWords(thread.reason === undefined ? undefined : { reason: thread.reason });
-	const line = thread.group === "failed" ? (failure ?? thread.line) : thread.line;
+	const asking = thread.group === "needs" && asks.length > 0;
+	// Its question stands under the row, whole.
+	const line = asking ? undefined : thread.group === "failed" ? (failure ?? thread.line) : thread.line;
 	const files = onFile === undefined ? [] : thread.files;
 	const pictures = files.filter(({ path }) => isPicture(path)).slice(0, PICTURES);
 	const others = files.filter(({ path }) => !isPicture(path)).slice(0, OTHERS);
 	const chips = thread.pulls.length + others.length > 0 || machine !== undefined;
 	return (
-		<div className={styles.threadRow}>
+		<div className={styles.threadRow} data-projects-row-of={thread.conversation}>
 			<button
 				className={styles.thread}
 				data-projects-thread={thread.conversation}
@@ -69,11 +81,20 @@ export function ThreadRow({
 				<span className={styles.threadName}>{thread.name}</span>
 				{isNew ? (
 					<span aria-label={t("newActivity")} className={styles.newDot} data-projects-new-activity="" role="img" />
-				) : (
+				) : thread.quiet !== undefined ? null : (
 					<TimeAgo at={thread.at} className={styles.threadTime} />
 				)}
 				{line === undefined ? null : <span className={styles.threadLine}>{line}</span>}
 			</button>
+			{asking ? <ThreadAsks asks={asks} /> : null}
+			{thread.quiet === undefined ? null : (
+				<div className={styles.quiet} data-projects-quiet="">
+					<span>{stand(thread)}</span>
+					{stops === undefined ? null : (
+						<StopThread conversation={thread.conversation} name={thread.name} session={stops} />
+					)}
+				</div>
+			)}
 			{chips || pictures.length > 0 ? (
 				<div className={styles.outputs} data-projects-outputs="">
 					{chips ? (

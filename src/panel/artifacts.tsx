@@ -1,18 +1,20 @@
 // What the project published (documents, widgets, boards: the things living in the session that people open), as cards:
-// each the artifact's own view shrunk to a picture, drawn once its card comes into sight, its name and its age.
+// each the artifact shrunk to a picture, drawn once its card comes into sight, its name and its age. Showing a card is
+// not opening the artifact, so nothing in one acts for the reader (`isPlain`).
 
-import type { SessionId, ThingId } from "@earendil-works/pi-roam/v1";
-import { HostedView, useKindIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
+import type { KindName, SessionId, ThingId } from "@earendil-works/pi-roam/v1";
+import { HostedView, useKindIcon, useMessages, useNames } from "@earendil-works/pi-roam/v1/web";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
 import { useSessionSide } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ComponentType, useEffect, useRef, useState } from "react";
 import { messages } from "../../messages.ts";
 import styles from "../shared/projects.module.css";
+import { isPlain } from "./artifact-kinds.ts";
 import { Heading } from "./heading.tsx";
 import { useSeenItems } from "./seen.ts";
 import { useArtifacts } from "./use-artifacts.ts";
 
-/** How many draw their own view, the newest: each is a live view. */
+/** How many are drawn, the newest: each is a live view. */
 const DRAWN = 8;
 
 const NO_PIECE: readonly string[] = [];
@@ -57,7 +59,13 @@ export function Artifacts({
 								title={row.name}
 								type="button"
 							>
-								<Preview drawn={at < DRAWN} Icon={iconOf(row.kind)} session={session} thing={thing} />
+								<Preview
+									drawn={at < DRAWN}
+									Icon={iconOf(row.kind)}
+									kind={row.kind}
+									session={session}
+									thing={thing}
+								/>
 								{row.touchedAt > (seen[thing] ?? 0) ? (
 									<span className={styles.artifactNew}>{t("new")}</span>
 								) : null}
@@ -74,19 +82,23 @@ export function Artifacts({
 	);
 }
 
-/** An artifact's view as a picture: nothing in it takes a press, the keyboard or a screen reader's attention. */
+/** An artifact as a picture, or its icon and what it is: nothing in it takes a press, the keyboard or a screen reader's attention. */
 function Preview({
 	session,
 	thing,
+	kind,
 	drawn,
 	Icon,
 }: {
 	readonly session: SessionId;
 	readonly thing: ThingId;
+	readonly kind: KindName;
 	readonly drawn: boolean;
 	readonly Icon: ComponentType;
 }) {
 	const box = useRef<HTMLSpanElement>(null);
+	const names = useNames();
+	const plain = isPlain(kind);
 	const [inSight, setInSight] = useState(false);
 	useEffect(() => {
 		if (box.current === null) return;
@@ -98,8 +110,11 @@ function Preview({
 	}, []);
 	return (
 		<span aria-hidden className={styles.artifactView} ref={box}>
-			<Icon />
-			{drawn && inSight ? (
+			<span className={styles.artifactKind}>
+				<Icon />
+				{plain ? null : <span>{names.kind(kind)}</span>}
+			</span>
+			{plain && drawn && inSight ? (
 				<span className={styles.artifactPage} inert>
 					<HostedView onPiece={STAY} piece={NO_PIECE} target={{ kind: "thing", workspace: session, thing }} />
 				</span>

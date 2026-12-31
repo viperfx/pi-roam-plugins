@@ -145,8 +145,16 @@ it("works with a session's first project where it has two, and with none from ab
 		fauxAssistantMessage([fauxText("Noted.")]),
 	]);
 	assert.equal((await h.ask("Remember it.", context)).status, "done");
-	const now = await section();
-	assert.match(now, /First goal[\s\S]*Kept in the first/);
+	await h.held(first, ({ ref }) => /Kept/.test((ref as { memory?: { value: string } }).memory?.value ?? ""), context);
+	let now = "";
+	h.respond([
+		({ messages }) => {
+			now = JSON.stringify(messages);
+			return fauxAssistantMessage([fauxText("Hello.")]);
+		},
+	]);
+	await h.ask("Hi", context);
+	assert.match(now, /First goal[\s\S]*New in the shared memory, notes by agents[\s\S]*Kept in the first/);
 	assert.doesNotMatch(now, /Second goal/);
 	assert.deepEqual(h.errors, []);
 });

@@ -3,6 +3,7 @@
 
 import { Button, IconButton, Input, SideNavigation, Stack, Text } from "@earendil-works/elanor-react";
 import type { SelectionRow, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import { type LocationChoice, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	AddIcon,
@@ -31,7 +32,9 @@ type Row = SelectionRow<WorkspaceId>;
 export function ProjectsSection({ root, model }: { readonly root: WorkspaceId; readonly model: RailModel }) {
 	const { t } = useMessages(messages);
 	const label = useId();
-	const projects = useSelection(ProjectSessions, { workspace: root });
+	// One list for the app's life, as the sidebar's own Pinned: by default each page has its own, and the section would
+	// be gone while the next one loads.
+	const projects = useSelection(ProjectSessions, { workspace: root, screen: CodingApp });
 	const place = useWorkspace(root, MAKES);
 	const { waiting } = useWaiting();
 	const more = useAction();

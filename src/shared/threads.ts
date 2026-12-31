@@ -4,6 +4,7 @@ import { type EpochMs, matchesWords } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import type { SubagentRow } from "@earendil-works/pi-roam/v1/sessions";
 import type { Notes, Outputs, Plan, Plans, ProjectFile, PullState, Pulls } from "../../contract.ts";
+import { type Clock, isUnheard, NO_CLOCK, quietMinutes } from "./quiet.ts";
 
 export type Group = "needs" | "ready" | "failed" | "working" | "waiting" | "idle" | "resolved";
 
@@ -22,6 +23,8 @@ export type Thread = {
 	/** Durable's code of a failed run. */
 	readonly reason: string | undefined;
 	readonly at: EpochMs;
+	/** For how many minutes it has been quiet at work; `unheard`: it never said anything, long after it began. */
+	readonly quiet: number | "unheard" | undefined;
 	/** The machine it works on; none: nowhere. */
 	readonly machine: string | undefined;
 	/** What it made, the newest first. */
@@ -42,6 +45,8 @@ export type ThreadSource = {
 	readonly pulls: Pulls;
 	/** The question each conversation waits on a person for. */
 	readonly questions: ReadonlyMap<string, string>;
+	/** The time quiet threads are told by; none: none is. */
+	readonly clock?: Clock;
 };
 
 /** Every thread by group, the newest activity first; only those matching `query` when it says something. */
@@ -72,18 +77,21 @@ export function threadIn(source: ThreadSource, conversation: ConversationKey): T
 
 function threadOf(
 	row: SubagentRow,
-	{ notes, plans, outputs, pulls, questions }: ThreadSource,
+	{ notes, plans, outputs, pulls, questions, clock = NO_CLOCK }: ThreadSource,
 	archived: boolean,
 ): Thread {
 	const question = questions.get(row.conversation);
 	const output = outputs[row.conversation];
 	const own = (output?.pulls ?? []).map((url) => ({ url, number: url.split("/").at(-1) ?? "", is: pulls[url]?.is }));
+	const group = archived ? "resolved" : question !== undefined ? "needs" : restGroup(row, output?.status, own, clock);
+	const unheard = group === "idle" && isUnheard(row, clock);
 	return {
 		files: (output?.files ?? []).toReversed(),
 		pulls: own.toReversed(),
 		conversation: row.conversation,
 		name: row.name,
-		group: archived ? "resolved" : question !== undefined ? "needs" : restGroup(row, output?.status, own),
+		group,
+		quiet: unheard ? "unheard" : group === "working" ? quietMinutes(row, clock) : undefined,
 		line: (archived ? undefined : question) ?? notes[row.conversation]?.line,
 		plan: plans?.[row.conversation],
 		reason: row.run.kind === "failed" ? row.run.reason : undefined,
@@ -96,17 +104,23 @@ function threadOf(
  * A resting thread's group: what it says, else ready while a pull request of its own is open for review. What its run
  * came to goes first.
  */
-function restGroup(row: SubagentRow, status: Outputs[string]["status"], pulls: readonly ThreadPull[]): Group {
-	const group = runGroup(row);
+function restGroup(
+	row: SubagentRow,
+	status: Outputs[string]["status"],
+	pulls: readonly ThreadPull[],
+	clock: Clock,
+): Group {
+	const group = runGroup(row, clock);
 	if (group !== "idle") return group;
 	return status ?? (pulls.some(({ is }) => is?.state === "open") ? "ready" : "idle");
 }
 
 /** Whether a thread is at work now. */
-export const isWorking = (row: SubagentRow) => runGroup(row) === "working";
+export const isWorking = (row: SubagentRow, clock: Clock = NO_CLOCK) => runGroup(row, clock) === "working";
 
-/** A thread its worker has not reported yet is starting: it works. */
-function runGroup(row: SubagentRow): Group {
+/** A thread its worker has not reported yet is starting, for a while: it works. */
+function runGroup(row: SubagentRow, clock: Clock): Group {
+	if (isUnheard(row, clock)) return "idle";
 	if (row.run.kind === "failed") return "failed";
 	return row.run.kind === "busy" || row.lastActivityAt === 0 ? "working" : "idle";
 }

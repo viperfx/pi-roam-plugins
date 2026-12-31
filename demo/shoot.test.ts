@@ -39,15 +39,16 @@ const WIDE: Viewport = { width: 1400, height: 850, phone: false };
 const LINE = 'document.querySelectorAll("[data-transcript-answer=\\"final\\"]").length';
 const run = promisify(execFile);
 
-/** `gh pr create` prints the crash's pull request; `gh pr view` what the shoot last wrote of one. */
+/** Maya is signed in; `gh pr create` prints the crash's pull request; `gh pr view` what the shoot last wrote of one. */
 const GH = `#!/bin/sh
+if [ "$1" = api ]; then echo maya; exit; fi
 if [ "$2" = create ]; then echo "${scene.PULLS.crash}"; exit; fi
 cat "$(dirname "$0")/../pull-\${3##*/}.json"
 `;
 
 type Box = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
 
-const CRASH = { state: "OPEN", title: "Open trails without height data" };
+const CRASH = { state: "OPEN", author: { login: "maya" }, title: "Open trails without height data" };
 
 /** What both stories need: a page on a server with the scripted models, and the ways to drive and picture it. */
 async function stage(plugins: readonly string[], base: string) {
@@ -248,8 +249,6 @@ it("plays the project", { timeout: 600_000 }, async () => {
 			scene.scripts({
 				base,
 				dashboard: await readFile(join(HERE, "scene", "dashboard.html"), "utf8"),
-				trail: await readFile(join(HERE, "scene", "trail.html"), "utf8"),
-				battery: await readFile(join(HERE, "scene", "battery.html"), "utf8"),
 				second: { machine: workshop, folder: second },
 			}),
 		);
@@ -330,9 +329,11 @@ it("plays the project", { timeout: 600_000 }, async () => {
 		await pull(base, 212, { ...CRASH, headRefOid: "a07c55e1f3", statusCheckRollup: [{ conclusion: "SUCCESS" }] });
 		await go("fixed");
 		await wait("document.querySelector('[data-projects-group=\"ready\"]')?.textContent.includes('older phones')");
+		// The orchestrator hears of that run too, and says so.
+		await answered(3);
 		await later(8);
 		await say(scene.ASK.release);
-		await answered(3);
+		await answered(4);
 		await wait("document.querySelectorAll('[data-projects-group=\"working\"] [data-projects-thread]').length === 4");
 		await pause(1500);
 		await later(9);
@@ -341,13 +342,19 @@ it("plays the project", { timeout: 600_000 }, async () => {
 		await wait("document.querySelectorAll('[data-projects-artifact]').length === 2");
 		await later(6);
 		await go("search");
-		await answered(4);
+		await answered(5);
 		await wait("document.querySelector('[data-projects-group=\"needs\"] [data-projects-thread]') !== null");
 		await pause(1500);
 		await later(2);
+		// Tall enough for the question with its answers and every thread under it.
+		await s.size({ ...WINDOW, height: 955 });
 		await browser.reload();
 		await browser.settled("[data-projects-thread]");
+		await wait(
+			"document.querySelectorAll('[data-projects-outputs] [data-projects-thumbnail=\"drawn\"]').length === 2",
+		);
 		await pause(6000);
+		await browser.evaluate("document.activeElement.blur()");
 		await fromTheStart();
 		await shot("hero");
 		const open = async (name: string) => {
@@ -374,8 +381,9 @@ it("plays the project", { timeout: 600_000 }, async () => {
 			await half("machines", "[data-projects-tabs]"),
 		]);
 		await toTab("threads");
+		await s.size(WINDOW);
 		await say(scene.ASK.dashboard);
-		await answered(5);
+		await answered(6);
 		await fromTheStart();
 		// The threads started together, one line of the conversation, and what pointing at it shows: from the request on.
 		const request = "[data-test-request]";
@@ -411,9 +419,9 @@ it("plays the project", { timeout: 600_000 }, async () => {
 			const { x, y, width } = await boxOf(0, `${panel}, [data-projects-thread-view]`);
 			await shot(name, { x: x + 2, y, width: width - 2, height });
 		};
-		await open(scene.NAMES.search);
-		await inPanel("question", 600);
-		await back();
+		// Asked and answered in the list, between the panel's tabs and the threads that go on.
+		await fromTheStart();
+		await inPanel("question", 580);
 		await open(scene.NAMES.crash);
 		await inPanel("checks", 664);
 		await back();
