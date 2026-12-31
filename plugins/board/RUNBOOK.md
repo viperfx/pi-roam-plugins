@@ -108,6 +108,35 @@ project and shows that project's channel (the same channel `delegate` posts to).
   best-effort from the board's task view and may be blank until confirmed
   against a live board.
 
+## Coding-rail Board fold (optional, since v0.9.0)
+
+A quiet **"Board"** row in the coding sidebar (a `CodingRailSections` body
+contribution at `order: 26`, beside the `viperfx.repos` Repositories section)
+showing **this project's open-task count** (ready + claimed), expandable to those
+open tasks (text + bot · state). Mirrors the Repositories fold's look (a
+`task_alt` icon, the label, the count, a caret) and persists its open/folded
+state per rail root (`RailFoldOpen` page slot).
+
+- Renders **only** when the coding app is scoped to one project (the rail root is
+  a `pi.coding.project`, read via `model.source.useFacts(root)`), **Enabled** is
+  on, and the **Show the Board fold** preference (`showRailFold`, default on) is
+  on. In the unscoped tree (root = Pi) it stays hidden.
+- **Reuses the pane's data, no new poller or server method.** It subscribes the
+  same reactive `ProjectBoard({ session })` remote, keyed off the **newest
+  session living directly under the project** (a session's workspace id is its
+  session id), so the server resolves the same channel and pushes the same
+  snapshot; the count updates live.
+- **Read-only / fail-open**: a task row is a no-op; while the board is loading or
+  the project has no session to key off, the fold renders nothing. Shows a dim
+  `0` when there are no open tasks.
+- Pure shaping (`src/rail.ts`: `pickSession`, `openTaskRows`, `openTaskCount`) is
+  unit-tested.
+- **Live-Pi checks:** that a third-party plugin's section renders in the coding
+  rail; that the rail root resolves to a project when scoped (`useFacts` kind
+  `pi.coding.project`) and to Pi otherwise; and that keying `ProjectBoard` off a
+  sibling session resolves the project channel the same way the pane's own
+  session does.
+
 ## Add a bot
 
 Two steps, **no code or deploy** (the plugin reads everything generically).
@@ -173,7 +202,8 @@ per-bot grant is needed.)
 `fallbackChannel` (`work`, used in flat mode or for a session with no project) ·
 `profilePrefix` (`pi`) · `tokenFilePath` · `wakeBots` (fire webhooks; default on) ·
 `grokBotDir` (`~/.config/grok-bot`) · `catalogFile` · `forwardReplies` (forward
-ack/progress; default on). A SyncStatus row shows tracked/delivered counts and the
+ack/progress; default on) · `showRailFold` (**Show the Board fold in the
+sidebar**, default on). A SyncStatus row shows tracked/delivered counts and the
 last error.
 
 ## Troubleshooting

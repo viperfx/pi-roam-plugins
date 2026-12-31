@@ -34,7 +34,7 @@ executor-app bridge) is a separate piece.
 - **Know the roster** — `list_bots` returns each bot's purpose and how to task it, so an agent can pick the right `bot`
   before delegating.
 - **Watch the board live** — a read-only **Board pane** beside the session transcript lists this project's board tasks
-  (see below).
+  (see below), and an optional **coding-rail Board fold** shows this project's open-task count at a glance (see below).
 
 ## Board pane (live, project-scoped)
 
@@ -58,6 +58,24 @@ channel.
   **Enabled**; if the board is unreachable the reactive member keeps its last snapshot (the fallback shows a quiet
   notice), never throws.
 - Empty state: “No tasks in `work/<project>` yet — delegate one.”
+
+## Coding-rail Board fold (optional)
+
+A quiet **"Board"** row in the coding sidebar — beside the `viperfx.repos` Repositories section — showing **this
+project's open-task count** (ready + claimed), a glance you can expand to those open tasks (text, bot, state). It is a
+`CodingRailSections` contribution and mirrors the Repositories fold's look (a `task_alt` icon, the label, the count, a
+caret; `›` folded, `⌄` open).
+
+- **Shows only when it belongs.** It renders nothing unless the coding app is **scoped to one project** (the rail root
+  is a `pi.coding.project` workspace), the board is **enabled**, and the owner left **Show the Board fold in the
+  sidebar** on. In the unscoped tree (root = Pi) it stays hidden.
+- **Reuses the pane's live data — no extra poller.** It subscribes the same reactive `ProjectBoard({ session })` remote
+  the pane does, keyed off the **newest session under the project**, so the server pushes the same snapshot and the
+  count updates live. It adds no new server method and no timer.
+- **Read-only** and **fail-open**: a task row is a no-op (delegating stays with the tools); while the board is loading
+  or the project has no session to key off, the fold renders nothing. The count shows a dim `0` when there are no open
+  tasks. Its open/folded state persists per rail root, like the Repositories section's.
+- **Off switch**: the **`showRailFold`** preference (default on) hides it entirely.
 
 ## Two-way follow-ups
 
@@ -176,6 +194,7 @@ also echoes the bot's `taskHint` when present.
 | **Forward replies** | `true` | Also forward a running task's new replies (ack/progress) into the origin session; off turns just this off (deliver-back stays). |
 | **Bot webhook dir** | *(empty)* | Base dir of the per-bot `<bot>.env` webhook files (`~` allowed); empty uses `~/.config/grok-bot`. |
 | **Bot catalog file** | *(empty)* | Path to the non-secret bot catalog JSON `list_bots` reads (`~` allowed); empty uses `<bot webhook dir>/catalog.json`. |
+| **Show the Board fold in the sidebar** | `true` | Show the optional coding-rail Board fold (this project's open-task count); off hides it entirely. |
 
 The owner preference is synced into the store while the owner holds the service (the Preferences pane does), so the
 principal-less deliver-back loop reads the current config.

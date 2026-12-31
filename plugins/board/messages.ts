@@ -17,6 +17,9 @@ export const messages = boardPlugin.messages({
 		channelLabel: "Channel",
 		channelDescription:
 			"The delegation queue channel, e.g. work. With per-project channels on, this is the base/prefix — a task is posted to <channel>/<project-slug>.",
+		railFoldLabel: "Show the Board fold in the sidebar",
+		railFoldDescription:
+			"On by default. When on, a project scoped in the coding sidebar shows a quiet 'Board' row with that project's open-task count, expandable to those tasks. Read-only; hidden when the sidebar isn't scoped to a single project.",
 		perProjectLabel: "Per-project channels",
 		perProjectDescription:
 			"On by default. When on, a delegated task is posted to a per-project sub-channel <channel>/<project-slug> (the session's project), so each project's work is grouped; bots are unaffected (they list the work/ subtree). When off, every task goes to the fallback channel.",
@@ -64,5 +67,10 @@ export const messages = boardPlugin.messages({
 		ageAgo: (age: string) => `${age} ago`,
 		leaseLeft: (left: string) => `${left} left`,
 		leaseExpired: "lease expired",
+
+		railTitle: "Board",
+		railCollapse: "Collapse Board",
+		railExpand: "Expand Board",
+		railEmpty: "No open tasks",
 	},
 });

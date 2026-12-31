@@ -63,6 +63,8 @@ export const BoardConfigSchema = obj({
 	grokBotDir: str({ max: 1000 }),
 	/** Override for the bot-catalog file path (`~` expanded). Empty = `<grokBotDir>/catalog.json`. NON-SECRET. */
 	catalogFile: str({ max: 1000 }),
+	/** Whether the optional coding-rail Board fold shows (a quiet row with this project's open-task count). On by default. */
+	showRailFold: bool(),
 });
 export type BoardConfig = Static<typeof BoardConfigSchema>;
 
@@ -79,17 +81,19 @@ export const DEFAULT_BOARD_CONFIG: BoardConfig = {
 	forwardReplies: true,
 	grokBotDir: "",
 	catalogFile: "",
+	showRailFold: true,
 };
 
 /**
  * Owner preference holding the board configuration, synced into the store for the principal-less deliver-back loop.
  * v2 added `wakeBots` / `grokBotDir`; v3 added `catalogFile`; v4 added `forwardReplies`; v5 added `channelMode` /
- * `fallbackChannel` for per-project channel routing. The migration fills missing fields in for an older value
- * (waking + reply-forwarding default on, dir/catalog default empty, per-project routing on with the existing
- * `channel` as the base and a `work` fallback — so an existing flat `work` install keeps delegating under `work`).
+ * `fallbackChannel` for per-project channel routing; v6 added `showRailFold` (the optional coding-rail Board fold).
+ * The migration fills missing fields in for an older value (waking + reply-forwarding default on, dir/catalog default
+ * empty, per-project routing on with the existing `channel` as the base and a `work` fallback — so an existing flat
+ * `work` install keeps delegating under `work` — and the rail fold on).
  */
 export const BoardPreference = boardPlugin.preference<BoardConfig>("config", {
-	version: 5,
+	version: 6,
 	schema: BoardConfigSchema,
 	default: DEFAULT_BOARD_CONFIG,
 	migrate: (old: unknown): BoardConfig => {
@@ -106,6 +110,7 @@ export const BoardPreference = boardPlugin.preference<BoardConfig>("config", {
 				typeof prev.fallbackChannel === "string" && prev.fallbackChannel.trim() !== ""
 					? prev.fallbackChannel
 					: DEFAULT_FALLBACK_CHANNEL,
+			showRailFold: typeof prev.showRailFold === "boolean" ? prev.showRailFold : true,
 		};
 	},
 });

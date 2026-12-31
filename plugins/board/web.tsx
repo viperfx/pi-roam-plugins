@@ -18,6 +18,7 @@ import {
 	useHeld,
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
+import { CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { preferenceSection, usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useState } from "react";
@@ -25,6 +26,8 @@ import { BoardPaneView } from "./board-pane.tsx";
 import { type BoardConfig, BoardPreference, BoardService, type Status } from "./contract.ts";
 import { BoardPane } from "./contract.web.ts";
 import { messages } from "./messages.ts";
+import { boardPlugin } from "./plugin.ts";
+import { BoardRailSection } from "./rail.tsx";
 
 /** The service state is empty, so the hold follows no member — holding it is purely to activate the server's sync. */
 const NO_READS = [] as const;
@@ -50,6 +53,12 @@ export default defineFacet((_host, self) => {
 			// Re-mounting re-reads the board and drops the last snapshot; keep it mounted while another view shows.
 			keepMounted: true,
 		}),
+	]);
+	// The optional coding-rail Board fold: a quiet row with this project's open-task count, below Pinned / Projects and
+	// around the Repositories section (order 25). It renders itself to nothing unless the rail root is a project, the
+	// board is on, and the owner left `showRailFold` on — so contributing it unconditionally is safe and cheap.
+	self.contribute(CodingRailSections, [
+		{ slot: "body", part: boardPlugin.id("rail"), order: 26, component: BoardRailSection },
 	]);
 });
 
@@ -141,6 +150,14 @@ function SettingsForm() {
 					disabled={action.pending}
 					label={t("perProjectLabel")}
 					onChange={(next) => save({ channelMode: next ? "project" : "flat" })}
+				/>
+				<SwitchRow
+					checked={config.showRailFold}
+					data={{ "data-board-rail-fold": "" }}
+					description={t("railFoldDescription")}
+					disabled={action.pending}
+					label={t("railFoldLabel")}
+					onChange={(next) => save({ showRailFold: next })}
 				/>
 			</RowList>
 			<form

@@ -1,13 +1,14 @@
 // The BoardPreference migration: an older stored value (no `wakeBots` / `grokBotDir` / `catalogFile` /
-// `forwardReplies` / `channelMode` / `fallbackChannel`) is filled in with waking + reply-forwarding on, the default
-// (empty) bot dir and catalog file, and per-project channels on with a `work` fallback, leaving earlier fields intact.
+// `forwardReplies` / `channelMode` / `fallbackChannel` / `showRailFold`) is filled in with waking + reply-forwarding
+// on, the default (empty) bot dir and catalog file, per-project channels on with a `work` fallback, and the rail fold
+// on, leaving earlier fields intact.
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { BoardPreference, DEFAULT_BOARD_CONFIG } from "../contract.ts";
 
-it("the preference is v5 with a migration", () => {
-	assert.equal(BoardPreference.version, 5);
+it("the preference is v6 with a migration", () => {
+	assert.equal(BoardPreference.version, 6);
 	assert.equal(typeof BoardPreference.migrate, "function");
 });
 
@@ -28,6 +29,7 @@ it("migrates a v1 value by adding the later fields (waking/forwarding on, per-pr
 		catalogFile: "",
 		channelMode: "project",
 		fallbackChannel: "work",
+		showRailFold: true,
 	});
 });
 
@@ -43,7 +45,16 @@ it("migrates a v4 value by adding channelMode (project) + fallbackChannel (work)
 		grokBotDir: "~/bots",
 		catalogFile: "~/cat.json",
 	};
-	assert.deepEqual(BoardPreference.migrate?.(v4, 4), { ...v4, channelMode: "project", fallbackChannel: "work" });
+	assert.deepEqual(BoardPreference.migrate?.(v4, 4), {
+		...v4,
+		channelMode: "project",
+		fallbackChannel: "work",
+		showRailFold: true,
+	});
+});
+
+it("preserves an explicit showRailFold=false across a migration", () => {
+	assert.equal(BoardPreference.migrate?.({ showRailFold: false }, 5)?.showRailFold, false);
 });
 
 it("preserves explicit channelMode=flat and a custom fallbackChannel across a migration", () => {

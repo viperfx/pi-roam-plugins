@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.9.0]
+
+An **optional coding-rail Board fold**: a quiet "Board" row in the coding sidebar showing **this project's open-task
+count**, a glance you can expand to the open (ready + claimed) tasks. Read-only; off-switchable; adds no poller.
+
+- **`CodingRailSections` contribution** (`web.tsx`, `rail.tsx`) — a body section at `order: 26` (beside the
+  `viperfx.repos` Repositories section), mirroring that plugin's quiet fold line: a `task_alt` icon, the label, the
+  open-task count, and a caret (`›` folded, `⌄` open). Styling in `rail.module.css` mirrors `repos.module.css`.
+- **Renders only when it belongs.** It draws nothing unless the rail **root is a `pi.coding.project`** (the coding app
+  is scoped to one project — resolved via `model.source.useFacts(root)`), the board is **enabled**, and the owner left
+  the new `showRailFold` preference on. Fail-open: while the board is loading / unavailable, or the project has no
+  session to key off, it renders nothing rather than a broken row.
+- **Reuses the PR4 reactive data, no new poller/method.** It subscribes `ProjectBoard({ session })` exactly as the
+  pane does — keyed off the **newest session under the project** (a session's workspace id is its session id), so the
+  server resolves the same project channel and pushes the same snapshot. No new server method, no new timer.
+- **Preference `showRailFold`** (default on) added to `BoardConfig`; `BoardPreference` bumped to **v6** with a
+  migration defaulting it on. A toggle for it is added to the Preferences → Board section.
+- **Fold state persists** per rail root via a stored page slot (`RailFoldOpen` in `contract.web.ts`), the same pattern
+  `viperfx.repos` uses for its section.
+- Clicking a task row is a no-op (read-only); the fold line toggles the disclosure. Count shows a dim `0` when there
+  are no open tasks.
+- Pure helpers (`src/rail.ts`: `pickSession`, `openTaskRows`, `openTaskCount`) are unit-tested; no server, rail model,
+  or live board is touched.
+- **No behaviour change** to delegate / wake / deliver-back / reply forwarding / the Board pane. `plugin.json` gains
+  `pi.coding` in `requires` (needed to contribute to the coding rail).
+- **Needs live-Pi verification:** the section renders in the coding rail for a third-party plugin; the rail root
+  resolves to a project when the coding app is scoped to one (and to Pi otherwise, where the fold stays hidden); and
+  `useFacts(root).value.kind` equals `pi.coding.project`.
+
 ## [0.8.0]
 
 The Board pane now updates **live by server push** instead of a ~5 s poll timer: a reactive, subscribable remote the

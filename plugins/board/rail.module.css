@@ -1,0 +1,145 @@
+/* The coding-rail Board fold. Elanor's tokens only; the fold line mirrors the coding rail's Archive and
+ * viperfx.repos' Repositories line — a quiet row, not a bold section heading. */
+
+/* The section's one line: a board icon, the label in the rows' own weight, the open-task count and a caret at its end,
+ * over the rail's columns. `--rail-row-start`/`--rail-row-end` are the coding rail's (0.5rem in a rail that sets none);
+ * its hover and press fill neutral, as the rail's rows'. 32 px tall on a desktop, 40 px on a phone, the rows' type. */
+.fold {
+	--semantic-color-background-fill-ghost-hover: var(--semantic-color-background-fill-ghost-neutral-hover);
+	--semantic-color-background-fill-ghost-active: var(--semantic-color-background-fill-ghost-neutral-active);
+	inline-size: 100%;
+	justify-content: flex-start;
+	gap: var(--semantic-dimension-space-control-gap-large);
+	min-block-size: var(--semantic-dimension-size-medium);
+	padding-block: 0;
+	padding-inline: var(--rail-row-start, 0.5rem) var(--rail-row-end, 0.5rem);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	text-align: start;
+}
+
+@media (width < 48rem) {
+	.fold {
+		min-block-size: var(--semantic-dimension-size-large);
+		font: var(--semantic-typography-ui-primary);
+	}
+}
+
+/* The leading board icon's box, in the icon column. */
+.lead {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	inline-size: var(--semantic-dimension-size-icon);
+	block-size: var(--semantic-dimension-size-icon);
+	color: var(--semantic-color-icon-secondary);
+}
+
+.lead svg,
+.chevron svg {
+	inline-size: 100%;
+	block-size: 100%;
+}
+
+/* The label, between the icon and the end, on one line, ending in an ellipsis when longer than its room. */
+.name {
+	display: block;
+	flex: 1;
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* The line's end: the count, then the caret. */
+.foldEnd {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+/* The count of open tasks, as the Repositories line's count: the rail's tertiary type, secondary colour; dim at 0. */
+.count {
+	flex: none;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	font-variant-numeric: tabular-nums;
+}
+
+.countZero {
+	opacity: 0.5;
+}
+
+/* The caret: ⌄ open, › folded (turned when the line is collapsed), with the disclosure's transition. */
+.chevron {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	inline-size: var(--semantic-dimension-size-icon);
+	block-size: var(--semantic-dimension-size-icon);
+	color: var(--semantic-color-icon-secondary);
+	transition: rotate var(--semantic-transition-movement-disclosure);
+}
+
+[aria-expanded="false"] > .foldEnd > .chevron {
+	rotate: -90deg;
+}
+
+.rows {
+	gap: 0;
+}
+
+/* The list of open tasks an open fold shows, one rail level in (past the lead column). */
+.tasks {
+	display: grid;
+	gap: 2px;
+	padding-block: 2px 4px;
+	padding-inline: calc(var(--rail-row-start, 0.5rem) + var(--rail-step, 1.75rem)) var(--rail-row-end, 0.5rem);
+}
+
+/* One open task: its text on a line (clamped), then its meta (bot · state) a step quieter. */
+.task {
+	display: grid;
+	gap: 1px;
+	min-inline-size: 0;
+}
+
+.taskText {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+.taskMeta {
+	display: block;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	opacity: 0.65;
+}
+
+/* The note below an open fold with no open tasks, where a task's text would start. */
+.note {
+	display: block;
+	padding-block: 0;
+	padding-inline-start: calc(var(--rail-row-start, 0.5rem) + var(--rail-step, 1.75rem));
+	padding-inline-end: var(--rail-row-end, 0.5rem);
+	min-block-size: var(--semantic-dimension-size-medium);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+@media (width < 48rem) {
+	.note {
+		min-block-size: var(--semantic-dimension-size-large);
+		font: var(--semantic-typography-ui-secondary);
+	}
+}

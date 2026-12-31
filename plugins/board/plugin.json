@@ -1,10 +1,10 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "viperfx.board",
-	"version": "0.8.0",
+	"version": "0.9.0",
 	"title": "Board",
 	"description": "Delegate a task to the self-hosted Vercel Board (forge) from a Roam session and get the bot's result delivered back in-session. Server-side HTTP to the board with the local owner token; off by default.",
 	"icon": "task_alt",
-	"requires": ["pi.harness", "pi.sessions", "pi.preferences", "pi.chrome", "pi.transcript"],
+	"requires": ["pi.harness", "pi.sessions", "pi.preferences", "pi.chrome", "pi.transcript", "pi.coding"],
 	"default": "off"
 }
