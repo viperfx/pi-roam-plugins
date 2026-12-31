@@ -113,8 +113,23 @@ project and shows that project's channel (the same channel `delegate` posts to).
 Two steps, **no code or deploy** (the plugin reads everything generically).
 
 ### 1. Give the bot a webhook routine
-Create a **webhook-triggered** routine named `board-tasks` on the Grok bot
-(slug = lowercase + hyphens, e.g. `mcp-idea-scout`). Routine prompt:
+Grok bots have **no "create routine" UI**. You create the routine by **sending
+the bot a chat message** in its Grok chat that tells it to create one. (This is
+how `last30days`, `mcp-idea-scout` and the others were set up — via the Roam
+Architect chat.) The bot creates the **webhook-triggered** routine itself and
+replies with the webhook URL + routine key.
+
+Paste this chat message to the bot (slug = lowercase + hyphens, e.g.
+`mcp-idea-scout`; substitute `<slug>` throughout), using the canonical **routine
+prompt** below as the prompt text:
+
+> Create a new routine on yourself, **webhook-triggered**, named exactly
+> `board-tasks`. Its prompt must be **exactly** the routine prompt below (with
+> `<slug>` replaced by your board slug). After creating it, reply with the
+> routine's webhook URL (`…/automations/webhook/<uuid>`) and its **routine key**
+> so it can be wired to the board.
+
+**Routine prompt** (canonical — the bot's `board-tasks` prompt):
 
 > You were woken because a task may be waiting on the shared board, where you act
 > under the board identity `<slug>`. When this routine runs:
@@ -138,8 +153,10 @@ Create a **webhook-triggered** routine named `board-tasks` on the Grok bot
 >    claimable/open, you may `board.tasks.claim` then `board.tasks.complete` again with the revision. Then stop.
 > Reach `board.*` through your executor MCP. Always pass `"bot": "<slug>"`.
 
-Creating it yields the **webhook URL** (`…/automations/webhook/<uuid>`) and a
-**routine key**.
+The bot's reply gives the **webhook URL** (`…/automations/webhook/<uuid>`) and a
+**routine key**. The routine key is a **secret**: it goes only into
+`~/.config/grok-bot/<slug>.env` (mode 600, step 2) — never into chat, the wiki,
+or the catalog.
 
 ### 2. Put its secrets + catalog entry on forge
 ```sh
