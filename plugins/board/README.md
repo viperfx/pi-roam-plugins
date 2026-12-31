@@ -15,6 +15,11 @@ executor-app bridge) is a separate piece.
   wake never fails or delays the delegate.
 - **Deliver back** — a durable server loop watches the board; when a delegated task reaches a terminal state
   (`completed` / `failed` / `canceled`), it pushes the result into the session that delegated it via a plugin message.
+- **Forward replies** — while a delegated task is still running, the loop also forwards the worker bot's (and anyone
+  else's) **new replies** — the acknowledgement and any progress notes — into the origin session as one-line progress
+  messages. The delegating session's own replies are skipped, each reply is forwarded at most once, and a reply posted
+  at completion is delivered by the result path rather than forwarded twice. Controlled by **Forward replies** (on by
+  default); the whole feature is gated behind **Enabled** like deliver-back.
 - **Work the queue** — `list_board_tasks`, `get_task`, `claim_task`, `complete_task`, `fail_task`, and `status` for a
   session that does board work itself.
 - **Know the roster** — `list_bots` returns each bot's purpose and how to task it, so an agent can pick the right `bot`
@@ -41,11 +46,26 @@ When a task is delegated, the board task id → origin session id is stored in a
 
 1. Long-polls the board doorbell (`GET /me/inbox/events?wait=25`) as a low-latency wake signal.
 2. Reconciles every cycle regardless (so a completion lands even when the doorbell never fires for a profile-owned
-   task): for each undelivered tracked task it reads the current state, and on a terminal state sends the result to the
-   origin session's agent via `SessionControl.send` (author = this plugin), then marks it delivered.
+   task): for each undelivered tracked task it reads the current state. On a **terminal** state it sends the result to
+   the origin session's agent via `SessionControl.send` (author = this plugin), then marks it delivered. While the task
+   is **still running** (and **Forward replies** is on) it forwards any new, not-yet-handled replies into the origin
+   session as progress messages (`board #<id> · <bot>: <reply text>`, request id `board-reply-<taskId>-<replyId>`).
+
+Reply forwarding is **deduped** and never double-delivers:
+
+- Forwarded reply ids are persisted per task in the store (`board_forwarded_replies`); a reply already handled is never
+  forwarded again across cycles. A reply is marked handled only **after** its send resolves, so a failed send is
+  retried next pass (idempotent on the `board-reply-…` request id).
+- A reply authored by the **task creator** itself — the delegating `<prefix>/<session>` profile, matched by the
+  reply's board actor against the task's root-message actor — is skipped (and marked handled), so only the worker's /
+  others' replies are forwarded.
+- When a task goes **terminal**, the result is delivered by the existing result path and **every** reply currently on
+  the task is marked handled, so a result-bearing reply posted at completion is not also forwarded as progress. Replies
+  seen in earlier cycles (ack / progress) were already forwarded normally.
 
 Everything **fails open**: any read/send/timeout error is logged quietly, recorded for `status`, and retried on the next
-cycle. A re-delivery of the same completion is idempotent (the session de-duplicates the `board-result-<id>` request id).
+cycle. A re-delivery of the same completion is idempotent (the session de-duplicates the `board-result-<id>` request
+id). A reply fetch or forward that throws never breaks the terminal delivery, the other tasks, or delegate.
 
 ## Waking the bot (on delegate)
 
@@ -95,6 +115,7 @@ also echoes the bot's `taskHint` when present.
 | **Profile prefix** | `pi` | Each session delegates as `<prefix>/<session>`. |
 | **Owner-token file** | *(empty)* | Override path (`~` allowed); empty uses the sha256 default `vb serve` writes. |
 | **Wake bots on delegate** | `true` | Global off switch for firing a bot's wake webhook on delegate. |
+| **Forward replies** | `true` | Also forward a running task's new replies (ack/progress) into the origin session; off turns just this off (deliver-back stays). |
 | **Bot webhook dir** | *(empty)* | Base dir of the per-bot `<bot>.env` webhook files (`~` allowed); empty uses `~/.config/grok-bot`. |
 | **Bot catalog file** | *(empty)* | Path to the non-secret bot catalog JSON `list_bots` reads (`~` allowed); empty uses `<bot webhook dir>/catalog.json`. |
 
@@ -115,7 +136,8 @@ principal-less deliver-back loop reads the current config.
 
 ## Testing the deliver-back without the Grok side
 
-Delegate a task, then in the board UI (or `vb`) claim and complete/fail it manually. The loop delivers the result back
-into the delegating session within a reconcile cycle (~25 s).
+Delegate a task, then in the board UI (or `vb`) claim and reply on it, then complete/fail it manually. Each reply you
+post (as a different actor than the delegating session) is forwarded into the delegating session as a progress message
+within a reconcile cycle (~25 s); the terminal result is delivered once when you complete/fail it.
 
 See `/home/viperfx/board/DEPLOYMENT.md` for the board deployment and the full auth model.

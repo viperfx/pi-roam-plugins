@@ -102,18 +102,28 @@ export default defineFacet((host, self) => {
 		);
 	};
 
-	/** One reconcile pass: deliver back every tracked task that has reached a terminal state. */
+	/**
+	 * One reconcile pass: deliver back every tracked task that has reached a terminal state, and — when reply
+	 * forwarding is enabled — forward any new worker/other replies on still-running tasks into their origin sessions.
+	 */
 	const reconcile = async (client: BoardClient, s: BoardStore): Promise<void> => {
 		const tracked = s.undeliveredTasks();
 		if (tracked.length === 0) return;
-		const delivered = await reconcileDeliveries({
+		const { delivered, forwarded } = await reconcileDeliveries({
 			tracked,
 			fetchDetail: (id) => client.getTask(id, { timeoutMs: REQUEST_TIMEOUT_MS }),
 			send,
 			markDelivered: (id) => s.markDelivered(id, Date.now()),
+			forwardReplies: s.config().forwardReplies,
+			forwardedReplyIds: (id) => s.forwardedReplyIds(id),
+			markReplyForwarded: (id, replyId) => s.markReplyForwarded(id, replyId, Date.now()),
+			markRepliesHandled: (id, ids) => s.markRepliesForwarded(id, ids, Date.now()),
 		});
 		if (delivered.length > 0) {
 			console.log(`[viperfx.board] delivered ${delivered.length} board result(s): ${delivered.join(", ")}`);
+		}
+		if (forwarded > 0) {
+			console.log(`[viperfx.board] forwarded ${forwarded} board reply/replies as progress`);
 		}
 	};
 

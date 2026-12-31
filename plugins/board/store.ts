@@ -51,6 +51,12 @@ export class BoardStore {
 				token TEXT NOT NULL,
 				until TEXT NOT NULL
 			);
+			CREATE TABLE IF NOT EXISTS board_forwarded_replies (
+				task_id TEXT NOT NULL,
+				reply_id TEXT NOT NULL,
+				forwarded_at_ms INTEGER NOT NULL,
+				PRIMARY KEY (task_id, reply_id)
+			);
 		`);
 	}
 
@@ -173,5 +179,28 @@ export class BoardStore {
 			| ClaimRow
 			| undefined;
 		return row ? { epoch: row.epoch, token: row.token, until: row.until } : undefined;
+	}
+
+	/** The reply ids already forwarded (or marked handled at terminal) for a task — the deliver-back dedup set. */
+	forwardedReplyIds(taskId: string): string[] {
+		const rows = this.#db
+			.prepare("SELECT reply_id FROM board_forwarded_replies WHERE task_id = ?")
+			.all(taskId) as unknown as { reply_id: string }[];
+		return rows.map((r) => r.reply_id);
+	}
+
+	/** Records a reply as handled (forwarded as progress, or skipped as the creator's own); idempotent per (task, reply). */
+	markReplyForwarded(taskId: string, replyId: string, nowMs: number): void {
+		this.#db
+			.prepare(
+				"INSERT INTO board_forwarded_replies (task_id, reply_id, forwarded_at_ms) VALUES (?, ?, ?) " +
+					"ON CONFLICT(task_id, reply_id) DO NOTHING",
+			)
+			.run(taskId, replyId, nowMs);
+	}
+
+	/** Marks every given reply id handled for a task in one pass (used at terminal to suppress double-delivery). */
+	markRepliesForwarded(taskId: string, replyIds: readonly string[], nowMs: number): void {
+		for (const replyId of replyIds) this.markReplyForwarded(taskId, replyId, nowMs);
 	}
 }

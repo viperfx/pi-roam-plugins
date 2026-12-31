@@ -6,6 +6,7 @@ import { it } from "node:test";
 import type { BoardTaskDetail } from "../src/client.ts";
 import {
 	buildDeliveryMessage,
+	buildReplyMessage,
 	isTerminalState,
 	reconcileDeliveries,
 	type SendArgs,
@@ -31,6 +32,7 @@ const detail = (over: Partial<BoardTaskDetail> = {}): BoardTaskDetail => ({
 	result: "found it",
 	reason: null,
 	epoch: 1,
+	creator: "local:user:viperfx+pi/sess-A",
 	replies: [],
 	...over,
 });
@@ -73,7 +75,7 @@ it("delivers only terminal tasks, maps each to its origin session, and marks it 
 		"2": detail({ id: "2", state: "open" }),
 		"3": detail({ id: "3", state: "failed", result: null, reason: "x" }),
 	};
-	const deliveredIds = await reconcileDeliveries({
+	const { delivered: deliveredIds } = await reconcileDeliveries({
 		tracked: [
 			tracked({ taskId: "1", session: "sess-1" }),
 			tracked({ taskId: "2", session: "sess-2" }),
@@ -95,7 +97,7 @@ it("delivers only terminal tasks, maps each to its origin session, and marks it 
 
 it("fails open: a fetch that throws leaves that task undelivered and does not block the others", async () => {
 	const marked: string[] = [];
-	const deliveredIds = await reconcileDeliveries({
+	const { delivered: deliveredIds } = await reconcileDeliveries({
 		tracked: [tracked({ taskId: "bad" }), tracked({ taskId: "good", session: "sess-G" })],
 		fetchDetail: async (id) => {
 			if (id === "bad") throw new Error("read failed");
@@ -110,7 +112,7 @@ it("fails open: a fetch that throws leaves that task undelivered and does not bl
 
 it("fails open: a send that throws is NOT marked delivered (retried next pass)", async () => {
 	const marked: string[] = [];
-	const deliveredIds = await reconcileDeliveries({
+	const { delivered: deliveredIds } = await reconcileDeliveries({
 		tracked: [tracked({ taskId: "1" })],
 		fetchDetail: async () => detail(),
 		send: async () => {
@@ -120,4 +122,221 @@ it("fails open: a send that throws is NOT marked delivered (retried next pass)",
 	});
 	assert.deepEqual(deliveredIds, []);
 	assert.deepEqual(marked, []);
+});
+
+// ---- reply forwarding (progress) ---------------------------------------------------------------------------------
+
+const reply = (id: string, text: string, author: string, createdAt = "d") => ({ id, text, author, createdAt });
+
+/** An in-memory dedup store standing in for the SQLite forwarded-replies table. */
+function makeForwardStore() {
+	const handled = new Map<string, Set<string>>();
+	return {
+		forwardedReplyIds: (taskId: string): string[] => [...(handled.get(taskId) ?? [])],
+		markReplyForwarded: (taskId: string, replyId: string) => {
+			const set = handled.get(taskId) ?? new Set<string>();
+			set.add(replyId);
+			handled.set(taskId, set);
+		},
+		markRepliesHandled: (taskId: string, ids: readonly string[]) => {
+			const set = handled.get(taskId) ?? new Set<string>();
+			for (const id of ids) set.add(id);
+			handled.set(taskId, set);
+		},
+		handled,
+	};
+}
+
+const CREATOR = "local:user:viperfx+pi/sess-A";
+
+it("builds a one-line progress message for a forwarded reply", () => {
+	const text = buildReplyMessage(
+		tracked({ taskId: "7", bot: "grok" }),
+		reply("9", "  on it  ", "local:user:viperfx+grok"),
+	);
+	assert.equal(text, "board #7 · grok: on it");
+	// With no bot, falls back to the reply's actor.
+	const text2 = buildReplyMessage(tracked({ taskId: "7", bot: null }), reply("9", "hi", "local:user:viperfx+grok"));
+	assert.equal(text2, "board #7 · local:user:viperfx+grok: hi");
+});
+
+it("forwards a new worker reply once; a re-poll does not re-forward it (dedup)", async () => {
+	const store = makeForwardStore();
+	const sends: SendArgs[] = [];
+	const opts = {
+		tracked: [tracked({ taskId: "1", session: "sess-A", bot: "grok" })],
+		fetchDetail: async () =>
+			detail({
+				id: "1",
+				state: "open",
+				creator: CREATOR,
+				replies: [reply("10", "ack, working on it", "local:user:viperfx+grok")],
+			}),
+		send: async (a: SendArgs) => {
+			sends.push(a);
+		},
+		markDelivered: () => {},
+		forwardReplies: true,
+		forwardedReplyIds: store.forwardedReplyIds,
+		markReplyForwarded: store.markReplyForwarded,
+		markRepliesHandled: store.markRepliesHandled,
+	};
+	const first = await reconcileDeliveries(opts);
+	assert.equal(first.forwarded, 1);
+	assert.equal(sends.length, 1);
+	assert.equal(sends[0]?.session, "sess-A");
+	assert.equal(sends[0]?.requestId, "board-reply-1-10");
+	assert.equal(sends[0]?.text, "board #1 · grok: ack, working on it");
+	// Re-poll: same reply already handled -> not forwarded again.
+	const second = await reconcileDeliveries(opts);
+	assert.equal(second.forwarded, 0);
+	assert.equal(sends.length, 1);
+});
+
+it("skips the creator's own replies (only worker/other replies are forwarded)", async () => {
+	const store = makeForwardStore();
+	const sends: SendArgs[] = [];
+	const { forwarded } = await reconcileDeliveries({
+		tracked: [tracked({ taskId: "1", session: "sess-A", bot: "grok" })],
+		fetchDetail: async () =>
+			detail({
+				id: "1",
+				state: "open",
+				creator: CREATOR,
+				replies: [reply("10", "my own note", CREATOR), reply("11", "bot progress", "local:user:viperfx+grok")],
+			}),
+		send: async (a) => {
+			sends.push(a);
+		},
+		markDelivered: () => {},
+		forwardReplies: true,
+		forwardedReplyIds: store.forwardedReplyIds,
+		markReplyForwarded: store.markReplyForwarded,
+		markRepliesHandled: store.markRepliesHandled,
+	});
+	assert.equal(forwarded, 1);
+	assert.equal(sends.length, 1);
+	assert.equal(sends[0]?.requestId, "board-reply-1-11");
+	// The creator's reply is marked handled so it is never re-examined.
+	assert.deepEqual([...(store.handled.get("1") ?? [])].sort(), ["10", "11"]);
+});
+
+it("on terminal, delivers the result once and does NOT double-forward a concurrent reply", async () => {
+	const store = makeForwardStore();
+	// An earlier progress reply was already forwarded in a prior cycle.
+	store.markReplyForwarded("1", "10");
+	const sends: SendArgs[] = [];
+	const marked: string[] = [];
+	const { delivered, forwarded } = await reconcileDeliveries({
+		tracked: [tracked({ taskId: "1", session: "sess-A", bot: "grok" })],
+		fetchDetail: async () =>
+			detail({
+				id: "1",
+				state: "completed",
+				result: "the final answer",
+				creator: CREATOR,
+				replies: [
+					reply("10", "earlier progress", "local:user:viperfx+grok"),
+					reply("12", "here is the result", "local:user:viperfx+grok"),
+				],
+			}),
+		send: async (a) => {
+			sends.push(a);
+		},
+		markDelivered: (id) => marked.push(id),
+		forwardReplies: true,
+		forwardedReplyIds: store.forwardedReplyIds,
+		markReplyForwarded: store.markReplyForwarded,
+		markRepliesHandled: store.markRepliesHandled,
+	});
+	assert.deepEqual(delivered, ["1"]);
+	assert.equal(forwarded, 0);
+	// Exactly one send: the terminal result, not the concurrent reply #12.
+	assert.equal(sends.length, 1);
+	assert.equal(sends[0]?.requestId, "board-result-1");
+	assert.match(sends[0]?.text ?? "", /the final answer/);
+	assert.deepEqual(marked, ["1"]);
+	// Every reply on the task is now marked handled (so a later stray cycle never forwards #12).
+	assert.deepEqual([...(store.handled.get("1") ?? [])].sort(), ["10", "12"]);
+});
+
+it("fails open: a getTask that throws does not break reply forwarding of the other tasks", async () => {
+	const store = makeForwardStore();
+	const sends: SendArgs[] = [];
+	const { forwarded } = await reconcileDeliveries({
+		tracked: [
+			tracked({ taskId: "bad", session: "sess-X" }),
+			tracked({ taskId: "ok", session: "sess-A", bot: "grok" }),
+		],
+		fetchDetail: async (id) => {
+			if (id === "bad") throw new Error("read failed");
+			return detail({
+				id: "ok",
+				state: "open",
+				creator: CREATOR,
+				replies: [reply("20", "progress", "local:user:viperfx+grok")],
+			});
+		},
+		send: async (a) => {
+			sends.push(a);
+		},
+		markDelivered: () => {},
+		forwardReplies: true,
+		forwardedReplyIds: store.forwardedReplyIds,
+		markReplyForwarded: store.markReplyForwarded,
+		markRepliesHandled: store.markRepliesHandled,
+	});
+	assert.equal(forwarded, 1);
+	assert.equal(sends.length, 1);
+	assert.equal(sends[0]?.requestId, "board-reply-ok-20");
+});
+
+it("fails open: a send that throws leaves the reply unhandled (retried next pass)", async () => {
+	const store = makeForwardStore();
+	const opts = {
+		tracked: [tracked({ taskId: "1", session: "sess-A", bot: "grok" })],
+		fetchDetail: async () =>
+			detail({
+				id: "1",
+				state: "open",
+				creator: CREATOR,
+				replies: [reply("30", "progress", "local:user:viperfx+grok")],
+			}),
+		send: async () => {
+			throw new Error("session busy");
+		},
+		markDelivered: () => {},
+		forwardReplies: true,
+		forwardedReplyIds: store.forwardedReplyIds,
+		markReplyForwarded: store.markReplyForwarded,
+		markRepliesHandled: store.markRepliesHandled,
+	};
+	const { forwarded } = await reconcileDeliveries(opts);
+	assert.equal(forwarded, 0);
+	assert.deepEqual(store.forwardedReplyIds("1"), []);
+});
+
+it("does not forward replies when forwardReplies is off (seams present)", async () => {
+	const store = makeForwardStore();
+	const sends: SendArgs[] = [];
+	const { forwarded } = await reconcileDeliveries({
+		tracked: [tracked({ taskId: "1", session: "sess-A", bot: "grok" })],
+		fetchDetail: async () =>
+			detail({
+				id: "1",
+				state: "open",
+				creator: CREATOR,
+				replies: [reply("40", "progress", "local:user:viperfx+grok")],
+			}),
+		send: async (a) => {
+			sends.push(a);
+		},
+		markDelivered: () => {},
+		forwardReplies: false,
+		forwardedReplyIds: store.forwardedReplyIds,
+		markReplyForwarded: store.markReplyForwarded,
+		markRepliesHandled: store.markRepliesHandled,
+	});
+	assert.equal(forwarded, 0);
+	assert.equal(sends.length, 0);
 });

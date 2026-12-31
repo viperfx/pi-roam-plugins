@@ -133,6 +133,7 @@ it("getTask GETs /messages/:id and maps the task + replies", async () => {
 					thread: "t",
 					labels: {},
 					createdAt: "d",
+					by: { actor: "local:user:viperfx+pi/sess-1" },
 					task: { state: "completed", result: "done", reason: null, epoch: 1 },
 				},
 				replies: [{ id: "6", text: "answer", by: { actor: "local:user:viperfx+grok" }, createdAt: "d2" }],
@@ -145,6 +146,7 @@ it("getTask GETs /messages/:id and maps the task + replies", async () => {
 	assert.equal(detail.result, "done");
 	assert.equal(detail.replies[0]?.text, "answer");
 	assert.equal(detail.replies[0]?.author, "local:user:viperfx+grok");
+	assert.equal(detail.creator, "local:user:viperfx+pi/sess-1");
 });
 
 it("claimTask POSTs /tasks/:id/claim and returns the claim fence", async () => {

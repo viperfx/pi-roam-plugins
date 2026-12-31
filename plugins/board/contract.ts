@@ -49,6 +49,8 @@ export const BoardConfigSchema = obj({
 	profilePrefix: str({ min: 1, max: 100 }),
 	/** Whether delegating a task to a `bot` also wakes that bot via its webhook. On by default; a global off switch. */
 	wakeBots: bool(),
+	/** Whether the deliver-back loop also forwards a running task's new replies (ack/progress) into the origin session. */
+	forwardReplies: bool(),
 	/** Base dir for the per-bot webhook config files (`~` expanded). Empty = the default `~/.config/grok-bot`. */
 	grokBotDir: str({ max: 1000 }),
 	/** Override for the bot-catalog file path (`~` expanded). Empty = `<grokBotDir>/catalog.json`. NON-SECRET. */
@@ -64,17 +66,18 @@ export const DEFAULT_BOARD_CONFIG: BoardConfig = {
 	tokenFilePath: "",
 	profilePrefix: DEFAULT_PROFILE_PREFIX,
 	wakeBots: true,
+	forwardReplies: true,
 	grokBotDir: "",
 	catalogFile: "",
 };
 
 /**
  * Owner preference holding the board configuration, synced into the store for the principal-less deliver-back loop.
- * v2 added `wakeBots` / `grokBotDir`; v3 added `catalogFile`. The migration fills missing fields in for an older value
- * (waking defaults on, dir/catalog default empty).
+ * v2 added `wakeBots` / `grokBotDir`; v3 added `catalogFile`; v4 added `forwardReplies`. The migration fills missing
+ * fields in for an older value (waking + reply-forwarding default on, dir/catalog default empty).
  */
 export const BoardPreference = boardPlugin.preference<BoardConfig>("config", {
-	version: 3,
+	version: 4,
 	schema: BoardConfigSchema,
 	default: DEFAULT_BOARD_CONFIG,
 	migrate: (old: unknown): BoardConfig => {
@@ -83,6 +86,7 @@ export const BoardPreference = boardPlugin.preference<BoardConfig>("config", {
 			...DEFAULT_BOARD_CONFIG,
 			...prev,
 			wakeBots: typeof prev.wakeBots === "boolean" ? prev.wakeBots : true,
+			forwardReplies: typeof prev.forwardReplies === "boolean" ? prev.forwardReplies : true,
 			grokBotDir: typeof prev.grokBotDir === "string" ? prev.grokBotDir : "",
 			catalogFile: typeof prev.catalogFile === "string" ? prev.catalogFile : "",
 		};

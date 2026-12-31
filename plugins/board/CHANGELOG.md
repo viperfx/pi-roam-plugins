@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.4.0]
+
+Forward a running task's replies back into the origin session, so the bot's acknowledgement and progress notes land
+in-session as they happen — not just the terminal result.
+
+- During each reconcile cycle, for every tracked task that is **not yet terminal**, the deliver-back loop now fetches
+  its thread replies (reusing the board client's `getTask`) and forwards any **new** reply into the origin session as a
+  one-line progress message (`board #<id> · <bot or reply author>: <reply text>`), author = this plugin.
+- **Dedup**: forwarded reply ids are persisted per task in the store (new `board_forwarded_replies` table); a reply is
+  forwarded at most once, idempotent on the `board-reply-<taskId>-<replyId>` request id, and marked handled only after
+  its send resolves (a failed send is retried next pass).
+- **No self-echo**: a reply authored by the delegating profile itself (`<prefix>/<session>`) is skipped — matched by
+  the reply's board actor against the task's root-message actor, now captured as `creator` on the client's task detail.
+- **No double-delivery**: when a task goes terminal, the result is delivered by the existing (unchanged) path and
+  **every** reply currently on the task is marked handled, so a result-bearing reply posted at completion is not also
+  forwarded as progress. Replies seen in earlier cycles are forwarded normally.
+- **Strictly fail-open**: any error fetching or forwarding a reply is swallowed and never breaks the loop, the terminal
+  delivery, or delegate.
+- Gated behind the existing **Enabled** switch; a new **Forward replies** preference (on by default, `BoardPreference`
+  v4, migrated from v1–v3) turns just this off while leaving deliver-back on.
+
 ## [0.3.0]
 
 A bot catalog + `list_bots`, so a delegating agent knows each roster bot's purpose and how to task it.

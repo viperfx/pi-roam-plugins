@@ -8,6 +8,19 @@
 
 import type { BoardReply, BoardTaskDetail } from "./client.ts";
 
+/** The friendly label for a forwarded reply: the task's bot slug when known, else the reply's board actor. */
+function replyAuthorLabel(task: TrackedTask, reply: BoardReply): string {
+	return task.bot || reply.author || "reply";
+}
+
+/**
+ * A single progress message forwarded into the origin session for a NEW reply on a still-running task. Kept short and
+ * one-line: `board #<id> · <bot or reply author>: <reply text>`. The reply text is quoted verbatim (trimmed, capped).
+ */
+export function buildReplyMessage(task: TrackedTask, reply: BoardReply): string {
+	return `board #${task.taskId} · ${replyAuthorLabel(task, reply)}: ${reply.text.trim()}`.slice(0, 4000);
+}
+
 /** A task this plugin delegated, awaiting its result (stored row). */
 export interface TrackedTask {
 	readonly taskId: string;
@@ -79,18 +92,84 @@ export type SendFn = (args: SendArgs) => Promise<void>;
  * Marking delivered happens only after the send resolves, so a send that fails is retried (the agent's session
  * de-duplicates the `requestId`, so a benign re-delivery of the same completion is idempotent).
  */
+/**
+ * Forwards every NEW, not-yet-handled reply on a still-running task into its origin session as a progress message.
+ * Fully fail-open and idempotent:
+ *   - replies already in `forwardedReplyIds` are skipped (dedup across cycles, persisted);
+ *   - a reply authored by the task creator itself (the delegating `pi/<session>` profile) is skipped and marked
+ *     handled so it is never forwarded and never re-examined;
+ *   - a reply is marked handled ONLY after its `send` resolves, so a failed send is retried next pass (the session
+ *     de-duplicates the `requestId`, making a benign re-delivery harmless);
+ *   - any error forwarding one reply is swallowed, leaving it unhandled for the next pass.
+ */
+async function forwardNewReplies(
+	task: TrackedTask,
+	detail: BoardTaskDetail,
+	opts: {
+		readonly send: SendFn;
+		readonly forwardedReplyIds: (taskId: string) => readonly string[];
+		readonly markReplyForwarded: (taskId: string, replyId: string) => void;
+	},
+): Promise<number> {
+	const already = new Set(opts.forwardedReplyIds(task.taskId));
+	const creator = detail.creator;
+	let forwarded = 0;
+	for (const reply of detail.replies) {
+		if (!reply.id || already.has(reply.id)) continue;
+		// Skip the creator's own replies (the delegating profile). Mark handled so they are not re-examined each pass.
+		if (creator && reply.author && reply.author === creator) {
+			opts.markReplyForwarded(task.taskId, reply.id);
+			continue;
+		}
+		try {
+			await opts.send({
+				session: task.session,
+				text: buildReplyMessage(task, reply),
+				requestId: `board-reply-${task.taskId}-${reply.id}`,
+			});
+			opts.markReplyForwarded(task.taskId, reply.id);
+			forwarded++;
+		} catch {
+			// Leave this reply unhandled; the next reconcile pass retries it.
+		}
+	}
+	return forwarded;
+}
+
 export async function reconcileDeliveries(opts: {
 	readonly tracked: readonly TrackedTask[];
 	readonly fetchDetail: (taskId: string) => Promise<BoardTaskDetail>;
 	readonly send: SendFn;
 	readonly markDelivered: (taskId: string) => void;
 	readonly maxReplies?: number;
-}): Promise<string[]> {
+	/** When true (and the reply seams are provided), new replies on running tasks are forwarded as progress. */
+	readonly forwardReplies?: boolean;
+	/** The persisted dedup set of reply ids already handled for a task. */
+	readonly forwardedReplyIds?: (taskId: string) => readonly string[];
+	/** Records a reply id as handled for a task (idempotent). */
+	readonly markReplyForwarded?: (taskId: string, replyId: string) => void;
+	/** Marks a batch of reply ids handled for a task — used at terminal to suppress double-delivery of a result reply. */
+	readonly markRepliesHandled?: (taskId: string, replyIds: readonly string[]) => void;
+}): Promise<{ delivered: string[]; forwarded: number }> {
 	const delivered: string[] = [];
+	let forwarded = 0;
+	const canForward = Boolean(opts.forwardReplies && opts.forwardedReplyIds && opts.markReplyForwarded);
 	for (const task of opts.tracked) {
 		try {
 			const detail = await opts.fetchDetail(task.taskId);
-			if (!isTerminalState(detail.state)) continue;
+			if (!isTerminalState(detail.state)) {
+				// Still running: forward any new worker/other replies as progress (gated + fail-open).
+				if (canForward && opts.forwardedReplyIds && opts.markReplyForwarded) {
+					forwarded += await forwardNewReplies(task, detail, {
+						send: opts.send,
+						forwardedReplyIds: opts.forwardedReplyIds,
+						markReplyForwarded: opts.markReplyForwarded,
+					});
+				}
+				continue;
+			}
+			// Terminal: deliver the result via the existing path (unchanged), then mark EVERY reply currently on the
+			// task handled so a result-bearing reply posted at completion is not also forwarded as progress.
 			await opts.send({
 				session: task.session,
 				text: buildDeliveryMessage({
@@ -102,9 +181,13 @@ export async function reconcileDeliveries(opts: {
 			});
 			opts.markDelivered(task.taskId);
 			delivered.push(task.taskId);
+			opts.markRepliesHandled?.(
+				task.taskId,
+				detail.replies.map((r) => r.id).filter((id) => id),
+			);
 		} catch {
 			// Leave this task undelivered; the next reconcile pass retries it.
 		}
 	}
-	return delivered;
+	return { delivered, forwarded };
 }

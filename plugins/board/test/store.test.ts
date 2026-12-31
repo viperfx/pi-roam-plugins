@@ -70,6 +70,22 @@ it("stores and reads a held claim, overwriting on re-claim", () => {
 	assert.deepEqual(store.getClaim("42"), { epoch: 2, token: "t2", until: "u2" });
 });
 
+it("tracks forwarded reply ids per task, deduped and idempotent", () => {
+	assert.deepEqual(store.forwardedReplyIds("42"), []);
+	store.markReplyForwarded("42", "10", 1);
+	store.markReplyForwarded("42", "11", 2);
+	// A different task keeps its own set.
+	store.markReplyForwarded("43", "10", 3);
+	assert.deepEqual(store.forwardedReplyIds("42").sort(), ["10", "11"]);
+	assert.deepEqual(store.forwardedReplyIds("43"), ["10"]);
+	// Re-marking the same (task, reply) is a no-op.
+	store.markReplyForwarded("42", "10", 99);
+	assert.deepEqual(store.forwardedReplyIds("42").sort(), ["10", "11"]);
+	// Bulk-marking a batch (terminal suppression) unions in the new ids.
+	store.markRepliesForwarded("42", ["11", "12", "13"], 5);
+	assert.deepEqual(store.forwardedReplyIds("42").sort(), ["10", "11", "12", "13"]);
+});
+
 it("roundtrips the doorbell cursor and the last-error marker", () => {
 	assert.equal(store.cursor(), undefined);
 	store.setCursor("100");

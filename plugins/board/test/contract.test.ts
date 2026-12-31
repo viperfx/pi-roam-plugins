@@ -1,12 +1,13 @@
-// The BoardPreference migration: an older stored value (no `wakeBots` / `grokBotDir` / `catalogFile`) is filled in with
-// waking on and the default (empty) bot dir and catalog file, leaving the earlier fields intact.
+// The BoardPreference migration: an older stored value (no `wakeBots` / `grokBotDir` / `catalogFile` / `forwardReplies`)
+// is filled in with waking + reply-forwarding on and the default (empty) bot dir and catalog file, leaving the earlier
+// fields intact.
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { BoardPreference, DEFAULT_BOARD_CONFIG } from "../contract.ts";
 
-it("the preference is v3 with a migration", () => {
-	assert.equal(BoardPreference.version, 3);
+it("the preference is v4 with a migration", () => {
+	assert.equal(BoardPreference.version, 4);
 	assert.equal(typeof BoardPreference.migrate, "function");
 });
 
@@ -22,13 +23,14 @@ it("migrates a v1 value by adding wakeBots (on), grokBotDir + catalogFile (empty
 	assert.deepEqual(migrated, {
 		...v1,
 		wakeBots: true,
+		forwardReplies: true,
 		grokBotDir: "",
 		catalogFile: "",
 	});
 });
 
-it("migrates a v2 value by adding catalogFile (empty), keeping wakeBots + grokBotDir", () => {
-	const v2 = {
+it("migrates a v3 value by adding forwardReplies (on), keeping wakeBots + grokBotDir + catalogFile", () => {
+	const v3 = {
 		enabled: true,
 		boardUrl: "http://127.0.0.1:4100",
 		channel: "work",
@@ -36,12 +38,14 @@ it("migrates a v2 value by adding catalogFile (empty), keeping wakeBots + grokBo
 		profilePrefix: "pi",
 		wakeBots: false,
 		grokBotDir: "~/bots",
+		catalogFile: "~/cat.json",
 	};
-	assert.deepEqual(BoardPreference.migrate?.(v2, 2), { ...v2, catalogFile: "" });
+	assert.deepEqual(BoardPreference.migrate?.(v3, 3), { ...v3, forwardReplies: true });
 });
 
-it("preserves an explicit wakeBots=false across a migration and tolerates an empty value", () => {
+it("preserves explicit wakeBots=false / forwardReplies=false across a migration and tolerates an empty value", () => {
 	assert.equal(BoardPreference.migrate?.({ wakeBots: false }, 1)?.wakeBots, false);
+	assert.equal(BoardPreference.migrate?.({ forwardReplies: false }, 3)?.forwardReplies, false);
 	assert.deepEqual(BoardPreference.migrate?.({}, 1), DEFAULT_BOARD_CONFIG);
 	assert.deepEqual(BoardPreference.migrate?.(null, 1), DEFAULT_BOARD_CONFIG);
 });

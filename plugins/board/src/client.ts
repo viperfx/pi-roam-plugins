@@ -19,6 +19,8 @@ export interface BoardTask {
 	readonly result: string | null;
 	readonly reason: string | null;
 	readonly epoch: number;
+	/** The task creator's board actor (the delegating profile, e.g. `local:user:viperfx+pi/<session>`); `""` if absent. */
+	readonly creator: string;
 }
 
 /** A reply in a task's thread (used when delivering a completion back to the origin session). */
@@ -73,6 +75,7 @@ function toTask(message: {
 	thread: string;
 	labels?: Record<string, string>;
 	createdAt: string;
+	by?: { actor?: string } | null;
 	task?: { state?: string; result?: string | null; reason?: string | null; epoch?: number } | null;
 }): BoardTask {
 	return {
@@ -86,6 +89,7 @@ function toTask(message: {
 		result: message.task?.result ?? null,
 		reason: message.task?.reason ?? null,
 		epoch: message.task?.epoch ?? 0,
+		creator: message.by?.actor ?? "",
 	};
 }
 
