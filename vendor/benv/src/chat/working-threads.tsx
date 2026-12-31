@@ -10,7 +10,9 @@ import { useSessionSide, WorkingMark } from "@earendil-works/pi-roam/v1/web/tran
 import { type ComponentType, useCallback, useEffect, useState } from "react";
 import { ThreadsPane } from "../../contract.web.ts";
 import { messages } from "../../messages.ts";
+import { isUnheard, quietMinutes } from "../shared/quiet.ts";
 import { isWorking } from "../shared/threads.ts";
+import { useClock, useStand } from "../shared/use-quiet.ts";
 import { useKnownProjects } from "./known-projects.ts";
 import styles from "./thread-lines.module.css";
 import { ThreadLink } from "./thread-link.tsx";
@@ -46,9 +48,14 @@ function InProject({ session, BuiltIn }: Props) {
 		return () => observer.disconnect();
 	}, []);
 	const rows = agent.kind === "ready" ? agent.held.data.subagents.rows : NONE;
-	const working = useLingering(rows.filter(isWorking));
-	if (working.length === 0) return <BuiltIn session={session} />;
+	const clock = useClock(session, rows);
+	const { quietFor } = useStand();
+	const working = useLingering(rows.filter((row) => isWorking(row, clock)));
+	if (working.length === 0)
+		// Pi's line counts a thread nobody heard of as running, against what the list says of it.
+		return rows.some((row) => isUnheard(row, clock)) ? null : <BuiltIn session={session} />;
 	const named = working.slice(0, wide ? NAMED : 1);
+	const quiet = working.map((row) => quietMinutes(row, clock));
 	const more = working.length - named.length;
 	return (
 		// The session's frame keeps room for what carries Pi's own mark here.
@@ -56,10 +63,11 @@ function InProject({ session, BuiltIn }: Props) {
 			{/* The conversation scrolls on under the line: a filled chip, as Pi's own there, keeps its words apart. */}
 			<Chip.Root className={styles.workingChip} data-projects-working-chip="" variant="soft">
 				<Chip.Icon>
-					<WorkingMark working />
+					{/* Still once all of them are quiet. */}
+					<WorkingMark working={quiet.some((minutes) => minutes === undefined)} />
 				</Chip.Icon>
 				<span>{t("working")}</span>
-				{named.map(({ conversation, name }) => (
+				{named.map(({ conversation, name }, index) => (
 					<ThreadLink
 						className={styles.workingName}
 						conversation={conversation}
@@ -68,6 +76,11 @@ function InProject({ session, BuiltIn }: Props) {
 						session={session}
 					>
 						<span className={styles.name}>{name}</span>
+						{quiet[index] === undefined ? null : (
+							<span className={styles.workingQuiet} data-projects-working-quiet="">
+								· {quietFor(quiet[index])}
+							</span>
+						)}
 					</ThreadLink>
 				))}
 				{more === 0 ? null : (

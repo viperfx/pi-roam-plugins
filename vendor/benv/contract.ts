@@ -106,7 +106,7 @@ export const VIEWS_KEPT = 12;
 /** A custom view's id: also its piece of the panel's address. */
 export const ViewId = str({ max: 8, pattern: "^[0-9a-f]{8}$" });
 
-/** The artifact a custom view shows, with its name when it was chosen: shown while the artifact can't be read. */
+/** The artifact a custom view shows. Read, `name` is the artifact's own, and empty for a reader who can't see it. */
 export const ViewArtifact = obj({ thing: ThingId, name: str({ max: 200 }) });
 export type ViewArtifact = Static<typeof ViewArtifact>;
 
@@ -123,7 +123,7 @@ export const Watched = obj({
 	failed: str(),
 	conflict: str(),
 	said: str(),
-	/** How often failed checks and conflicts woke the thread. */
+	/** How often failed checks and conflicts woke the thread; how often words did is the server's own value. */
 	wakes: int({ min: 0 }),
 });
 export type Watched = Static<typeof Watched>;
@@ -156,7 +156,7 @@ export const ProjectFile = obj({ machine: MachineId, path: FilePath });
 /** A file or a folder added to the project (see `ProjectFile`). */
 export type ProjectFile = Static<typeof ProjectFile>;
 
-/** What is pinned: a file or folder, or a thing of the session with its name when it was pinned. */
+/** What is pinned: a file or folder, or a thing of the session, whose `name` reads as a `ViewArtifact`'s. */
 export const Pin = union([
 	obj({ kind: lit("file"), file: ProjectFile }),
 	obj({ kind: lit("thing"), thing: ThingId, name: str({ max: 200 }) }),
@@ -314,3 +314,16 @@ export const SessionItems = projectsPlugin.selection("session-items", {
 	depth: "here",
 	sort: [{ by: "touchedAt", dir: "desc" }],
 });
+
+/**
+ * What came into a thread's run beside the orchestrator's own words, written into its conversation just before the run's
+ * report. The page shows nothing for it: the report's line leads to the thread, where it was said.
+ */
+export const HeardEntry = projectsPlugin.entry<{ readonly thread: string }>("heard");
+
+/**
+ * Has the model read what changed in the project ahead of entry `before`, the newest one it hasn't answered yet
+ * (`src/agents/told.ts`); none where it takes such news out again. The page shows nothing for it: people see the project
+ * itself in the panel.
+ */
+export const ChangesEntry = projectsPlugin.entry<{ readonly before?: number }>("changes");

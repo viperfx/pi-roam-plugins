@@ -66,7 +66,8 @@ export function MachinesView({ session }: { readonly session: SessionId }) {
 		implied !== undefined && machine === implied.machine
 			? asPlace(implied, own)
 			: places.find((place) => place.machine === machine);
-	const ticked = implied === undefined ? places.length : 1;
+	// Threads can't start on a ticked machine that was removed from Pi, or that agents may not use.
+	const usable = rows.filter((row) => row.agentsWork && placeOf(row) !== undefined);
 	const set = (machine: Place["machine"], place: Place | undefined) => {
 		if (edit === undefined) return;
 		void action.overlap(async (ctx) => {
@@ -97,7 +98,7 @@ export function MachinesView({ session }: { readonly session: SessionId }) {
 						<MachineLine
 							key={row.machine}
 							// One machine is always left to run on.
-							last={ticked === 1 && placeOf(row) !== undefined}
+							last={usable.length === 1 && usable[0] === row}
 							onChange={edit === undefined ? undefined : (place) => set(row.machine, place)}
 							place={placeOf(row)}
 							row={row}

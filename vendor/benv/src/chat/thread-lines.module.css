@@ -312,3 +312,9 @@ button.item:focus-visible {
 .workingMore {
 	flex: none;
 }
+
+.workingQuiet {
+	flex: none;
+	margin-inline-start: 0.375rem;
+	color: var(--semantic-color-text-tertiary, var(--semantic-color-text-secondary));
+}

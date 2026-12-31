@@ -7,8 +7,9 @@ import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useFailureWords } from "@earendil-works/pi-roam/v1/web/sessions";
 import { messages } from "../../messages.ts";
 import { type Thread, threadIn } from "../shared/threads.ts";
+import { useStand } from "../shared/use-quiet.ts";
 import type { NamedThread } from "./thread-calls.ts";
-import { GroupMark, STANDS, useThreadSource } from "./thread-card.tsx";
+import { GroupMark, useThreadSource } from "./thread-card.tsx";
 import styles from "./thread-lines.module.css";
 
 type OnOpen = ((conversation: ConversationKey) => void) | undefined;
@@ -40,7 +41,7 @@ export function ThreadsCard({
 }
 
 function Row({ thread, onOpen }: { readonly thread: Thread; readonly onOpen: OnOpen }) {
-	const { t } = useMessages(messages);
+	const { stand } = useStand();
 	const { conversation, name, group, plan, line, reason } = thread;
 	const failure = useFailureWords(reason === undefined ? undefined : { reason });
 	const says = (group === "failed" ? failure : undefined) ?? line ?? plan?.steps[plan.done];
@@ -55,7 +56,7 @@ function Row({ thread, onOpen }: { readonly thread: Thread; readonly onOpen: OnO
 		>
 			<GroupMark group={group} />
 			<span className={styles.itemName}>{name}</span>
-			<span className={styles.itemStand}>{t(STANDS[group])}</span>
+			<span className={styles.itemStand}>{stand(thread)}</span>
 			{says === undefined ? null : <span className={styles.itemSays}>{says}</span>}
 		</button>
 	);

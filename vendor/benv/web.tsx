@@ -5,8 +5,8 @@
 import { contribute, defineFacet, MyMarks, Translations } from "@earendil-works/pi-roam/v1";
 import { thingPage, ViewAgendaIcon } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailActions, CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
-import { composerPart, SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
-import { Listed, ProjectKind } from "./contract.ts";
+import { composerPart, entryRenderer, SessionParts, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
+import { ChangesEntry, HeardEntry, Listed, ProjectKind } from "./contract.ts";
 import { ThreadsPane } from "./contract.web.ts";
 import { messages } from "./messages.ts";
 import { projectsPlugin } from "./plugin.ts";
@@ -75,5 +75,7 @@ export default defineFacet((host, self) => {
 	composerPart(self, { slot: "below", part: projectsPlugin.id("starters"), component: Starters });
 	composerPart(self, { slot: "below", part: projectsPlugin.id("take-asked"), component: TakeAsked });
 	threadLines(host, self);
+	entryRenderer(self, HeardEntry, () => null);
+	entryRenderer(self, ChangesEntry, () => null);
 	self.contribute(Translations, messages.translations);
 });

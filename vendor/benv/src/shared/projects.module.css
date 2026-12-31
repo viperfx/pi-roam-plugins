@@ -147,7 +147,8 @@
 	text-align: center;
 }
 
-.viewIcon {
+.viewIcon,
+.viewKind > svg {
 	inline-size: 2rem;
 	block-size: 2rem;
 	color: var(--semantic-color-icon-secondary);
@@ -286,6 +287,94 @@
 	-webkit-line-clamp: 2;
 }
 
+/* A thread at work that has been quiet for long, with Stop. */
+.quiet {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0 var(--semantic-dimension-space-gap-small);
+	padding-inline: calc(
+			var(--semantic-dimension-space-padding-small) +
+			var(--semantic-dimension-size-icon) +
+			var(--semantic-dimension-space-gap-small)
+		)
+		var(--semantic-dimension-space-padding-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.quietStop {
+	margin-inline-start: auto;
+}
+
+/* What a thread asks, under its name. */
+.asks {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	min-inline-size: 0;
+	padding-block: 0 var(--semantic-dimension-space-padding-large);
+	padding-inline: calc(
+			var(--semantic-dimension-space-padding-small) +
+			var(--semantic-dimension-size-icon) +
+			var(--semantic-dimension-space-gap-small)
+		)
+		var(--semantic-dimension-space-padding-small);
+}
+
+.ask {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+}
+
+.askWords {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.askQuestion,
+.askWhy {
+	display: -webkit-box;
+	margin: 0;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 5;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.askWhy {
+	-webkit-line-clamp: 2;
+	color: var(--semantic-color-text-secondary);
+}
+
+/* Pi's own form: its choices are cut, never the buttons under them. */
+.ask [role="radiogroup"] {
+	max-block-size: 9.5rem;
+	overflow: hidden;
+}
+
+/* That there are more is seen before "Show more" is read. */
+.ask[data-cut] [role="radiogroup"] {
+	mask-image: linear-gradient(#000 calc(100% - 2.5rem), transparent);
+}
+
+.ask[data-whole] [role="radiogroup"] {
+	max-block-size: none;
+}
+
+.ask[data-whole] :is(.askQuestion, .askWhy) {
+	-webkit-line-clamp: none;
+}
+
+.askMore {
+	align-self: start;
+}
+
 .empty {
 	padding-inline: var(--semantic-dimension-space-padding-small);
 }
@@ -325,6 +414,15 @@
 	place-items: center;
 }
 
+.artifactKind {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
 /* The artifact's own view, drawn at a page's size and shrunk to the card. */
 .artifactPage {
 	position: absolute;
@@ -339,6 +437,44 @@
 	pointer-events: none;
 	transform: scale(0.4);
 	transform-origin: 0 0;
+}
+
+/* A board fits what is drawn on it into the room it has by itself, and measures that as seen: shrinking it too left it a
+   fifth of the card. Without its tools, which the card has no room for. */
+.artifactPage:has([data-canvas]) {
+	inline-size: 100%;
+	block-size: 100%;
+	padding: 0;
+	transform: none;
+}
+
+.artifactPage [data-canvas-bar] {
+	display: none;
+}
+
+/* A view the reader hasn't opened: the artifact's picture over the offer to open it. */
+.viewClosed {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-block-size: 0;
+}
+
+.viewPicture {
+	display: flex;
+	flex: 1;
+	min-block-size: 0;
+	pointer-events: none;
+}
+
+.viewOffer {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-medium);
+	padding: var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-medium);
+	border-block-start: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
 }
 
 .artifactFoot {

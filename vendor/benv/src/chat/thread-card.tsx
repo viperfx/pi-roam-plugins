@@ -12,6 +12,7 @@ import { StandMark } from "../shared/marks.tsx";
 import { saysLine, standing } from "../shared/plan.ts";
 import { useProject } from "../shared/project-hold.ts";
 import { type Group, type Thread, type ThreadSource, threadIn } from "../shared/threads.ts";
+import { useClock, useStand } from "../shared/use-quiet.ts";
 import { useWaiting } from "../shared/waiting.ts";
 import styles from "./thread-lines.module.css";
 
@@ -31,13 +32,23 @@ export function useThreadSource(
 	// Each taken as soon as it is there: Pi reports what a part reads and never uses, also one gone while it loads.
 	const { subagents, archivedSubagents } = agent.kind === "ready" ? agent.held.data : NO_THREADS;
 	const { notes, plans, outputs, pulls } = project.kind === "ready" ? project.held.data : NOTHING;
+	const clock = useClock(session, subagents.rows);
 	if (agent.kind === "failed") return { instead: <ErrorLine text={agent.error} /> };
 	if (agent.kind === "unavailable") return { instead: <NotAvailable /> };
 	if (agent.kind === "loading" || project.kind === "loading" || !known)
 		return { instead: <span className={styles.wait} /> };
 	const questions = waiting.get(session) ?? NO_QUESTIONS;
 	return {
-		source: { open: subagents.rows, archived: archivedSubagents.rows, notes, plans, outputs, pulls, questions },
+		source: {
+			open: subagents.rows,
+			archived: archivedSubagents.rows,
+			notes,
+			plans,
+			outputs,
+			pulls,
+			questions,
+			clock,
+		},
 	};
 }
 
@@ -63,19 +74,11 @@ export function GroupMark({ group }: { readonly group: Group }) {
 	);
 }
 
-export const STANDS = {
-	needs: "standNeeds",
-	ready: "standReady",
-	waiting: "standWaiting",
-	failed: "standFailed",
-	working: "working",
-	idle: "standIdle",
-	resolved: "standResolved",
-} as const satisfies Record<Group, string>;
-
 const STEPS = { done: "stepDone", now: "stepNow", next: "stepNext" } as const;
 
-function Standing({ thread: { name, group, plan, line, reason, at } }: { readonly thread: Thread }) {
+function Standing({ thread }: { readonly thread: Thread }) {
+	const { name, group, plan, line, reason, at, quiet } = thread;
+	const { stand: standOf } = useStand();
 	const { t } = useMessages(messages);
 	const failure = useFailureWords(reason === undefined ? undefined : { reason });
 	const words = group === "failed" ? (failure ?? line) : line;
@@ -100,10 +103,10 @@ function Standing({ thread: { name, group, plan, line, reason, at } }: { readonl
 			<span className={styles.foot} data-projects-stand={group}>
 				<GroupMark group={group} />
 				<span>
-					{t(STANDS[group])}
+					{standOf(thread)}
 					{plan === undefined ? null : ` · ${t("stepsDone", plan.done, plan.steps.length)}`}
 				</span>
-				{at === 0 ? (
+				{quiet !== undefined ? null : at === 0 ? (
 					<span className={styles.when}>{t("starting")}</span>
 				) : (
 					<span className={styles.when}>

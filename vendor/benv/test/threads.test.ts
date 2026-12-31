@@ -1,16 +1,17 @@
 // The threads list: which group a thread is in, the line it shows, search.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import type { EpochMs } from "@earendil-works/pi-roam/v1";
+import type { EpochMs, SessionId } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import type { SubagentRow } from "@earendil-works/pi-roam/v1/sessions";
-import type { Place } from "../contract.ts";
-import { followsMain, machineNamed, notHere, notOwn, placeLine, threadNow } from "../src/agents/places.ts";
-import { projectPrompt, waitsForThread } from "../src/agents/prompt.ts";
+import type { Place, ProjectFile } from "../contract.ts";
+import { fileWords, followsMain, machineNamed, notHere, notOwn, threadNow } from "../src/agents/places.ts";
+import { type ProjectContext, projectPrompt, type Role, type ToolNames, waitsForThread } from "../src/agents/prompt.ts";
 import { pullNow } from "../src/pull-requests/pulls.ts";
 import { pullsIn } from "../src/pull-requests/pulls-in.ts";
 import { firstProject } from "../src/shared/one-project.ts";
-import { pullGroups, threadGroups } from "../src/shared/threads.ts";
+import { isUnheard, noteUnheard, quietMinutes, seenIn } from "../src/shared/quiet.ts";
+import { isWorking, pullGroups, threadGroups } from "../src/shared/threads.ts";
 
 const row = (key: string, name: string, run: SubagentRow["run"], at: number): SubagentRow => ({
 	conversation: key as ConversationKey,
@@ -58,6 +59,11 @@ const names = (group: "needs" | "failed" | "working" | "idle" | "resolved", quer
 		.get(group)!
 		.map(({ name }) => name);
 
+/** A project's section, its news marked `m1`. */
+const promptOf = (role: Role, context: ProjectContext, names: ToolNames) => projectPrompt(role, context, names, "m1");
+
+const WORKSHOP = { name: "workshop", at: "there", threads: 2 };
+
 it("groups threads by what they need", () => {
 	assert.deepEqual(names("needs"), ["Export comments"]);
 	assert.deepEqual(names("failed"), ["Write docs"]);
@@ -74,19 +80,19 @@ it("shows the question over the note, and searches both names and lines", () => 
 
 it("tells the two roles apart, and adds what a person gave the project only when there is some", () => {
 	const nothing = { instructions: " ", memory: "", places: [], own: undefined, vm: false, pins: [], files: [] };
-	assert.match(projectPrompt("orchestrator", nothing, tools), /you are its orchestrator/);
-	assert.doesNotMatch(projectPrompt("orchestrator", nothing, tools), /as a person wrote them|Pinned in|Also added/);
+	assert.match(promptOf("orchestrator", nothing, tools), /you are its orchestrator/);
+	assert.doesNotMatch(promptOf("orchestrator", nothing, tools), /as a person wrote them|Pinned in|Also added/);
 	const context = {
 		instructions: "Ship it",
 		memory: "- Use bun",
-		places: ["workshop"],
+		places: [WORKSHOP],
 		own: undefined,
 		vm: false,
-		pins: ["/w/brief.md"],
-		files: ["/w/a.png"],
+		pins: [{ id: "1", words: "/w/brief.md" }],
+		files: [{ id: "2", words: "/w/a.png" }],
 	};
 	assert.match(
-		projectPrompt("thread", context, tools),
+		promptOf("thread", context, tools),
 		/You are a thread[\s\S]*Ship it[\s\S]*- Use bun[\s\S]*Pinned[\s\S]*- \/w\/brief\.md[\s\S]*- \/w\/a\.png$/,
 	);
 });
@@ -127,15 +133,22 @@ it("names up to two pull requests of a state and counts more", () => {
 	);
 });
 
-it("finds the pull request gh opened, and no other address", () => {
+it("finds the pull request gh opened, where a command ran it", () => {
 	const answer = { output: [{ type: "text", text: `Creating…\n${url(12)}\nsee ${url(9)}/files` }] };
-	assert.deepEqual(pullsIn("bash", { command: "git push && gh pr create --fill" }, answer), [url(12), url(9)]);
+	for (const command of [
+		"git push && gh pr create --fill",
+		"cat > body.md <<'EOF'\nIt doesn't wait.\nEOF\nGH_TOKEN=x timeout 60 gh pr create --title 'Export' --body-file body.md",
+		'url="$(gh pr create --title "Export")"; echo "Opened $url"',
+	])
+		assert.deepEqual(pullsIn("bash", { command }, answer), [url(12)], command);
+	for (const command of ['grep -rn "gh pr create" docs', "git log --grep 'gh pr create'"])
+		assert.deepEqual(pullsIn("bash", { command }, answer), [], command);
 	assert.deepEqual(pullsIn("bash", { command: "gh pr list" }, answer), []);
 	assert.deepEqual(pullsIn("read", { command: "gh pr create" }, answer), []);
 });
 
 it("reads GitHub's answer, whatever it holds", () => {
-	const of = (answer: object) => pullNow(JSON.stringify(answer)).is;
+	const of = (answer: object) => pullNow(JSON.stringify({ author: { login: "maya" }, ...answer }), "maya").is;
 	assert.deepEqual(of({ state: "OPEN", isDraft: false, title: "A", statusCheckRollup: [{ conclusion: "SUCCESS" }] }), {
 		state: "open",
 		checks: "passed",
@@ -151,14 +164,27 @@ it("reads GitHub's answer, whatever it holds", () => {
 		"failed",
 	);
 	assert.equal(of({ state: "MERGED" }).state, "merged");
-	assert.equal(pullNow("not json").is.state, "unknown");
+	assert.equal(pullNow("not json", "maya").is.state, "unknown");
+	const other = { state: "OPEN", title: "Someone else's", headRefOid: "abc", author: { login: "kim" } };
+	assert.deepEqual(pullNow(JSON.stringify(other), "maya"), pullNow("not json", "maya"), "only one's own is read");
 });
 
 it("keeps threads to the machines the person ticked, and says which", () => {
 	const workshop = { machine: "h", name: "workshop", folder: "/home/maya", vms: true } as Place;
 	assert.equal(notHere("h", [workshop]), undefined);
 	assert.match(notHere("mac", [workshop]) ?? "", /workshop: `location: \{ machine: "h", folder: "\/home\/maya" \}`/);
-	assert.match(placeLine(workshop, 2), /\(2 open threads\)/);
+});
+
+it("tells of a file with the name of its machine, and with its id where the name says too little", () => {
+	const names = new Map([
+		["d", "This device"],
+		["t1", "twin"],
+		["t2", "twin"],
+	]);
+	const words = (machine: string) => fileWords({ machine, path: "/w/a.png" } as ProjectFile, names);
+	assert.equal(words("d"), "/w/a.png (on This device)");
+	assert.equal(words("gone"), "/w/a.png (on machine gone)");
+	assert.notEqual(words("t1"), words("t2"));
 });
 
 it("finds a machine as Pi's spawn does: by id, else by a name only one has, as written", () => {
@@ -205,12 +231,12 @@ it("counts the project's own machine as the only one ticked until the person cha
 
 it("tells the orchestrator of an untouched project to stay on its own machine, and nobody else", () => {
 	const context = { instructions: "", memory: "", places: [], own: "location: home", vm: false, pins: [], files: [] };
-	const told = projectPrompt("orchestrator", context, tools);
+	const told = promptOf("orchestrator", context, tools);
 	assert.match(told, /only on this project's own machine[\s\S]*`location: home`[\s\S]*Machines tab/);
 	assert.doesNotMatch(told, /The person chose where threads run/);
-	assert.match(projectPrompt("orchestrator", { ...context, own: undefined }, tools), /works on no machine/);
-	assert.doesNotMatch(projectPrompt("thread", context, tools), /own machine/);
-	const ticked = projectPrompt("orchestrator", { ...context, places: ["workshop: x"] }, tools);
+	assert.match(promptOf("orchestrator", { ...context, own: undefined }, tools), /works on no machine/);
+	assert.doesNotMatch(promptOf("thread", context, tools), /own machine/);
+	const ticked = promptOf("orchestrator", { ...context, places: [WORKSHOP] }, tools);
 	assert.match(ticked, /The person chose where threads run/);
 	assert.doesNotMatch(ticked, /own machine/);
 });
@@ -219,17 +245,17 @@ it("tells only a thread on a machine with VMs to use one, and only the orchestra
 	const context = {
 		instructions: "",
 		memory: "",
-		places: ["workshop: x"],
+		places: [WORKSHOP],
 		own: "location: home",
 		vm: true,
 		pins: [],
 		files: [],
 	};
-	assert.match(projectPrompt("thread", context, tools), /boxery lease acquire[\s\S]*boxery new/);
-	assert.doesNotMatch(projectPrompt("thread", { ...context, vm: false }, tools), /boxery/);
-	assert.doesNotMatch(projectPrompt("thread", context, tools), /workshop/);
-	assert.match(projectPrompt("orchestrator", context, tools), /- workshop: x/);
-	assert.doesNotMatch(projectPrompt("orchestrator", context, tools), /boxery/);
+	assert.match(promptOf("thread", context, tools), /boxery lease acquire[\s\S]*boxery new/);
+	assert.doesNotMatch(promptOf("thread", { ...context, vm: false }, tools), /boxery/);
+	assert.doesNotMatch(promptOf("thread", context, tools), /workshop/);
+	assert.match(promptOf("orchestrator", context, tools), /- workshop: `there` \(2 open threads\)/);
+	assert.doesNotMatch(promptOf("orchestrator", context, tools), /boxery/);
 });
 
 it("takes the first project made, in whatever order they are listed", () => {
@@ -256,4 +282,40 @@ it("knows which conversation a thread's name means, and which threads follow the
 		[...conversations].filter(([, choices]) => followsMain(choices)).map(([key]) => key),
 		["5"],
 	);
+});
+
+it("tells how long a thread at work has been quiet, and which was never heard of", () => {
+	const MINUTE = 60_000;
+	const clock = (now: number, seen: Record<string, number> = {}) => ({ now, seen: new Map(Object.entries(seen)) });
+	const busy = row("2", "Render threads", { kind: "busy" }, 1);
+	assert.equal(quietMinutes(busy, clock(10 * MINUTE)), undefined);
+	assert.equal(quietMinutes(busy, clock(10 * MINUTE + 1)), 10);
+	assert.equal(quietMinutes(row("3", "Rests", { kind: "idle" }, 1), clock(99 * MINUTE)), undefined);
+	const started = row("6", "Just started", { kind: "idle" }, 0);
+	assert.equal(isUnheard(started, clock(5 * MINUTE)), false, "not seen before");
+	assert.equal(isUnheard(started, clock(5 * MINUTE, { 6: 3 * MINUTE + 1 })), false);
+	assert.equal(isUnheard(started, clock(5 * MINUTE, { 6: 3 * MINUTE })), true);
+	assert.equal(isWorking(started), true);
+	assert.equal(isWorking(started, clock(5 * MINUTE, { 6: 0 })), false);
+
+	const later = threadGroups({ ...source, clock: clock(39 * MINUTE, { 6: 0 }) });
+	assert.deepEqual(
+		later.get("working")!.map(({ name, quiet }) => [name, quiet]),
+		[["Render threads", 38]],
+	);
+	assert.deepEqual(
+		later.get("idle")!.flatMap(({ name, quiet }) => (quiet === undefined ? [] : [[name, quiet]])),
+		[["Just started", "unheard"]],
+	);
+	// A question and what is resolved say it themselves.
+	for (const group of ["needs", "resolved", "failed"] as const)
+		assert.ok(later.get(group)!.every(({ quiet }) => quiet === undefined));
+
+	const session = "s-quiet" as SessionId;
+	noteUnheard(session, [started, busy], 1);
+	noteUnheard(session, [started], 2);
+	noteUnheard(session, [], 3);
+	assert.deepEqual([...seenIn(session)], [["6", 1]], "from when it was first seen");
+	noteUnheard(session, [row("6", "Just started", { kind: "busy" }, 4)], 5);
+	assert.deepEqual([...seenIn(session)], []);
 });
