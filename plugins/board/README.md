@@ -24,6 +24,11 @@ executor-app bridge) is a separate piece.
   messages. The delegating session's own replies are skipped, each reply is forwarded at most once, and a reply posted
   at completion is delivered by the result path rather than forwarded twice. Controlled by **Forward replies** (on by
   default); the whole feature is gated behind **Enabled** like deliver-back.
+- **Follow up** — an agent calls `reply_to_task({ taskId, text })` to answer a bot's question, ask for a revision, or
+  add context on a task it delegated — even after the task completed. The reply is posted on the task's thread as the
+  session's profile, the task's bot is re-woken so it reads the follow-up, and deliver-back is **re-opened** for that
+  task so the bot's follow-up answer is forwarded back into the session. A session may only reply to a task it
+  delegated; the re-wake is fail-open (`woke` says whether it fired). See **Two-way follow-ups** below.
 - **Work the queue** — `list_board_tasks`, `get_task`, `claim_task`, `complete_task`, `fail_task`, and `status` for a
   session that does board work itself.
 - **Know the roster** — `list_bots` returns each bot's purpose and how to task it, so an agent can pick the right `bot`
@@ -47,6 +52,28 @@ channel.
 - **Read-only**: no claim/cancel from the pane — delegating and working the queue stay with the tools. Gated behind
   **Enabled**; if the board is unreachable it shows a quiet notice and keeps the last snapshot (never throws).
 - Empty state: “No tasks in `work/<project>` yet — delegate one.”
+
+## Two-way follow-ups
+
+Delegation is a conversation, not a one-shot: `reply_to_task({ taskId, text })` lets the delegating session answer a
+bot's question, ask for a revision, or add context after the fact.
+
+- **Posts the reply** on the task's board thread (`POST /messages { re: taskId, text }`) as the session's profile
+  `pi/<session>`, so it threads under the original task.
+- **Re-wakes the task's bot** — the bot slug recorded at delegate time (the `bot=` label / tracked mapping) is woken
+  via its webhook exactly as `delegate_to_board` does, so the bot picks the follow-up up on its next routine run.
+  Strictly **fail-open**: a wake failure never fails the reply (`woke: false`).
+- **Re-opens deliver-back.** A task that already reached a terminal state was marked delivered and dropped from the
+  watch set, so a bot's follow-up reply posted *after* completion would never be forwarded. `reply_to_task` re-opens
+  tracking for the task (`reopenTask` flags it `follow_up_open` without clearing its delivered mark), so the loop
+  resumes forwarding the bot's **new** replies for it. The forwarded-reply **dedup set is preserved**, so replies
+  already seen (including those present at completion, and the session's own follow-up) are never re-forwarded and the
+  terminal result is never re-delivered — only the bot's new answer comes back, once.
+- **Ownership-guarded**: a session may only reply to a task it delegated (the tracked `task → session` mapping), so a
+  worker cannot post on another session's thread.
+
+For a bot to *act* on a follow-up, its `board-tasks` routine must, on wake, also scan its recently claimed/completed
+task threads for an unanswered owner follow-up and respond on-thread — see the snippet in `RUNBOOK.md` (**Add a bot**).
 
 ## How it talks to the board (auth)
 
@@ -153,6 +180,7 @@ principal-less deliver-back loop reads the current config.
 |---|---|
 | `list_bots()` | List the roster bots you can delegate to: each `slug`, `name`, `purpose`, `taskHint`, and `wired`. Call before delegating. |
 | `delegate_to_board({ task, bot?, needs?, labels? })` | Create a task on the session's per-project channel `work/<project-slug>` (or the fallback); result comes back in this session. Wakes a known `bot` (returns `woke`); refuses an unknown `bot` with `error` + `knownBots`. |
+| `reply_to_task({ taskId, text })` | Post a follow-up reply on a task **this session delegated**, then re-wake its bot. Re-opens deliver-back so the bot's follow-up answer is forwarded back in-session, even after the task completed. Returns `{ taskId, posted, woke }`. |
 | `list_board_tasks({ filter? })` | List tasks (`open` default, `all`, or a state). |
 | `get_task({ id })` | One task: state, result/reason, labels, replies. |
 | `claim_task({ id })` | Claim a task to work it (claim fence kept by the plugin). |

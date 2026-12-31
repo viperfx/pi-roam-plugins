@@ -261,6 +261,51 @@ it("on terminal, delivers the result once and does NOT double-forward a concurre
 	assert.deepEqual([...(store.handled.get("1") ?? [])].sort(), ["10", "12"]);
 });
 
+it("forwards a NEW follow-up reply on a re-opened (delivered) terminal task once, without re-delivering the result or re-forwarding old replies", async () => {
+	const store = makeForwardStore();
+	// The task already completed in a prior round: its result was delivered and every reply then present was marked
+	// handled (the dedup set carries #10 the result reply, and #11 the owner's own follow-up).
+	store.markRepliesHandled("1", ["10", "11"]);
+	const sends: SendArgs[] = [];
+	const marked: string[] = [];
+	const opts = {
+		// `delivered: true` marks it a re-opened task (set by reopenTask / surfaced by undeliveredTasks).
+		tracked: [tracked({ taskId: "1", session: "sess-A", bot: "grok", delivered: true })],
+		fetchDetail: async () =>
+			detail({
+				id: "1",
+				state: "completed",
+				result: "the original answer",
+				creator: CREATOR,
+				replies: [
+					reply("10", "the original answer", "local:user:viperfx+grok"),
+					reply("11", "any update?", CREATOR),
+					reply("12", "here is the revised answer", "local:user:viperfx+grok"),
+				],
+			}),
+		send: async (a: SendArgs) => {
+			sends.push(a);
+		},
+		markDelivered: (id: string) => marked.push(id),
+		forwardReplies: true,
+		forwardedReplyIds: store.forwardedReplyIds,
+		markReplyForwarded: store.markReplyForwarded,
+		markRepliesHandled: store.markRepliesHandled,
+	};
+	const first = await reconcileDeliveries(opts);
+	// Result NOT re-delivered (already delivered in the prior round); only the bot's NEW reply #12 forwards.
+	assert.deepEqual(first.delivered, []);
+	assert.equal(first.forwarded, 1);
+	assert.equal(marked.length, 0);
+	assert.equal(sends.length, 1);
+	assert.equal(sends[0]?.requestId, "board-reply-1-12");
+	assert.equal(sends[0]?.text, "board #1 · grok: here is the revised answer");
+	// A re-poll forwards nothing new (dedup across cycles); the owner's own reply #11 was never forwarded.
+	const second = await reconcileDeliveries(opts);
+	assert.equal(second.forwarded, 0);
+	assert.equal(sends.length, 1);
+});
+
 it("fails open: a getTask that throws does not break reply forwarding of the other tasks", async () => {
 	const store = makeForwardStore();
 	const sends: SendArgs[] = [];

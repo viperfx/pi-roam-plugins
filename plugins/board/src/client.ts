@@ -208,6 +208,24 @@ export class BoardClient {
 		return { ...task, replies };
 	}
 
+	/**
+	 * Posts a reply on a task's thread (`POST /messages { re, text }`), as `profile`. A task's id is its root
+	 * message's id, so `re` is the task id. Returns the new reply's id (best-effort; `""` if the board omits it).
+	 */
+	async replyToTask(
+		id: string,
+		args: { readonly text: string; readonly profile: string; readonly timeoutMs?: number },
+	): Promise<{ id: string }> {
+		const res = await this.#request<{ message?: { id?: string | number }; id?: string | number }>("/messages", {
+			method: "POST",
+			body: { re: id, text: args.text },
+			profile: args.profile,
+			...(args.timeoutMs !== undefined ? { timeoutMs: args.timeoutMs } : {}),
+		});
+		const replyId = res.message?.id ?? res.id;
+		return { id: replyId === undefined || replyId === null ? "" : String(replyId) };
+	}
+
 	/** Claims a task by id (`POST /tasks/:id/claim`), returning the claim fence (`epoch` + `token`). */
 	async claimTask(id: string, args: { readonly profile: string; readonly timeoutMs?: number }): Promise<BoardClaim> {
 		const res = await this.#request<{ claim: BoardClaim }>(`/tasks/${encodeURIComponent(id)}/claim`, {

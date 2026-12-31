@@ -53,6 +53,48 @@ it("tracks a delegated task, lists it as undelivered, then marks it delivered", 
 	assert.equal(store.deliveredCount(), 1);
 });
 
+it("reopenTask re-tracks a delivered task for follow-up without re-delivering or touching the dedup set", () => {
+	store.trackTask({ taskId: "42", session: "sess-A", bot: "grok", text: "do it", channel: "work", nowMs: 1 });
+	store.markReplyForwarded("42", "10", 2); // a reply handled at completion
+	store.markDelivered("42", 3);
+	// Delivered: no longer tracked as undelivered.
+	assert.deepEqual(
+		store.undeliveredTasks().map((t) => t.taskId),
+		[],
+	);
+	assert.equal(store.deliveredCount(), 1);
+
+	// Re-open for a follow-up: surfaces again, flagged delivered, dedup set preserved, result NOT re-delivered.
+	assert.equal(store.reopenTask("42"), true);
+	const reopened = store.undeliveredTasks();
+	assert.equal(reopened.length, 1);
+	assert.equal(reopened[0]?.taskId, "42");
+	assert.equal(reopened[0]?.delivered, true);
+	assert.deepEqual(store.forwardedReplyIds("42"), ["10"]);
+	// Still counted delivered (delivered_at_ms kept), so the result is never sent again.
+	assert.equal(store.deliveredCount(), 1);
+	assert.equal(store.trackedCount(), 0);
+
+	// Re-opening an unknown task reports no match.
+	assert.equal(store.reopenTask("nope"), false);
+});
+
+it("an undelivered (never-delivered) task reports delivered = false", () => {
+	store.trackTask({ taskId: "7", session: "sess-A", bot: null, text: "x", channel: "work", nowMs: 1 });
+	assert.equal(store.undeliveredTasks()[0]?.delivered, false);
+});
+
+it("trackedTaskById returns the stored mapping (or undefined), with its delivered flag", () => {
+	assert.equal(store.trackedTaskById("42"), undefined);
+	store.trackTask({ taskId: "42", session: "sess-A", bot: "grok", text: "do it", channel: "work/p", nowMs: 1 });
+	const row = store.trackedTaskById("42");
+	assert.equal(row?.session, "sess-A");
+	assert.equal(row?.bot, "grok");
+	assert.equal(row?.delivered, false);
+	store.markDelivered("42", 9);
+	assert.equal(store.trackedTaskById("42")?.delivered, true);
+});
+
 it("tracking the same id again updates its mapping, not duplicates it", () => {
 	store.trackTask({ taskId: "42", session: "sess-A", bot: null, text: "v1", channel: "work", nowMs: 1 });
 	store.trackTask({ taskId: "42", session: "sess-A2", bot: "grok", text: "v2", channel: "work", nowMs: 2 });

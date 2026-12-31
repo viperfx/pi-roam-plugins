@@ -21,6 +21,7 @@ import {
 	BotListingSchema,
 	ClaimResultSchema,
 	DelegateResultSchema,
+	ReplyTaskResultSchema,
 	StatusSchema,
 	TaskDetailSchema,
 	TaskSummarySchema,
@@ -146,6 +147,22 @@ export default defineFacet((host: FacetHost<PiRoamPrincipal>) => {
 				),
 		});
 
+		const replyTool = defineTool({
+			name: "viperfx__board__reply_to_task",
+			description:
+				"Post a follow-up reply on a board task THIS session delegated (by `taskId`), then re-wake its bot so it reads the follow-up. Use it to answer a bot's question, ask for a revision, or add context after delegating — even after the task completed: replying re-opens deliver-back so the bot's follow-up answer is forwarded back into THIS session. You may only reply to a task this session delegated. `woke` says whether the bot's wake webhook fired (false when waking is off, there is no bot, or it failed — the reply still posts). Returns `{ taskId, posted, woke }`.",
+			parameters: obj({ taskId: str({ min: 1, max: 100 }), text: str({ min: 1, max: 20_000 }) }),
+			structuredOutputSchema: ReplyTaskResultSchema,
+			replay: "unsafe",
+			execute: async ({ taskId, text }, _api, context) =>
+				answered(
+					await chord(
+						async (ctx) => (await ctx.get(BoardService, {})).replyToTask({ session, taskId, text }, ctx),
+						context,
+					),
+				),
+		});
+
 		const statusTool = defineTool({
 			name: "viperfx__board__status",
 			description:
@@ -162,9 +179,19 @@ export default defineFacet((host: FacetHost<PiRoamPrincipal>) => {
 			namespace: {
 				name: "viperfx__board",
 				description:
-					"Delegate tasks to the shared Vercel Board and get results back in-session: list_bots (each roster bot's purpose and how to task it), delegate_to_board (create a task routed by bot), list_board_tasks, get_task, claim_task / complete_task / fail_task to work the queue, and status.",
+					"Delegate tasks to the shared Vercel Board and get results back in-session: list_bots (each roster bot's purpose and how to task it), delegate_to_board (create a task routed by bot), reply_to_task (follow up on a delegated task and re-wake its bot), list_board_tasks, get_task, claim_task / complete_task / fail_task to work the queue, and status.",
 			},
-			tools: [listBotsTool, delegateTool, listTool, getTool, claimTool, completeTool, failTool, statusTool],
+			tools: [
+				listBotsTool,
+				delegateTool,
+				replyTool,
+				listTool,
+				getTool,
+				claimTool,
+				completeTool,
+				failTool,
+				statusTool,
+			],
 			hooks: [],
 		});
 

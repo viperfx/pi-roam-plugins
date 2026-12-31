@@ -27,6 +27,11 @@ export interface TrackedTask {
 	readonly session: string;
 	readonly bot: string | null;
 	readonly text: string;
+	/**
+	 * Whether this task's result was already delivered back to its origin session. Set for a task re-opened for a
+	 * follow-up (`reopenTask`): the loop then forwards only its NEW bot replies and never re-delivers the result.
+	 */
+	readonly delivered?: boolean;
 }
 
 /** Terminal task states: once a task is in one of these, its outcome is final and ready to deliver back. */
@@ -157,8 +162,11 @@ export async function reconcileDeliveries(opts: {
 	for (const task of opts.tracked) {
 		try {
 			const detail = await opts.fetchDetail(task.taskId);
-			if (!isTerminalState(detail.state)) {
-				// Still running: forward any new worker/other replies as progress (gated + fail-open).
+			if (!isTerminalState(detail.state) || task.delivered) {
+				// Still running, OR terminal-but-already-delivered (re-opened for a follow-up): in both cases forward any
+				// new worker/other replies as progress and never (re-)deliver the result. For a re-opened task the replies
+				// present at completion are already in the dedup set (marked at terminal), so only the bot's NEW follow-up
+				// reply forwards — no double-post. Gated + fail-open.
 				if (canForward && opts.forwardedReplyIds && opts.markReplyForwarded) {
 					forwarded += await forwardNewReplies(task, detail, {
 						send: opts.send,

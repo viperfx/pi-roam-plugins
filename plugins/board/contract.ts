@@ -173,6 +173,16 @@ export const ClaimResultSchema = obj({ taskId: str(), state: str(), until: str()
 /** A complete/fail outcome. */
 export const WriteResultSchema = obj({ taskId: str(), state: str() });
 
+/** The outcome of replying to (and re-waking) a delegated task: whether the reply posted and whether the bot was woken. */
+export const ReplyTaskResultSchema = obj({
+	taskId: str(),
+	/** Whether the reply was posted on the task's board thread. */
+	posted: bool(),
+	/** Whether the task's bot's wake webhook was fired and answered 2xx (false when disabled, no bot, or it failed). */
+	woke: bool(),
+});
+export type ReplyTaskResult = Static<typeof ReplyTaskResultSchema>;
+
 /** One task as the live Board pane draws it: the slim, project-scoped row `listProjectTasks` returns (see `src/view.ts`). */
 export const ProjectTaskRowSchema = obj({
 	id: str(),
@@ -246,6 +256,15 @@ export const BoardService = boardPlugin.remote("service", {
 			WriteResultSchema,
 		),
 		failTask: method(obj({ id: str({ min: 1, max: 100 }), reason: str({ min: 1, max: 2000 }) }), WriteResultSchema),
+		/**
+		 * Posts a follow-up reply on a task THIS session delegated, as the session's board profile, then re-wakes its bot
+		 * (fail-open) and re-opens the task for deliver-back so the bot's follow-up answer is forwarded back in-session.
+		 * The worker passes its own `session`; a worker may only reply to a task it delegated (looked up in the store).
+		 */
+		replyToTask: method(
+			obj({ session: SessionId, taskId: str({ min: 1, max: 100 }), text: str({ min: 1, max: 20_000 }) }),
+			ReplyTaskResultSchema,
+		),
 		/**
 		 * The live, project-scoped board for `session`: resolves the session's project channel (the same routing
 		 * `delegate` uses), lists that channel's tasks (every state) over the board, and maps them to slim rows. A

@@ -35,6 +35,7 @@ import {
 	DOORBELL_WAIT_SECONDS,
 	type ProjectTasksResult,
 	REQUEST_TIMEOUT_MS,
+	type ReplyTaskResult,
 	type Status,
 	type TaskDetail,
 	type TaskSummary,
@@ -431,6 +432,44 @@ export default defineFacet((host, self) => {
 						profile: profileFor(s, session),
 					});
 					return { taskId: id, state: "failed" };
+				},
+
+				replyToTask: async ({ session, taskId, text }, ctx): Promise<ReplyTaskResult> => {
+					if (ctx.principal?.kind === "worker" && ctx.principal.session !== session) {
+						throw forbidden("viperfx.board: a worker may only reply to a task for its own session");
+					}
+					const s = openStore();
+					requireEnabled(s);
+					// Ownership guard: only reply to a task THIS session delegated (tracked with session == caller). Keeps a
+					// worker from replying on another session's thread and bounds replies to tasks the session can see.
+					const tracked = s.trackedTaskById(taskId);
+					if (!tracked || tracked.session !== session) {
+						throw forbidden(`viperfx.board: this session did not delegate task ${taskId} (cannot reply to it)`);
+					}
+					const config = s.config();
+					const client = clientFor(config);
+					// Post the reply on the task's thread as the session's profile. A failed post surfaces as an error (the
+					// reply genuinely did not happen); the re-wake and re-open below are strictly fail-open.
+					await client.replyToTask(taskId, {
+						text,
+						profile: profileFor(s, session),
+						timeoutMs: REQUEST_TIMEOUT_MS,
+					});
+					// Re-open deliver-back tracking so the loop resumes forwarding the bot's follow-up reply for this task,
+					// even if it already reached a terminal state and was delivered. The forwarded-reply dedup set is untouched,
+					// so only the bot's NEW reply forwards. Fail-open: a store hiccup never fails the already-posted reply.
+					try {
+						s.reopenTask(taskId);
+					} catch {
+						/* fail-open: the reply is posted; deliver-back retries next cycle for non-terminal tasks regardless */
+					}
+					// Re-wake the task's bot so it reads the follow-up. Strictly fail-open (never throws, false on any failure).
+					const bot = tracked.bot;
+					const woke =
+						config.wakeBots && bot
+							? await wakeBot({ bot, taskId, baseDir: config.grokBotDir, home: process.env.HOME ?? "" })
+							: false;
+					return { taskId, posted: true, woke };
 				},
 
 				listProjectTasks: async ({ session }): Promise<ProjectTasksResult> => {

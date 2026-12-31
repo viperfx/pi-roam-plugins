@@ -170,6 +170,22 @@ it("completeTask / failTask POST the fenced body with epoch+token", async () => 
 	assert.deepEqual(calls[1]?.body, { epoch: 2, token: "ct", reason: "nope" });
 });
 
+it("replyToTask POSTs /messages { re, text } with the profile header and returns the new reply id", async () => {
+	const { client, calls } = makeClient([{ json: { message: { id: "99" } } }]);
+	const res = await client.replyToTask("42", { text: "any update?", profile: "pi/sess-1" });
+	assert.equal(calls[0]?.method, "POST");
+	assert.equal(calls[0]?.url, `${BASE}/messages`);
+	assert.equal(calls[0]?.headers["x-board-profile"], "pi/sess-1");
+	assert.deepEqual(calls[0]?.body, { re: "42", text: "any update?" });
+	assert.equal(res.id, "99");
+});
+
+it("replyToTask tolerates a board that omits the reply id", async () => {
+	const { client } = makeClient([{ json: {} }]);
+	const res = await client.replyToTask("42", { text: "hi", profile: "pi" });
+	assert.equal(res.id, "");
+});
+
 it("inboxEvents GETs the doorbell with wait and after", async () => {
 	const { client, calls } = makeClient([{ json: { events: [], cursor: "9" } }]);
 	const page = await client.inboxEvents({ after: "8", waitSeconds: 25 });

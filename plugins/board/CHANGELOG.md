@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.7.0]
+
+Two-way **follow-ups** on a delegated task: reply to a bot after delegating — even after the task completed — and the
+bot's follow-up answer is forwarded back into the same session.
+
+- **New tool `reply_to_task({ taskId, text })`** (`viperfx__board__reply_to_task` → `BoardService.replyToTask`). It
+  posts a reply on the task's board thread (`POST /messages { re: taskId, text }`) as the session's profile, re-wakes
+  the task's bot (the slug recorded at delegate time) via its webhook, and re-opens deliver-back for the task. Returns
+  `{ taskId, posted, woke }`. **Ownership-guarded** — a session may only reply to a task it delegated (the tracked
+  `task → session` mapping); the re-wake is strictly **fail-open** (`woke: false` on any failure, never fails the
+  reply).
+- **Closes the completed-task forwarding gap.** Once a task went terminal it was marked delivered and dropped from the
+  watch set, so a bot's follow-up reply posted *after* completion was never forwarded. `reply_to_task` now re-opens
+  tracking via a new store method `reopenTask(taskId)`, which flags the task `follow_up_open` **without clearing its
+  delivered mark**. `undeliveredTasks()` surfaces re-opened tasks again (carrying a `delivered` flag), and the
+  deliver-back loop (`src/deliver.ts`) forwards only the bot's **new** replies for a re-opened terminal task — it does
+  not re-deliver the result and does not re-forward replies already in the dedup set (including those seen at
+  completion and the session's own follow-up). Only the bot's new answer comes back, once.
+- **New board client method `replyToTask`** (`POST /messages { re, text }`, profile header, fresh owner token) and
+  store methods `reopenTask` / `trackedTaskById`. Existing SQLite stores are migrated in place (an `ALTER TABLE` adds
+  the `follow_up_open` column).
+- **Bot routine addition** (document-only, no live bot changed): `RUNBOOK.md` → **Add a bot** now has the extended
+  `board-tasks` routine step so a bot scans its recently claimed/completed task threads for an unanswered owner
+  follow-up on wake and responds on-thread.
+- Unit tests cover the client reply shape, `reopenTask` (re-tracks delivered, dedup set preserved, result not
+  re-delivered), and the loop forwarding a new follow-up reply once on a re-opened task.
+
 ## [0.6.0]
 
 A live, project-scoped **Board pane** inside Roam: a read-only side panel, beside the session transcript, that lists

@@ -14,6 +14,7 @@ interface TrackedRow {
 	readonly session: string;
 	readonly bot: string | null;
 	readonly text: string;
+	readonly delivered_at_ms: number | null;
 }
 
 interface ClaimRow {
@@ -42,7 +43,8 @@ export class BoardStore {
 				text TEXT NOT NULL,
 				channel TEXT NOT NULL,
 				created_at_ms INTEGER NOT NULL,
-				delivered_at_ms INTEGER
+				delivered_at_ms INTEGER,
+				follow_up_open INTEGER NOT NULL DEFAULT 0
 			);
 			CREATE INDEX IF NOT EXISTS idx_board_tasks_delivered ON board_tasks (delivered_at_ms);
 			CREATE TABLE IF NOT EXISTS board_claims (
@@ -58,6 +60,11 @@ export class BoardStore {
 				PRIMARY KEY (task_id, reply_id)
 			);
 		`);
+		// Migration for stores created before follow-up tracking: add the column if an older schema lacks it.
+		const cols = this.#db.prepare("PRAGMA table_info(board_tasks)").all() as unknown as { name: string }[];
+		if (!cols.some((c) => c.name === "follow_up_open")) {
+			this.#db.exec("ALTER TABLE board_tasks ADD COLUMN follow_up_open INTEGER NOT NULL DEFAULT 0");
+		}
 	}
 
 	close(): void {
@@ -128,14 +135,52 @@ export class BoardStore {
 			.run(args.taskId, args.session, args.bot, args.text, args.channel, args.nowMs);
 	}
 
-	/** Tasks delegated and still awaiting their result (not yet delivered back), oldest first. */
+	/**
+	 * Tasks the deliver-back loop still watches, oldest first: those not yet delivered, plus already-delivered tasks
+	 * re-opened for a follow-up (`follow_up_open = 1`, set by `reopenTask`). Each row carries `delivered` so the loop
+	 * knows a re-opened terminal task's result was already sent and only its NEW bot replies should be forwarded.
+	 */
 	undeliveredTasks(): TrackedTask[] {
 		const rows = this.#db
 			.prepare(
-				"SELECT task_id, session, bot, text FROM board_tasks WHERE delivered_at_ms IS NULL ORDER BY created_at_ms ASC",
+				"SELECT task_id, session, bot, text, delivered_at_ms FROM board_tasks " +
+					"WHERE delivered_at_ms IS NULL OR follow_up_open = 1 ORDER BY created_at_ms ASC",
 			)
 			.all() as unknown as TrackedRow[];
-		return rows.map((r) => ({ taskId: r.task_id, session: r.session, bot: r.bot, text: r.text }));
+		return rows.map((r) => ({
+			taskId: r.task_id,
+			session: r.session,
+			bot: r.bot,
+			text: r.text,
+			delivered: r.delivered_at_ms != null,
+		}));
+	}
+
+	/** A tracked (delegated) task's stored mapping by id, or `undefined` if this plugin never delegated it. */
+	trackedTaskById(taskId: string): TrackedTask | undefined {
+		const row = this.#db
+			.prepare("SELECT task_id, session, bot, text, delivered_at_ms FROM board_tasks WHERE task_id = ?")
+			.get(taskId) as TrackedRow | undefined;
+		return row
+			? {
+					taskId: row.task_id,
+					session: row.session,
+					bot: row.bot,
+					text: row.text,
+					delivered: row.delivered_at_ms != null,
+				}
+			: undefined;
+	}
+
+	/**
+	 * Re-opens a tracked task for follow-up: flags it so `undeliveredTasks` surfaces it again even after its result was
+	 * delivered, so the deliver-back loop resumes forwarding the bot's NEW replies on it. Idempotent; the forwarded-reply
+	 * dedup set is left untouched, so replies already handled (incl. those seen at completion) are never re-forwarded.
+	 * Returns whether a tracked task matched. Does NOT clear `delivered_at_ms`, so the result is not re-delivered.
+	 */
+	reopenTask(taskId: string): boolean {
+		const info = this.#db.prepare("UPDATE board_tasks SET follow_up_open = 1 WHERE task_id = ?").run(taskId);
+		return info.changes > 0;
 	}
 
 	/** Marks a tracked task's result delivered back to its origin session. */
