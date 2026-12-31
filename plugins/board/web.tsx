@@ -55,20 +55,23 @@ function SettingsForm() {
 	const action = useAction();
 	const save = (patch: Partial<BoardConfig>) => void action.run((ctx) => setConfig({ ...config, ...patch }, ctx));
 
-	// Text fields keep a local draft and save together; the switch writes immediately.
+	// Text fields keep a local draft and save together; the switches write immediately.
 	const [urlDraft, setUrlDraft] = useState<string | null>(null);
 	const [channelDraft, setChannelDraft] = useState<string | null>(null);
 	const [profileDraft, setProfileDraft] = useState<string | null>(null);
 	const [tokenDraft, setTokenDraft] = useState<string | null>(null);
+	const [botDirDraft, setBotDirDraft] = useState<string | null>(null);
 	const urlValue = urlDraft ?? config.boardUrl;
 	const channelValue = channelDraft ?? config.channel;
 	const profileValue = profileDraft ?? config.profilePrefix;
 	const tokenValue = tokenDraft ?? config.tokenFilePath;
+	const botDirValue = botDirDraft ?? config.grokBotDir;
 	const dirty =
 		(urlDraft !== null && urlDraft.trim() !== config.boardUrl) ||
 		(channelDraft !== null && channelDraft.trim() !== config.channel) ||
 		(profileDraft !== null && profileDraft.trim() !== config.profilePrefix) ||
-		(tokenDraft !== null && tokenDraft.trim() !== config.tokenFilePath);
+		(tokenDraft !== null && tokenDraft.trim() !== config.tokenFilePath) ||
+		(botDirDraft !== null && botDirDraft.trim() !== config.grokBotDir);
 
 	const onSave = () => {
 		const patch: Partial<BoardConfig> = {};
@@ -76,11 +79,13 @@ function SettingsForm() {
 		if (channelDraft?.trim()) patch.channel = channelDraft.trim();
 		if (profileDraft?.trim()) patch.profilePrefix = profileDraft.trim();
 		if (tokenDraft !== null) patch.tokenFilePath = tokenDraft.trim();
+		if (botDirDraft !== null) patch.grokBotDir = botDirDraft.trim();
 		if (Object.keys(patch).length > 0) save(patch);
 		setUrlDraft(null);
 		setChannelDraft(null);
 		setProfileDraft(null);
 		setTokenDraft(null);
+		setBotDirDraft(null);
 	};
 
 	return (
@@ -93,6 +98,14 @@ function SettingsForm() {
 					disabled={action.pending}
 					label={t("enableLabel")}
 					onChange={(next) => save({ enabled: next })}
+				/>
+				<SwitchRow
+					checked={config.wakeBots}
+					data={{ "data-board-wake": "" }}
+					description={t("wakeDescription")}
+					disabled={action.pending}
+					label={t("wakeLabel")}
+					onChange={(next) => save({ wakeBots: next })}
 				/>
 			</RowList>
 			<form
@@ -121,6 +134,11 @@ function SettingsForm() {
 					<Field.Label>{t("tokenPathLabel")}</Field.Label>
 					<Input data-board-token-path="" onValueChange={setTokenDraft} value={tokenValue} />
 					<Field.Description>{t("tokenPathDescription")}</Field.Description>
+				</Field.Root>
+				<Field.Root disabled={action.pending}>
+					<Field.Label>{t("grokBotDirLabel")}</Field.Label>
+					<Input data-board-bot-dir="" onValueChange={setBotDirDraft} value={botDirValue} />
+					<Field.Description>{t("grokBotDirDescription")}</Field.Description>
 				</Field.Root>
 				{dirty ? (
 					<div>

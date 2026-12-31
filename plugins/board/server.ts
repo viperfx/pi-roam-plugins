@@ -41,6 +41,7 @@ import { BoardClient } from "./src/client.ts";
 import { reconcileDeliveries, type SendFn } from "./src/deliver.ts";
 import { syncBoardConfig } from "./src/pref-sync.ts";
 import { readOwnerToken, resolveTokenFilePath } from "./src/token.ts";
+import { wakeBot } from "./src/wake.ts";
 import { BoardStore } from "./store.ts";
 
 /** Between failed cycles (and while disabled) the loop sleeps this long before trying again. */
@@ -230,12 +231,25 @@ export default defineFacet((host, self) => {
 						channel: config.channel,
 						nowMs: Date.now(),
 					});
+					// Fire-and-wait the wake AFTER the task is on the board and tracked. Strictly fail-open: `wakeBot`
+					// never throws and returns false on any failure (no config, missing keys, non-2xx, timeout). The
+					// webhook URL/key are read on the machine and never logged or returned.
+					const woke =
+						config.wakeBots && bot
+							? await wakeBot({
+									bot,
+									taskId: created.id,
+									baseDir: config.grokBotDir,
+									home: process.env.HOME ?? "",
+								})
+							: false;
 					return {
 						taskId: created.id,
 						state: created.state,
 						channel: config.channel,
 						bot: bot ?? null,
 						tracked: true,
+						woke,
 					};
 				},
 

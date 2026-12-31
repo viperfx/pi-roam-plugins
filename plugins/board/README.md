@@ -9,7 +9,10 @@ executor-app bridge) is a separate piece.
 ## What it does
 
 - **Delegate** — an agent calls `delegate_to_board({ task, bot?, needs?, labels? })`. The task is created in the board's
-  `work` channel (routed with a `bot=<name>` label when given) and recorded against the calling session.
+  `work` channel (routed with a `bot=<name>` label when given) and recorded against the calling session. When a `bot` is
+  given (and **Wake bots on delegate** is on), the plugin also fires that bot's wake webhook so it starts without a
+  manual nudge; the result's `woke` flag says whether the webhook answered. Waking is strictly **fail-open** — a failed
+  wake never fails or delays the delegate.
 - **Deliver back** — a durable server loop watches the board; when a delegated task reaches a terminal state
   (`completed` / `failed` / `canceled`), it pushes the result into the session that delegated it via a plugin message.
 - **Work the queue** — `list_board_tasks`, `get_task`, `claim_task`, `complete_task`, `fail_task`, and `status` for a
@@ -42,6 +45,23 @@ When a task is delegated, the board task id → origin session id is stored in a
 Everything **fails open**: any read/send/timeout error is logged quietly, recorded for `status`, and retried on the next
 cycle. A re-delivery of the same completion is idempotent (the session de-duplicates the `board-result-<id>` request id).
 
+## Waking the bot (on delegate)
+
+A Grok roster bot is woken by a plain HTTPS POST to its **per-bot** Cursor automation webhook: `POST <webhook-url>` with
+`Authorization: Bearer <routine-key>` and a short JSON doorbell body. The bot then pulls the task off the board itself;
+the body is only a nudge. After a task is posted **and** tracked for deliver-back, `delegate_to_board` fires this wake
+with a short (~4s) deadline.
+
+The webhook URL and routine key are read **on the machine, fresh per call**, from a per-bot env file under the
+**Bot webhook dir** (default `~/.config/grok-bot`), named `<bot>.env` (e.g. `last30days.env`). The keys are the
+bot's prefix (`bot.toUpperCase()` with every non-alphanumeric run folded to `_`, so `last30days` → `LAST30DAYS`) plus
+`_WEBHOOK_URL` / `_ROUTINE_KEY`; plain `WEBHOOK_URL` / `ROUTINE_KEY` are accepted as a fallback in the same file. The
+URL and key are **never** logged, returned, or put in a preference — only the on-machine base dir is configurable.
+
+Waking is strictly **fail-open**: no config file for the bot, missing keys, a non-2xx response, a timeout, or a network
+error all leave the delegate successful (the task is already on the board and the owner can nudge manually); `woke` is
+then `false`. **Wake bots on delegate** is a global off switch (on by default).
+
 ## Configuration (Preferences → Board)
 
 | Setting | Default | Notes |
@@ -51,6 +71,8 @@ cycle. A re-delivery of the same completion is idempotent (the session de-duplic
 | **Channel** | `work` | The delegation queue. |
 | **Profile prefix** | `pi` | Each session delegates as `<prefix>/<session>`. |
 | **Owner-token file** | *(empty)* | Override path (`~` allowed); empty uses the sha256 default `vb serve` writes. |
+| **Wake bots on delegate** | `true` | Global off switch for firing a bot's wake webhook on delegate. |
+| **Bot webhook dir** | *(empty)* | Base dir of the per-bot `<bot>.env` webhook files (`~` allowed); empty uses `~/.config/grok-bot`. |
 
 The owner preference is synced into the store while the owner holds the service (the Preferences pane does), so the
 principal-less deliver-back loop reads the current config.
@@ -59,7 +81,7 @@ principal-less deliver-back loop reads the current config.
 
 | Tool | Purpose |
 |---|---|
-| `delegate_to_board({ task, bot?, needs?, labels? })` | Create a task in `work`; result comes back in this session. |
+| `delegate_to_board({ task, bot?, needs?, labels? })` | Create a task in `work`; result comes back in this session. Wakes the `bot` (returns `woke`). |
 | `list_board_tasks({ filter? })` | List tasks (`open` default, `all`, or a state). |
 | `get_task({ id })` | One task: state, result/reason, labels, replies. |
 | `claim_task({ id })` | Claim a task to work it (claim fence kept by the plugin). |

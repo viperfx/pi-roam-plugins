@@ -47,23 +47,41 @@ export const BoardConfigSchema = obj({
 	tokenFilePath: str({ max: 1000 }),
 	/** The `x-board-profile` prefix; a session delegates as `<prefix>/<sessionId>`. */
 	profilePrefix: str({ min: 1, max: 100 }),
+	/** Whether delegating a task to a `bot` also wakes that bot via its webhook. On by default; a global off switch. */
+	wakeBots: bool(),
+	/** Base dir for the per-bot webhook config files (`~` expanded). Empty = the default `~/.config/grok-bot`. */
+	grokBotDir: str({ max: 1000 }),
 });
 export type BoardConfig = Static<typeof BoardConfigSchema>;
 
-/** The off-by-default configuration pointed at the live forge board. */
+/** The off-by-default configuration pointed at the live forge board. Waking a delegated-to bot is on by default. */
 export const DEFAULT_BOARD_CONFIG: BoardConfig = {
 	enabled: false,
 	boardUrl: DEFAULT_BOARD_URL,
 	channel: DEFAULT_CHANNEL,
 	tokenFilePath: "",
 	profilePrefix: DEFAULT_PROFILE_PREFIX,
+	wakeBots: true,
+	grokBotDir: "",
 };
 
-/** Owner preference holding the board configuration, synced into the store for the principal-less deliver-back loop. */
+/**
+ * Owner preference holding the board configuration, synced into the store for the principal-less deliver-back loop.
+ * v2 added `wakeBots` / `grokBotDir`; the migration fills them in for a v1 value (waking defaults on, dir defaults empty).
+ */
 export const BoardPreference = boardPlugin.preference<BoardConfig>("config", {
-	version: 1,
+	version: 2,
 	schema: BoardConfigSchema,
 	default: DEFAULT_BOARD_CONFIG,
+	migrate: (old: unknown): BoardConfig => {
+		const prev = (old ?? {}) as Partial<BoardConfig>;
+		return {
+			...DEFAULT_BOARD_CONFIG,
+			...prev,
+			wakeBots: typeof prev.wakeBots === "boolean" ? prev.wakeBots : true,
+			grokBotDir: typeof prev.grokBotDir === "string" ? prev.grokBotDir : "",
+		};
+	},
 });
 
 /** A task as the tools summarize it. */
@@ -102,6 +120,8 @@ export const DelegateResultSchema = obj({
 	bot: union([str(), nul()]),
 	/** Whether the task was recorded for deliver-back (always true on success; here for clarity in the tool's output). */
 	tracked: bool(),
+	/** Whether the target bot's wake webhook was fired and answered 2xx. False when disabled, no bot, or the wake failed. */
+	woke: bool(),
 });
 export type DelegateResult = Static<typeof DelegateResultSchema>;
 

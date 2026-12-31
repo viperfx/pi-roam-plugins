@@ -35,7 +35,7 @@ export default defineFacet((host: FacetHost<PiRoamPrincipal>) => {
 		const delegateTool = defineTool({
 			name: "viperfx__board__delegate_to_board",
 			description:
-				"Delegate a task to the shared Vercel Board's `work` queue. Give `task` (what to do), optionally `bot` (routes it with a `bot=<name>` label, e.g. pi-roam-watch or grok), `needs` (task ids this one waits for), and extra `labels`. The task is created as this session; when it completes (or fails) on the board, its result is delivered back into THIS session automatically. Returns the created task's id and state.",
+				"Delegate a task to the shared Vercel Board's `work` queue. Give `task` (what to do), optionally `bot` (routes it with a `bot=<name>` label, e.g. pi-roam-watch or grok), `needs` (task ids this one waits for), and extra `labels`. The task is created as this session; when it completes (or fails) on the board, its result is delivered back into THIS session automatically. When a `bot` is given, its wake webhook is fired so it starts without a manual nudge — `woke` in the result says whether that succeeded. Returns the created task's id and state.",
 			parameters: obj({
 				task: str({ min: 1, max: 20_000 }),
 				bot: opt(str({ max: 200 })),

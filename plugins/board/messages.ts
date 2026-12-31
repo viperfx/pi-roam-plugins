@@ -21,6 +21,13 @@ export const messages = boardPlugin.messages({
 		tokenPathLabel: "Owner-token file (optional)",
 		tokenPathDescription:
 			"Override for the board owner-token file path (~ allowed). Leave empty to use the default vb serve writes for the board URL.",
+
+		wakeLabel: "Wake bots on delegate",
+		wakeDescription:
+			"On by default. When on, delegating a task that names a bot also fires that bot's wake webhook so it starts without a manual nudge. Fail-open: a failed wake never blocks the delegate. The webhook URL and key are read on the machine from a per-bot file \u2014 never entered or stored here.",
+		grokBotDirLabel: "Bot webhook dir (optional)",
+		grokBotDirDescription:
+			"Base dir for the per-bot webhook config files (~ allowed), one <bot>.env per bot. Leave empty to use the default ~/.config/grok-bot.",
 		saveButton: "Save board settings",
 
 		syncLoading: "Checking what the server has stored…",
