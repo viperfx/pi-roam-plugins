@@ -32,7 +32,7 @@ folders I want into [`plugins/`](plugins) — the symlink is the switch; the res
   enabled: drawio, plan, powertoys, subscriptions, scheduler, goals.
 - [`vendor/jalco/`](vendor/jalco) — [jal-co/pi-roam-stuff](https://github.com/jal-co/pi-roam-stuff) @ `dc007ca`;
   enabled: primitives, onepassword, roam-secrets. (1Password and Roam Secrets both require Primitives.)
-- [`vendor/benv/`](vendor/benv) — [benvinegar/pi-roam-projects](https://github.com/benvinegar/pi-roam-projects) @ `69a551aa` (0.8.0),
+- [`vendor/benv/`](vendor/benv) — [benvinegar/pi-roam-projects](https://github.com/benvinegar/pi-roam-projects) @ `2cbbdaaf` (0.9.1),
   **locally patched**: `src/rail.tsx` `HiddenInTree` also hides a promoted project's parent folder from the tree.
 
 Enable another with `vendor/add.sh link <suite> plugins/<name>`; update a suite with
