@@ -21,7 +21,7 @@ the bots' own chats stay quiet (the wake path runs with no human in the chat).
 
 | Piece | Where | Role |
 |---|---|---|
-| **Vercel Board** | forge, `vb serve` → `127.0.0.1:4100`, tailnet `https://forge.tail87a29.ts.net:4325/` (unit `tailserve-board.service`) | The task queue. `work` channel. SQLite under `~/board/.board`. |
+| **Vercel Board** | forge, `vb serve` → `127.0.0.1:4100`, tailnet `https://forge.tail87a29.ts.net:4325/` (unit `tailserve-board.service`) | The task queue. `work/` channel subtree (per-project `work/<slug>` sub-channels). SQLite under `~/board/.board`. |
 | **Owner token** | `~/.config/board/local/<sha256(url)[:32]>.json` | 30-day local owner token; read fresh per call. Never leaves forge. |
 | **`viperfx.board` plugin** | `plugins/board` (this repo), installed + ON | Roam side: `delegate_to_board`, `list_bots`, the wake, and the deliver-back loop. Runs server-side. |
 | **`board-token-proxy`** | forge, `127.0.0.1:4101` (unit `board-token-proxy.service`) | Injects the owner token so the sandboxed executor app never holds a credential. |
@@ -32,8 +32,13 @@ the bots' own chats stay quiet (the wake path runs with no human in the chat).
 ## End-to-end flow
 
 1. An agent calls `delegate_to_board({ task, bot })`.
-2. The plugin **posts the task** to the board (`work` channel, label `bot=<slug>`,
-   author profile `pi/<session>`) and records `task#id → session` in its store.
+2. The plugin **posts the task** to the board on the delegating session's **per-project channel**
+   `work/<project-slug>` (the Roam project the session belongs to — its nearest coding project, else nearest named
+   ancestor workspace; a scratch session with no project falls back to the flat `work` channel), with label
+   `bot=<slug>`, author profile `pi/<session>`, and records `task#id → session` in its store. Channels are **per
+   project** as of v0.5.0: each project's work is grouped under its own `work/<slug>`. Bots are **unaffected** — they
+   list the `work/` **subtree**, so a `work/<project>` task labelled `bot=<slug>` is claimed exactly as before (no
+   bot/webhook/executor change). Deliver-back tracks tasks by id (channel-agnostic), so sub-channels don't change it.
 3. The plugin **fires the bot's webhook** — `POST https://api2.cursor.sh/automations/webhook/<uuid>`
    with `Authorization: Bearer <routine-key>`, reading `~/.config/grok-bot/<slug>.env`
    fresh. **Fail-open**: if there's no key / it errors, the task is still posted
@@ -105,10 +110,13 @@ per-bot grant is needed.)
 ## Preferences (Preferences → Board)
 
 `enabled` (master switch) · `boardUrl` (`http://127.0.0.1:4100`) · `channel`
-(`work`) · `profilePrefix` (`pi`) · `tokenFilePath` · `wakeBots` (fire webhooks;
-default on) · `grokBotDir` (`~/.config/grok-bot`) · `catalogFile` ·
-`forwardReplies` (forward ack/progress; default on). A SyncStatus row shows
-tracked/delivered counts and the last error.
+(`work`, the base/prefix for per-project sub-channels) · `channelMode`
+(**Per-project channels**, default on → `work/<project-slug>`; off → flat) ·
+`fallbackChannel` (`work`, used in flat mode or for a session with no project) ·
+`profilePrefix` (`pi`) · `tokenFilePath` · `wakeBots` (fire webhooks; default on) ·
+`grokBotDir` (`~/.config/grok-bot`) · `catalogFile` · `forwardReplies` (forward
+ack/progress; default on). A SyncStatus row shows tracked/delivered counts and the
+last error.
 
 ## Troubleshooting
 

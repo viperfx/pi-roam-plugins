@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.5.0]
+
+Per-project scoped channels: a delegated task is routed to its Roam project's own channel instead of one flat queue.
+
+- `delegate_to_board` now posts to `work/<project-slug>` — the project the delegating session belongs to — instead of
+  the flat `work` channel, so each project's work is grouped. The session's project is resolved by walking its
+  workspace ancestry to the nearest `pi.coding.project`, else the nearest named ancestor below the Pi root (the pure
+  resolver is **copied** from `viperfx.dreamwiki`'s `src/projects.ts`, with an attribution note — a deliberate copy,
+  not a cross-plugin import, so each plugin's package build stays independent). The project name is slugified into one
+  channel-safe segment (`src/channel.ts`, pure + unit-tested).
+- **Bots are unaffected**: the executor board app lists the `work/` **subtree**, so a `work/<project>` task labelled
+  `bot=<slug>` is still claimed by that bot — no bot/webhook/executor change. **Deliver-back is unchanged**: it tracks
+  and reconciles tasks by id (channel-agnostic) off the owner inbox doorbell, so sub-channels don't break delivery.
+  `list_board_tasks` now lists the `work/` subtree (so sub-channel tasks still surface) in per-project mode.
+- **Fail-open**: if project resolution throws or resolves to no project (a scratch session), the task goes to the
+  **fallback channel** — the delegate is never dropped.
+- New owner preferences (`BoardPreference` v5, migrated from v1–v4): **Per-project channels** (`channelMode`,
+  `project` by default; off = `flat`) and **Fallback channel** (`fallbackChannel`, default `work`). An existing flat
+  `work` install keeps its `work` base and `work` fallback, so behaviour degrades gracefully.
+
 ## [0.4.0]
 
 Forward a running task's replies back into the origin session, so the bot's acknowledgement and progress notes land

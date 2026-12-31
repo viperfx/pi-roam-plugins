@@ -1,17 +1,17 @@
-// The BoardPreference migration: an older stored value (no `wakeBots` / `grokBotDir` / `catalogFile` / `forwardReplies`)
-// is filled in with waking + reply-forwarding on and the default (empty) bot dir and catalog file, leaving the earlier
-// fields intact.
+// The BoardPreference migration: an older stored value (no `wakeBots` / `grokBotDir` / `catalogFile` /
+// `forwardReplies` / `channelMode` / `fallbackChannel`) is filled in with waking + reply-forwarding on, the default
+// (empty) bot dir and catalog file, and per-project channels on with a `work` fallback, leaving earlier fields intact.
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { BoardPreference, DEFAULT_BOARD_CONFIG } from "../contract.ts";
 
-it("the preference is v4 with a migration", () => {
-	assert.equal(BoardPreference.version, 4);
+it("the preference is v5 with a migration", () => {
+	assert.equal(BoardPreference.version, 5);
 	assert.equal(typeof BoardPreference.migrate, "function");
 });
 
-it("migrates a v1 value by adding wakeBots (on), grokBotDir + catalogFile (empty), keeping v1 fields", () => {
+it("migrates a v1 value by adding the later fields (waking/forwarding on, per-project on, work fallback), keeping v1 fields", () => {
 	const v1 = {
 		enabled: true,
 		boardUrl: "http://127.0.0.1:4100",
@@ -26,21 +26,32 @@ it("migrates a v1 value by adding wakeBots (on), grokBotDir + catalogFile (empty
 		forwardReplies: true,
 		grokBotDir: "",
 		catalogFile: "",
+		channelMode: "project",
+		fallbackChannel: "work",
 	});
 });
 
-it("migrates a v3 value by adding forwardReplies (on), keeping wakeBots + grokBotDir + catalogFile", () => {
-	const v3 = {
+it("migrates a v4 value by adding channelMode (project) + fallbackChannel (work), keeping v4 fields", () => {
+	const v4 = {
 		enabled: true,
 		boardUrl: "http://127.0.0.1:4100",
 		channel: "work",
 		tokenFilePath: "",
 		profilePrefix: "pi",
 		wakeBots: false,
+		forwardReplies: false,
 		grokBotDir: "~/bots",
 		catalogFile: "~/cat.json",
 	};
-	assert.deepEqual(BoardPreference.migrate?.(v3, 3), { ...v3, forwardReplies: true });
+	assert.deepEqual(BoardPreference.migrate?.(v4, 4), { ...v4, channelMode: "project", fallbackChannel: "work" });
+});
+
+it("preserves explicit channelMode=flat and a custom fallbackChannel across a migration", () => {
+	assert.equal(BoardPreference.migrate?.({ channelMode: "flat" }, 4)?.channelMode, "flat");
+	assert.equal(BoardPreference.migrate?.({ fallbackChannel: "work/other" }, 4)?.fallbackChannel, "work/other");
+	// An unknown channelMode falls back to the default; a blank fallback falls back to `work`.
+	assert.equal(BoardPreference.migrate?.({ channelMode: "nonsense" }, 4)?.channelMode, "project");
+	assert.equal(BoardPreference.migrate?.({ fallbackChannel: "  " }, 4)?.fallbackChannel, "work");
 });
 
 it("preserves explicit wakeBots=false / forwardReplies=false across a migration and tolerates an empty value", () => {

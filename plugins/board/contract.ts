@@ -22,8 +22,12 @@ import { boardPlugin } from "./plugin.ts";
 
 /** The default board API origin on forge: `vb serve` listens on `127.0.0.1:4100`, API under `/api/board`. */
 export const DEFAULT_BOARD_URL = "http://127.0.0.1:4100";
-/** The delegation queue channel (DEPLOYMENT.md §6). */
+/** The delegation queue channel, used as the base/prefix for per-project sub-channels (DEPLOYMENT.md §6). */
 export const DEFAULT_CHANNEL = "work";
+/** The channel a task falls back to when per-project routing is off or the session resolves to no project. */
+export const DEFAULT_FALLBACK_CHANNEL = "work";
+/** How a delegated task's channel is chosen: per-project sub-channel (default) or the flat fallback channel. */
+export const DEFAULT_CHANNEL_MODE = "project";
 /** The board-profile prefix an agent writes under: posts show as "pi via viperfx", one actor per session (`pi/<id>`). */
 export const DEFAULT_PROFILE_PREFIX = "pi";
 /** How long the deliver-back loop long-polls the doorbell before falling through to a reconcile pass. */
@@ -41,8 +45,12 @@ export const BoardConfigSchema = obj({
 	enabled: bool(),
 	/** The board origin, e.g. http://127.0.0.1:4100 (API base is this + `/api/board`). */
 	boardUrl: str({ min: 1, max: 500 }),
-	/** The delegation queue channel. */
+	/** The delegation queue channel, used as the base/prefix for per-project sub-channels. */
 	channel: str({ min: 1, max: 200 }),
+	/** How a task's channel is chosen: `project` -> `<channel>/<project-slug>`, `flat` -> always `fallbackChannel`. */
+	channelMode: str({ min: 1, max: 20 }),
+	/** The channel used when `channelMode` is `flat`, or when a session resolves to no project. */
+	fallbackChannel: str({ min: 1, max: 200 }),
 	/** Override for the owner-token file path (`~` expanded). Empty = the sha256 default for the API base. */
 	tokenFilePath: str({ max: 1000 }),
 	/** The `x-board-profile` prefix; a session delegates as `<prefix>/<sessionId>`. */
@@ -63,6 +71,8 @@ export const DEFAULT_BOARD_CONFIG: BoardConfig = {
 	enabled: false,
 	boardUrl: DEFAULT_BOARD_URL,
 	channel: DEFAULT_CHANNEL,
+	channelMode: DEFAULT_CHANNEL_MODE,
+	fallbackChannel: DEFAULT_FALLBACK_CHANNEL,
 	tokenFilePath: "",
 	profilePrefix: DEFAULT_PROFILE_PREFIX,
 	wakeBots: true,
@@ -73,11 +83,13 @@ export const DEFAULT_BOARD_CONFIG: BoardConfig = {
 
 /**
  * Owner preference holding the board configuration, synced into the store for the principal-less deliver-back loop.
- * v2 added `wakeBots` / `grokBotDir`; v3 added `catalogFile`; v4 added `forwardReplies`. The migration fills missing
- * fields in for an older value (waking + reply-forwarding default on, dir/catalog default empty).
+ * v2 added `wakeBots` / `grokBotDir`; v3 added `catalogFile`; v4 added `forwardReplies`; v5 added `channelMode` /
+ * `fallbackChannel` for per-project channel routing. The migration fills missing fields in for an older value
+ * (waking + reply-forwarding default on, dir/catalog default empty, per-project routing on with the existing
+ * `channel` as the base and a `work` fallback — so an existing flat `work` install keeps delegating under `work`).
  */
 export const BoardPreference = boardPlugin.preference<BoardConfig>("config", {
-	version: 4,
+	version: 5,
 	schema: BoardConfigSchema,
 	default: DEFAULT_BOARD_CONFIG,
 	migrate: (old: unknown): BoardConfig => {
@@ -89,6 +101,11 @@ export const BoardPreference = boardPlugin.preference<BoardConfig>("config", {
 			forwardReplies: typeof prev.forwardReplies === "boolean" ? prev.forwardReplies : true,
 			grokBotDir: typeof prev.grokBotDir === "string" ? prev.grokBotDir : "",
 			catalogFile: typeof prev.catalogFile === "string" ? prev.catalogFile : "",
+			channelMode: prev.channelMode === "flat" ? "flat" : DEFAULT_CHANNEL_MODE,
+			fallbackChannel:
+				typeof prev.fallbackChannel === "string" && prev.fallbackChannel.trim() !== ""
+					? prev.fallbackChannel
+					: DEFAULT_FALLBACK_CHANNEL,
 		};
 	},
 });

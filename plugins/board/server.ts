@@ -21,9 +21,11 @@ import {
 	type Host,
 	type PiRoamPrincipal,
 	type SessionId,
+	Workspace,
+	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { MyPreferences, readPreferenceValue } from "@earendil-works/pi-roam/v1/preferences";
-import { admitOwner, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { admitOwner, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -38,9 +40,11 @@ import {
 } from "./contract.ts";
 import { boardPlugin } from "./plugin.ts";
 import { findBot, listBots, refuseUnknownBot } from "./src/catalog.ts";
+import { resolveChannel } from "./src/channel.ts";
 import { BoardClient } from "./src/client.ts";
 import { reconcileDeliveries, type SendFn } from "./src/deliver.ts";
 import { syncBoardConfig } from "./src/pref-sync.ts";
+import { resolveSessionProject } from "./src/projects.ts";
 import { readOwnerToken, resolveTokenFilePath } from "./src/token.ts";
 import { wakeBot } from "./src/wake.ts";
 import { BoardStore } from "./store.ts";
@@ -82,6 +86,42 @@ export default defineFacet((host, self) => {
 					}),
 				),
 		});
+	};
+
+	/**
+	 * The active Roam project of a delegating session, by walking the live workspace tree as the server (`root`): the
+	 * nearest `pi.coding.project` ancestor, else the nearest named ancestor below Pi, else `null`. Mirrors the wiring
+	 * `viperfx.dreamwiki` uses (a session's id is its workspace's id). Fail-open: any failure resolves to `null`, so
+	 * the task falls back to the flat channel and the delegate is never dropped.
+	 */
+	const resolveProject = async (session: string): Promise<string | null> => {
+		if (!sharedServerHost) return null;
+		try {
+			return await sharedServerHost.root(
+				(ctx) =>
+					resolveSessionProject(session, {
+						piRoot: async () => (await ctx.get(Things, {})).pi({}, ctx),
+						infoOf: async (workspace) => {
+							const ref = await ctx.get(Workspace, { workspace: workspace as WorkspaceId });
+							try {
+								const info = ref.info.value;
+								return info
+									? {
+											name: info.name,
+											kind: info.kind as string,
+											parent: (info.parent as string | null) ?? null,
+										}
+									: null;
+							} finally {
+								ref.release();
+							}
+						},
+					}),
+				BACKGROUND_CONTEXT,
+			);
+		} catch {
+			return null;
+		}
 	};
 
 	/** Delivers a board result into the origin session's agent as this plugin. Runs as the server (`root`). */
@@ -261,8 +301,19 @@ export default defineFacet((host, self) => {
 					const client = clientFor(config);
 					const mergedLabels: Record<string, string> = { ...(labels ?? {}) };
 					if (bot) mergedLabels.bot = bot;
-					const created = await client.createTask({
+					// Route to a per-project sub-channel `<channel>/<project-slug>` (default), else the flat fallback.
+					// Resolution is fail-open (resolveProject returns null on any error), so a delegate is never dropped.
+					// Bots are unaffected: they list the `work/` subtree, so `work/<project>` tasks stay claimable by
+					// `bot=` label, and deliver-back tracks by task id (channel-agnostic).
+					const project = config.channelMode === "flat" ? null : await resolveProject(session);
+					const channel = resolveChannel({
+						mode: config.channelMode === "flat" ? "flat" : "project",
 						channel: config.channel,
+						fallbackChannel: config.fallbackChannel || config.channel,
+						project,
+					});
+					const created = await client.createTask({
+						channel,
 						text: task,
 						labels: mergedLabels,
 						...(needs && needs.length > 0 ? { needs } : {}),
@@ -274,7 +325,7 @@ export default defineFacet((host, self) => {
 						session,
 						bot: bot ?? null,
 						text: task,
-						channel: config.channel,
+						channel,
 						nowMs: Date.now(),
 					});
 					// Fire-and-wait the wake AFTER the task is on the board and tracked. Strictly fail-open: `wakeBot`
@@ -292,7 +343,7 @@ export default defineFacet((host, self) => {
 					return {
 						taskId: created.id,
 						state: created.state,
-						channel: config.channel,
+						channel,
 						bot: bot ?? null,
 						tracked: true,
 						woke,
@@ -305,8 +356,12 @@ export default defineFacet((host, self) => {
 					requireEnabled(s);
 					const config = s.config();
 					const client = clientFor(config);
+					// In per-project mode, delegated tasks live in `<channel>/<project>` sub-channels, so list the whole
+					// `<channel>/` subtree (trailing slash) to still surface them; in flat mode, list the channel exactly.
+					const listChannel =
+						config.channelMode === "flat" ? config.channel : `${config.channel.replace(/\/+$/, "")}/`;
 					const tasks = await client.listTasks({
-						channel: config.channel,
+						channel: listChannel,
 						state: filter?.trim() ? filter.trim() : "open",
 						timeoutMs: REQUEST_TIMEOUT_MS,
 					});

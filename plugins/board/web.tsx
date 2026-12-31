@@ -62,8 +62,10 @@ function SettingsForm() {
 	const [tokenDraft, setTokenDraft] = useState<string | null>(null);
 	const [botDirDraft, setBotDirDraft] = useState<string | null>(null);
 	const [catalogDraft, setCatalogDraft] = useState<string | null>(null);
+	const [fallbackDraft, setFallbackDraft] = useState<string | null>(null);
 	const urlValue = urlDraft ?? config.boardUrl;
 	const channelValue = channelDraft ?? config.channel;
+	const fallbackValue = fallbackDraft ?? config.fallbackChannel;
 	const profileValue = profileDraft ?? config.profilePrefix;
 	const tokenValue = tokenDraft ?? config.tokenFilePath;
 	const botDirValue = botDirDraft ?? config.grokBotDir;
@@ -74,7 +76,8 @@ function SettingsForm() {
 		(profileDraft !== null && profileDraft.trim() !== config.profilePrefix) ||
 		(tokenDraft !== null && tokenDraft.trim() !== config.tokenFilePath) ||
 		(botDirDraft !== null && botDirDraft.trim() !== config.grokBotDir) ||
-		(catalogDraft !== null && catalogDraft.trim() !== config.catalogFile);
+		(catalogDraft !== null && catalogDraft.trim() !== config.catalogFile) ||
+		(fallbackDraft !== null && fallbackDraft.trim() !== config.fallbackChannel);
 
 	const onSave = () => {
 		const patch: Partial<BoardConfig> = {};
@@ -84,6 +87,7 @@ function SettingsForm() {
 		if (tokenDraft !== null) patch.tokenFilePath = tokenDraft.trim();
 		if (botDirDraft !== null) patch.grokBotDir = botDirDraft.trim();
 		if (catalogDraft !== null) patch.catalogFile = catalogDraft.trim();
+		if (fallbackDraft?.trim()) patch.fallbackChannel = fallbackDraft.trim();
 		if (Object.keys(patch).length > 0) save(patch);
 		setUrlDraft(null);
 		setChannelDraft(null);
@@ -91,6 +95,7 @@ function SettingsForm() {
 		setTokenDraft(null);
 		setBotDirDraft(null);
 		setCatalogDraft(null);
+		setFallbackDraft(null);
 	};
 
 	return (
@@ -112,6 +117,14 @@ function SettingsForm() {
 					label={t("wakeLabel")}
 					onChange={(next) => save({ wakeBots: next })}
 				/>
+				<SwitchRow
+					checked={config.channelMode !== "flat"}
+					data={{ "data-board-per-project": "" }}
+					description={t("perProjectDescription")}
+					disabled={action.pending}
+					label={t("perProjectLabel")}
+					onChange={(next) => save({ channelMode: next ? "project" : "flat" })}
+				/>
 			</RowList>
 			<form
 				onSubmit={(e) => {
@@ -129,6 +142,11 @@ function SettingsForm() {
 					<Field.Label>{t("channelLabel")}</Field.Label>
 					<Input data-board-channel="" onValueChange={setChannelDraft} value={channelValue} />
 					<Field.Description>{t("channelDescription")}</Field.Description>
+				</Field.Root>
+				<Field.Root disabled={action.pending}>
+					<Field.Label>{t("fallbackChannelLabel")}</Field.Label>
+					<Input data-board-fallback-channel="" onValueChange={setFallbackDraft} value={fallbackValue} />
+					<Field.Description>{t("fallbackChannelDescription")}</Field.Description>
 				</Field.Root>
 				<Field.Root disabled={action.pending}>
 					<Field.Label>{t("profileLabel")}</Field.Label>

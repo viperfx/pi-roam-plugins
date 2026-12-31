@@ -8,11 +8,15 @@ executor-app bridge) is a separate piece.
 
 ## What it does
 
-- **Delegate** — an agent calls `delegate_to_board({ task, bot?, needs?, labels? })`. The task is created in the board's
-  `work` channel (routed with a `bot=<name>` label when given) and recorded against the calling session. When a `bot` is
-  given (and **Wake bots on delegate** is on), the plugin also fires that bot's wake webhook so it starts without a
-  manual nudge; the result's `woke` flag says whether the webhook answered. Waking is strictly **fail-open** — a failed
-  wake never fails or delays the delegate.
+- **Delegate** — an agent calls `delegate_to_board({ task, bot?, needs?, labels? })`. The task is created on a
+  **per-project channel** `work/<project-slug>` — the Roam project the delegating session belongs to — and recorded
+  against the calling session (routed with a `bot=<name>` label when given). This groups each project's work into its
+  own channel while bots are unaffected: they list the `work/` **subtree**, so a `work/<project>` task labelled
+  `bot=<slug>` is still claimed by that bot. A session that resolves to no project (a scratch session), or **Per-project
+  channels** turned off, falls back to the flat **Fallback channel** (`work`). Resolution is **fail-open** — if it
+  fails the task goes to the fallback, never dropped. When a `bot` is given (and **Wake bots on delegate** is on), the
+  plugin also fires that bot's wake webhook so it starts without a manual nudge; the result's `woke` flag says whether
+  the webhook answered. Waking is strictly **fail-open** — a failed wake never fails or delays the delegate.
 - **Deliver back** — a durable server loop watches the board; when a delegated task reaches a terminal state
   (`completed` / `failed` / `canceled`), it pushes the result into the session that delegated it via a plugin message.
 - **Forward replies** — while a delegated task is still running, the loop also forwards the worker bot's (and anyone
@@ -111,7 +115,9 @@ also echoes the bot's `taskHint` when present.
 |---|---|---|
 | **Enabled** | `false` | Master switch; tools refuse and the loop idles until on. |
 | **Board URL** | `http://127.0.0.1:4100` | API base is this + `/api/board`. |
-| **Channel** | `work` | The delegation queue. |
+| **Channel** | `work` | The delegation queue. With **Per-project channels** on, this is the base/prefix — a task goes to `<channel>/<project-slug>`. |
+| **Per-project channels** | `true` | Post each delegated task to `<channel>/<project-slug>` (the session's Roam project). Off: every task goes to the fallback channel. Bots are unaffected (they list the `work/` subtree). |
+| **Fallback channel** | `work` | The channel used when per-project channels is off, or when a session resolves to no project. |
 | **Profile prefix** | `pi` | Each session delegates as `<prefix>/<session>`. |
 | **Owner-token file** | *(empty)* | Override path (`~` allowed); empty uses the sha256 default `vb serve` writes. |
 | **Wake bots on delegate** | `true` | Global off switch for firing a bot's wake webhook on delegate. |
@@ -127,7 +133,7 @@ principal-less deliver-back loop reads the current config.
 | Tool | Purpose |
 |---|---|
 | `list_bots()` | List the roster bots you can delegate to: each `slug`, `name`, `purpose`, `taskHint`, and `wired`. Call before delegating. |
-| `delegate_to_board({ task, bot?, needs?, labels? })` | Create a task in `work`; result comes back in this session. Wakes a known `bot` (returns `woke`); refuses an unknown `bot` with `error` + `knownBots`. |
+| `delegate_to_board({ task, bot?, needs?, labels? })` | Create a task on the session's per-project channel `work/<project-slug>` (or the fallback); result comes back in this session. Wakes a known `bot` (returns `woke`); refuses an unknown `bot` with `error` + `knownBots`. |
 | `list_board_tasks({ filter? })` | List tasks (`open` default, `all`, or a state). |
 | `get_task({ id })` | One task: state, result/reason, labels, replies. |
 | `claim_task({ id })` | Claim a task to work it (claim fence kept by the plugin). |

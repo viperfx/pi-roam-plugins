@@ -15,7 +15,14 @@ export const messages = boardPlugin.messages({
 		urlLabel: "Board URL",
 		urlDescription: "The board origin, e.g. http://127.0.0.1:4100 (the API base is this plus /api/board).",
 		channelLabel: "Channel",
-		channelDescription: "The delegation queue channel, e.g. work.",
+		channelDescription:
+			"The delegation queue channel, e.g. work. With per-project channels on, this is the base/prefix — a task is posted to <channel>/<project-slug>.",
+		perProjectLabel: "Per-project channels",
+		perProjectDescription:
+			"On by default. When on, a delegated task is posted to a per-project sub-channel <channel>/<project-slug> (the session's project), so each project's work is grouped; bots are unaffected (they list the work/ subtree). When off, every task goes to the fallback channel.",
+		fallbackChannelLabel: "Fallback channel",
+		fallbackChannelDescription:
+			"The channel used when per-project channels is off, or when a session resolves to no project (a scratch session). Defaults to work.",
 		profileLabel: "Profile prefix",
 		profileDescription: "Posts show as this via viperfx; each session delegates as <prefix>/<session>.",
 		tokenPathLabel: "Owner-token file (optional)",
