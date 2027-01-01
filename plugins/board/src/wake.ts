@@ -109,6 +109,7 @@ export function readBotConfig(opts: {
 export function buildWakeBody(args: {
 	readonly bot: string;
 	readonly taskId: string;
+	readonly task?: string | undefined;
 	readonly callbackUrl?: string | undefined;
 	readonly nonce?: string | undefined;
 }): Record<string, unknown> {
@@ -117,8 +118,10 @@ export function buildWakeBody(args: {
 		source: "roam-board",
 		taskId: args.taskId,
 		text: native
-			? `New task on the board for bot=${args.bot} — do the work, then POST your result to callbackUrl with body {"nonce","taskId","result"} (or {"error"}). You may also pull it from the board and run your routine.`
+			? `New task for bot=${args.bot}. The work to do is in the "task" field. Do it, then POST your result to callbackUrl with body {"nonce","taskId","result"} (or {"error"}).`
 			: `New task on the board for bot=${args.bot} — pull it from the board and run your routine.`,
+		// The actual task text travels in the body when native, so the bot needs no board access to do the work.
+		...(native && args.task !== undefined ? { task: args.task } : {}),
 		...(native ? { callbackUrl: args.callbackUrl, nonce: args.nonce } : {}),
 	};
 }
@@ -161,6 +164,8 @@ export async function postWake(opts: {
 export async function wakeBot(opts: {
 	readonly bot: string;
 	readonly taskId: string;
+	/** The task text to carry in the native wake body, so the bot can work without board access. */
+	readonly task?: string | undefined;
 	readonly baseDir?: string | undefined;
 	readonly home: string;
 	/** The native callback URL to include in the wake body; omit (with `nonce`) to leave the body unchanged. */
@@ -184,6 +189,7 @@ export async function wakeBot(opts: {
 			body: buildWakeBody({
 				bot: opts.bot,
 				taskId: opts.taskId,
+				...(opts.task !== undefined ? { task: opts.task } : {}),
 				...(opts.callbackUrl !== undefined ? { callbackUrl: opts.callbackUrl } : {}),
 				...(opts.nonce !== undefined ? { nonce: opts.nonce } : {}),
 			}),

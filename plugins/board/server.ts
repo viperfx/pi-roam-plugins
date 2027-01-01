@@ -590,6 +590,7 @@ export default defineFacet((host, self) => {
 							? await wakeBot({
 									bot,
 									taskId: created.id,
+									task,
 									baseDir: config.grokBotDir,
 									home: process.env.HOME ?? "",
 									...(nativeWake ? { callbackUrl: nativeWake.callbackUrl, nonce: nativeWake.nonce } : {}),
@@ -730,6 +731,7 @@ export default defineFacet((host, self) => {
 							? await wakeBot({
 									bot,
 									taskId,
+									task: text,
 									baseDir: config.grokBotDir,
 									home: process.env.HOME ?? "",
 									...(nativeWake ? { callbackUrl: nativeWake.callbackUrl, nonce: nativeWake.nonce } : {}),

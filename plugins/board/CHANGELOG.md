@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.11.2]
+
+- **Fix:** the native wake body now carries the actual `task` text (not just a doorbell notification), so a bot on the native routine can do the work without any board access. Previously the task text lived only on the board, so a strictly-native bot got "no task field".
+
 ## [0.11.1]
 
 - Add the **Native result callback** toggle to Preferences → Board (the `nativeCallback` pref existed in the contract since 0.11.0 but had no UI control).

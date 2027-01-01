@@ -144,6 +144,20 @@ it("buildWakeBody carries callbackUrl + nonce and a native instruction when both
 	assert.match(String(body.text), /callbackUrl/);
 });
 
+it("buildWakeBody carries the task text in the native body so the bot needs no board access", () => {
+	const body = buildWakeBody({
+		bot: "last30days",
+		taskId: "42",
+		task: "research X in the last 30 days",
+		callbackUrl: "https://forge.tail87a29.ts.net/x/viperfx.board/result/42",
+		nonce: "nonce-abc",
+	});
+	assert.equal(body.task, "research X in the last 30 days");
+	// Non-native body never carries the task field.
+	const plain = buildWakeBody({ bot: "last30days", taskId: "42", task: "research X" });
+	assert.equal(plain.task, undefined);
+});
+
 it("buildWakeBody omits native fields unless BOTH callbackUrl and nonce are present", () => {
 	const onlyUrl = buildWakeBody({ bot: "g", taskId: "1", callbackUrl: "https://x/r/1" });
 	assert.equal(onlyUrl.callbackUrl, undefined);
