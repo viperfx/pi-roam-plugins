@@ -183,6 +183,14 @@ function SettingsForm() {
 					label={t("resultsAsDocumentsLabel")}
 					onChange={(next) => save({ resultsAsDocuments: next })}
 				/>
+				<SwitchRow
+					checked={config.nativeCallback}
+					data={{ "data-board-native-callback": "" }}
+					description={t("nativeCallbackDescription")}
+					disabled={action.pending}
+					label={t("nativeCallbackLabel")}
+					onChange={(next) => save({ nativeCallback: next })}
+				/>
 			</RowList>
 			<form
 				onSubmit={(e) => {

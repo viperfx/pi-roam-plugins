@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.11.1]
+
+- Add the **Native result callback** toggle to Preferences → Board (the `nativeCallback` pref existed in the contract since 0.11.0 but had no UI control).
+
 ## [0.11.0]
 
 **Native result callback (Design A) — additive, reversible, off by default.** A new path lets an external Grok bot

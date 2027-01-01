@@ -45,6 +45,9 @@ export const messages = boardPlugin.messages({
 		resultsAsDocumentsLabel: "Save results as documents",
 		resultsAsDocumentsDescription:
 			"On by default. When on, a completed delegated task's result is also saved as a durable Roam Markdown document (a project artifact) — in addition to the in-session message — so research accumulates as real docs. The document lands in the session's project when it has one, else in the session. Fail-open: a failed document never blocks the result delivery.",
+		nativeCallbackLabel: "Native result callback (bots POST to Pi)",
+		nativeCallbackDescription:
+			"Off by default. When on, a delegated bot receives a one-time callback URL + nonce in its wake and POSTs its result straight to Pi's HTTP front (no Vercel Board in the return path). Requires the Tailscale grant letting tag:grokbot reach forge on tcp:443.",
 		minResultCharsLabel: "Minimum result length for a document",
 		minResultCharsDescription:
 			"A completed task whose result (plus thread replies) is shorter than this many characters is not turned into a document. Defaults to 200, so trivial one-line answers don't spawn docs.",
