@@ -17,6 +17,30 @@ interface TrackedRow {
 	readonly delivered_at_ms: number | null;
 }
 
+/** A tracked task's native-callback fields: the origin session, its stored channel, and the nonce and its used flag. */
+export interface NativeTask {
+	readonly session: string;
+	readonly bot: string | null;
+	readonly text: string;
+	readonly channel: string;
+	/** The single-use native-callback nonce issued for this task, or `null` when none was issued. */
+	readonly nonce: string | null;
+	/** Whether the nonce has already been consumed by a successful native callback. */
+	readonly used: boolean;
+	/** Whether this task's result was already delivered back to its origin session. */
+	readonly delivered: boolean;
+}
+
+interface NativeRow {
+	readonly session: string;
+	readonly bot: string | null;
+	readonly text: string;
+	readonly channel: string;
+	readonly native_nonce: string | null;
+	readonly native_nonce_used: number;
+	readonly delivered_at_ms: number | null;
+}
+
 interface DocRow {
 	readonly doc_id: string | null;
 }
@@ -50,7 +74,9 @@ export class BoardStore {
 				delivered_at_ms INTEGER,
 				follow_up_open INTEGER NOT NULL DEFAULT 0,
 				doc_id TEXT,
-				doc_pending INTEGER NOT NULL DEFAULT 0
+				doc_pending INTEGER NOT NULL DEFAULT 0,
+				native_nonce TEXT,
+				native_nonce_used INTEGER NOT NULL DEFAULT 0
 			);
 			CREATE INDEX IF NOT EXISTS idx_board_tasks_delivered ON board_tasks (delivered_at_ms);
 			CREATE TABLE IF NOT EXISTS board_claims (
@@ -76,6 +102,11 @@ export class BoardStore {
 		if (!has("doc_id")) this.#db.exec("ALTER TABLE board_tasks ADD COLUMN doc_id TEXT");
 		if (!has("doc_pending")) {
 			this.#db.exec("ALTER TABLE board_tasks ADD COLUMN doc_pending INTEGER NOT NULL DEFAULT 0");
+		}
+		// Added for the native result callback: the single-use per-task nonce and whether it has been consumed.
+		if (!has("native_nonce")) this.#db.exec("ALTER TABLE board_tasks ADD COLUMN native_nonce TEXT");
+		if (!has("native_nonce_used")) {
+			this.#db.exec("ALTER TABLE board_tasks ADD COLUMN native_nonce_used INTEGER NOT NULL DEFAULT 0");
 		}
 	}
 
@@ -193,6 +224,52 @@ export class BoardStore {
 	 */
 	reopenTask(taskId: string): boolean {
 		const info = this.#db.prepare("UPDATE board_tasks SET follow_up_open = 1 WHERE task_id = ?").run(taskId);
+		return info.changes > 0;
+	}
+
+	/**
+	 * Issues (or replaces) the single-use native-callback nonce for a tracked task, clearing any used flag. Called at
+	 * delegate time when native mode is on. A no-op for an unknown task (the task must be tracked first).
+	 */
+	setNativeNonce(taskId: string, nonce: string): void {
+		this.#db
+			.prepare("UPDATE board_tasks SET native_nonce = ?, native_nonce_used = 0 WHERE task_id = ?")
+			.run(nonce, taskId);
+	}
+
+	/**
+	 * The native-callback view of a tracked task (origin session, channel, the issued nonce and whether it was used),
+	 * or `undefined` when this plugin never delegated it. Used by the `/result/:taskId` route to validate a callback.
+	 */
+	nativeTaskById(taskId: string): NativeTask | undefined {
+		const row = this.#db
+			.prepare(
+				"SELECT session, bot, text, channel, native_nonce, native_nonce_used, delivered_at_ms " +
+					"FROM board_tasks WHERE task_id = ?",
+			)
+			.get(taskId) as NativeRow | undefined;
+		return row
+			? {
+					session: row.session,
+					bot: row.bot,
+					text: row.text,
+					channel: row.channel,
+					nonce: row.native_nonce,
+					used: row.native_nonce_used !== 0,
+					delivered: row.delivered_at_ms != null,
+				}
+			: undefined;
+	}
+
+	/**
+	 * Atomically consumes a task's native-callback nonce: marks it used only if it was not already used, and reports
+	 * whether this call was the one that consumed it. Single-use: a second call (a replayed/duplicated callback) returns
+	 * `false`, so the caller can refuse it. Call only after the nonce value has been validated (constant-time) in JS.
+	 */
+	consumeNativeNonce(taskId: string): boolean {
+		const info = this.#db
+			.prepare("UPDATE board_tasks SET native_nonce_used = 1 WHERE task_id = ? AND native_nonce_used = 0")
+			.run(taskId);
 		return info.changes > 0;
 	}
 

@@ -127,6 +127,45 @@ it("buildWakeBody is a short doorbell naming the bot and task", () => {
 	assert.equal(body.source, "roam-board");
 	assert.equal(body.taskId, "42");
 	assert.match(String(body.text), /bot=last30days/);
+	// No native fields when the callback is not supplied (default off): the body is unchanged.
+	assert.equal(body.callbackUrl, undefined);
+	assert.equal(body.nonce, undefined);
+});
+
+it("buildWakeBody carries callbackUrl + nonce and a native instruction when both are given", () => {
+	const body = buildWakeBody({
+		bot: "last30days",
+		taskId: "42",
+		callbackUrl: "https://forge.tail87a29.ts.net/x/viperfx.board/result/42",
+		nonce: "nonce-abc",
+	});
+	assert.equal(body.callbackUrl, "https://forge.tail87a29.ts.net/x/viperfx.board/result/42");
+	assert.equal(body.nonce, "nonce-abc");
+	assert.match(String(body.text), /callbackUrl/);
+});
+
+it("buildWakeBody omits native fields unless BOTH callbackUrl and nonce are present", () => {
+	const onlyUrl = buildWakeBody({ bot: "g", taskId: "1", callbackUrl: "https://x/r/1" });
+	assert.equal(onlyUrl.callbackUrl, undefined);
+	assert.equal(onlyUrl.nonce, undefined);
+	const onlyNonce = buildWakeBody({ bot: "g", taskId: "1", nonce: "n" });
+	assert.equal(onlyNonce.nonce, undefined);
+});
+
+it("wakeBot forwards callbackUrl + nonce into the POSTed wake body", async () => {
+	const { impl, calls } = mockFetch([{ ok: true }]);
+	await wakeBot({
+		bot: "last30days",
+		taskId: "99",
+		home: "/home/v",
+		callbackUrl: "https://forge.tail87a29.ts.net/x/viperfx.board/result/99",
+		nonce: "the-nonce",
+		readFile: () => "LAST30DAYS_WEBHOOK_URL=https://hook/w\nLAST30DAYS_ROUTINE_KEY=rk\n",
+		fetchImpl: impl,
+	});
+	const body = calls[0]?.body as { callbackUrl?: string; nonce?: string };
+	assert.equal(body.callbackUrl, "https://forge.tail87a29.ts.net/x/viperfx.board/result/99");
+	assert.equal(body.nonce, "the-nonce");
 });
 
 it("postWake POSTs the webhook with the bearer key, JSON body, and returns ok", async () => {

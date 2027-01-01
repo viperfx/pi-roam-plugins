@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, it } from "node:test";
 import { DEFAULT_BOARD_CONFIG } from "../contract.ts";
 import { BoardStore } from "../store.ts";
@@ -126,6 +127,82 @@ it("tracks forwarded reply ids per task, deduped and idempotent", () => {
 	// Bulk-marking a batch (terminal suppression) unions in the new ids.
 	store.markRepliesForwarded("42", ["11", "12", "13"], 5);
 	assert.deepEqual(store.forwardedReplyIds("42").sort(), ["10", "11", "12", "13"]);
+});
+
+it("issues, reads and single-use-consumes the native callback nonce", () => {
+	store.trackTask({ taskId: "42", session: "sess-A", bot: "grok", text: "do it", channel: "work/p", nowMs: 1 });
+	// No nonce issued yet: the native view has a null nonce, unused.
+	const before = store.nativeTaskById("42");
+	assert.equal(before?.session, "sess-A");
+	assert.equal(before?.channel, "work/p");
+	assert.equal(before?.nonce, null);
+	assert.equal(before?.used, false);
+	assert.equal(before?.delivered, false);
+	// Issue a nonce; it reads back, still unused.
+	store.setNativeNonce("42", "nonce-xyz");
+	const issued = store.nativeTaskById("42");
+	assert.equal(issued?.nonce, "nonce-xyz");
+	assert.equal(issued?.used, false);
+	// First consume succeeds and flips used; a second consume (a replayed callback) reports false.
+	assert.equal(store.consumeNativeNonce("42"), true);
+	assert.equal(store.nativeTaskById("42")?.used, true);
+	assert.equal(store.consumeNativeNonce("42"), false);
+});
+
+it("nativeTaskById returns undefined for an unknown (never-delegated) task", () => {
+	assert.equal(store.nativeTaskById("nope"), undefined);
+	// Consuming an unknown task's nonce changes nothing and reports false.
+	assert.equal(store.consumeNativeNonce("nope"), false);
+});
+
+it("re-issuing a native nonce replaces it and clears the used flag", () => {
+	store.trackTask({ taskId: "42", session: "s", bot: "grok", text: "t", channel: "work", nowMs: 1 });
+	store.setNativeNonce("42", "first");
+	assert.equal(store.consumeNativeNonce("42"), true);
+	assert.equal(store.nativeTaskById("42")?.used, true);
+	// A fresh nonce (e.g. on a follow-up re-wake) resets used so it can be consumed again.
+	store.setNativeNonce("42", "second");
+	const reissued = store.nativeTaskById("42");
+	assert.equal(reissued?.nonce, "second");
+	assert.equal(reissued?.used, false);
+	assert.equal(store.consumeNativeNonce("42"), true);
+});
+
+it("native fields reflect delivery state", () => {
+	store.trackTask({ taskId: "42", session: "s", bot: null, text: "t", channel: "work", nowMs: 1 });
+	store.setNativeNonce("42", "n");
+	assert.equal(store.nativeTaskById("42")?.delivered, false);
+	store.markDelivered("42", 9);
+	assert.equal(store.nativeTaskById("42")?.delivered, true);
+});
+
+it("migrates a store created before the native-callback columns existed", () => {
+	const mdir = mkdtempSync(join(tmpdir(), "board-migrate-"));
+	const dbPath = join(mdir, "board.sqlite");
+	// Simulate an older store: board_tasks WITHOUT native_nonce / native_nonce_used.
+	const old = new DatabaseSync(dbPath);
+	old.exec(
+		"CREATE TABLE board_tasks (task_id TEXT PRIMARY KEY, session TEXT NOT NULL, bot TEXT, text TEXT NOT NULL, " +
+			"channel TEXT NOT NULL, created_at_ms INTEGER NOT NULL, delivered_at_ms INTEGER)",
+	);
+	old.prepare(
+		"INSERT INTO board_tasks (task_id, session, bot, text, channel, created_at_ms) VALUES (?, ?, ?, ?, ?, ?)",
+	).run("7", "sess-old", "grok", "legacy", "work", 1);
+	old.close();
+	// Opening with the current BoardStore adds the missing columns; the native view works on the legacy row.
+	const migrated = new BoardStore(dbPath);
+	try {
+		const row = migrated.nativeTaskById("7");
+		assert.equal(row?.session, "sess-old");
+		assert.equal(row?.nonce, null);
+		assert.equal(row?.used, false);
+		migrated.setNativeNonce("7", "fresh");
+		assert.equal(migrated.nativeTaskById("7")?.nonce, "fresh");
+		assert.equal(migrated.consumeNativeNonce("7"), true);
+	} finally {
+		migrated.close();
+		rmSync(mdir, { recursive: true, force: true });
+	}
 });
 
 it("roundtrips the doorbell cursor and the last-error marker", () => {

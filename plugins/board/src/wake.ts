@@ -100,12 +100,26 @@ export function readBotConfig(opts: {
 	return parseBotConfig(contents, opts.bot);
 }
 
-/** The doorbell body POSTed to a bot's webhook — a short nudge; the bot pulls the real task from the board itself. */
-export function buildWakeBody(args: { readonly bot: string; readonly taskId: string }): Record<string, unknown> {
+/**
+ * The doorbell body POSTed to a bot's webhook. By default a short nudge — the bot pulls the real task from the board
+ * itself. When the NATIVE callback is on (the owner opted in), `callbackUrl` and `nonce` are also included: the bot may
+ * POST its result straight back to Pi at `callbackUrl` with `{ nonce, taskId, result | error }` instead of (or as well
+ * as) completing the task on the board. The nonce is single-use and issued per task; it is a capability, never logged.
+ */
+export function buildWakeBody(args: {
+	readonly bot: string;
+	readonly taskId: string;
+	readonly callbackUrl?: string | undefined;
+	readonly nonce?: string | undefined;
+}): Record<string, unknown> {
+	const native = args.callbackUrl !== undefined && args.nonce !== undefined;
 	return {
 		source: "roam-board",
 		taskId: args.taskId,
-		text: `New task on the board for bot=${args.bot} — pull it from the board and run your routine.`,
+		text: native
+			? `New task on the board for bot=${args.bot} — do the work, then POST your result to callbackUrl with body {"nonce","taskId","result"} (or {"error"}). You may also pull it from the board and run your routine.`
+			: `New task on the board for bot=${args.bot} — pull it from the board and run your routine.`,
+		...(native ? { callbackUrl: args.callbackUrl, nonce: args.nonce } : {}),
 	};
 }
 
@@ -149,6 +163,10 @@ export async function wakeBot(opts: {
 	readonly taskId: string;
 	readonly baseDir?: string | undefined;
 	readonly home: string;
+	/** The native callback URL to include in the wake body; omit (with `nonce`) to leave the body unchanged. */
+	readonly callbackUrl?: string | undefined;
+	/** The single-use native callback nonce to include in the wake body; omit (with `callbackUrl`) to leave it unchanged. */
+	readonly nonce?: string | undefined;
 	readonly readFile?: (path: string) => string;
 	readonly fetchImpl?: typeof fetch;
 	readonly timeoutMs?: number;
@@ -163,7 +181,12 @@ export async function wakeBot(opts: {
 		if (!config) return false;
 		return await postWake({
 			config,
-			body: buildWakeBody({ bot: opts.bot, taskId: opts.taskId }),
+			body: buildWakeBody({
+				bot: opts.bot,
+				taskId: opts.taskId,
+				...(opts.callbackUrl !== undefined ? { callbackUrl: opts.callbackUrl } : {}),
+				...(opts.nonce !== undefined ? { nonce: opts.nonce } : {}),
+			}),
 			...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
 			timeoutMs: opts.timeoutMs ?? WAKE_TIMEOUT_MS,
 		});

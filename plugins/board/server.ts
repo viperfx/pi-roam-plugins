@@ -29,7 +29,14 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
 import { MyPreferences, readPreferenceValue } from "@earendil-works/pi-roam/v1/preferences";
-import { admitOwner, makeThing, ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
+import {
+	admitOwner,
+	Http,
+	type HttpResponse,
+	makeThing,
+	ServerRuntime,
+	Things,
+} from "@earendil-works/pi-roam/v1/server";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -50,7 +57,8 @@ import { findBot, listBots, refuseUnknownBot } from "./src/catalog.ts";
 import { resolveChannel } from "./src/channel.ts";
 import { BoardClient, type BoardTaskDetail } from "./src/client.ts";
 import { reconcileDeliveries, type SendFn } from "./src/deliver.ts";
-import { buildResultDoc } from "./src/doc.ts";
+import { buildResultDoc, resultContentLength, shouldCreateResultDoc } from "./src/doc.ts";
+import { callbackUrlFor, mintNonce, type NativeResultBody, processNativeResult } from "./src/native.ts";
 import { syncBoardConfig } from "./src/pref-sync.ts";
 import { resolveProjectWorkspace, resolveSessionProject, type WorkspaceTree } from "./src/projects.ts";
 import { type BoardSubscriber, SnapshotHub } from "./src/snapshots.ts";
@@ -186,6 +194,123 @@ export default defineFacet((host, self) => {
 			BACKGROUND_CONTEXT,
 		);
 	};
+
+	/**
+	 * Saves a natively-returned result as a durable Roam document, reusing the board deliver-back path's doc machinery:
+	 * synthesize a terminal `BoardTaskDetail` from the callback payload, gate it (feature on, long enough, no doc yet),
+	 * then build + record it. Strictly fail-open and idempotent (the store's `docIdFor` is the key); a failure flags the
+	 * task so the still-running deliver-back loop retries it on its next pass. Mirrors `maybeCreateDoc` in `src/deliver.ts`.
+	 */
+	const maybeCreateNativeResultDoc = async (
+		s: BoardStore,
+		taskId: string,
+		tracked: {
+			readonly session: string;
+			readonly bot: string | null;
+			readonly text: string;
+			readonly channel: string;
+		},
+		state: "completed" | "failed",
+		resultText: string,
+	): Promise<void> => {
+		const config = s.config();
+		const detail: BoardTaskDetail = {
+			id: taskId,
+			channel: tracked.channel,
+			text: tracked.text,
+			thread: taskId,
+			labels: tracked.bot ? { bot: tracked.bot } : {},
+			createdAt: new Date().toISOString(),
+			state,
+			result: state === "completed" ? resultText : null,
+			reason: state === "failed" ? resultText : null,
+			epoch: 0,
+			claimUntil: null,
+			creator: "",
+			replies: [],
+		};
+		if (
+			!shouldCreateResultDoc({
+				state: detail.state,
+				resultLength: resultContentLength(detail),
+				enabled: config.resultsAsDocuments,
+				minResultChars: config.minResultChars,
+				hasDoc: s.docIdFor(taskId) !== null,
+			})
+		) {
+			return;
+		}
+		try {
+			const docId = await createResultDoc(
+				{ taskId, session: tracked.session, bot: tracked.bot, text: tracked.text },
+				detail,
+			);
+			s.recordDoc(taskId, docId);
+		} catch {
+			try {
+				s.setDocPending(taskId);
+			} catch {
+				/* a store hiccup here is harmless: the deliver-back loop retries while the task stays tracked */
+			}
+		}
+	};
+
+	/**
+	 * The two `crossSite` (anonymous, webhook-admitting) routes on Pi's HTTP front, mounted for the plugin's life:
+	 *   - `GET /x/viperfx.board/ping` — a tiny unauthenticated 200, purely to validate the grokbot→forge:443 ACL and that
+	 *     crossSite routing works; carries no secret and reads nothing.
+	 *   - `POST /x/viperfx.board/result/:taskId` — the native result callback (Design A). Reads `{ nonce, result | error }`,
+	 *     validates the single-use nonce issued for that tracked task, and — only on a valid, unused nonce — delivers the
+	 *     result into the ORIGIN session via the EXISTING `send` path (idempotent `board-result-<id>`, so it never
+	 *     double-posts with the board deliver-back loop), then consumes the nonce and saves the durable doc. A bad/used
+	 *     nonce or unknown task delivers nothing and answers a neutral 4xx (401/404). OFF by default: when `nativeCallback`
+	 *     is not enabled the route answers 404, so behaviour is unchanged until the owner opts in.
+	 */
+	const handlePing = async (): Promise<HttpResponse> => ({ kind: "json", value: { ok: true } });
+
+	const handleResult = async (request: {
+		readonly params: Readonly<Record<string, string>>;
+		json: (limit?: number) => Promise<unknown>;
+	}): Promise<HttpResponse> => {
+		const s = activeDataDir ? ensureStore(activeDataDir) : undefined;
+		const config = s?.config();
+		// Off by default (or board disabled): the route is mounted but offers nothing — neutral 404, no store read.
+		if (!s || !config || !config.enabled || !config.nativeCallback) return { kind: "error", status: 404 };
+		const taskId = request.params.taskId ?? "";
+		let body: unknown;
+		try {
+			body = await request.json(8192);
+		} catch {
+			return { kind: "error", status: 400 };
+		}
+		const tracked = s.nativeTaskById(taskId);
+		// Decide + deliver + consume over the store/deliver seams. A thrown `send` leaves the nonce unconsumed and nothing
+		// delivered, so the error surfaces as a 5xx and the bot may retry (the still-running board deliver-back loop
+		// backstops a board-completed task). Single-use + idempotent (reused `board-result-<id>`) live in the orchestrator.
+		const outcome = await processNativeResult({
+			taskId,
+			body: (body ?? {}) as NativeResultBody,
+			deps: {
+				lookup: () => tracked,
+				send,
+				consume: (id) => s.consumeNativeNonce(id),
+				markDelivered: (id) => s.markDelivered(id, Date.now()),
+			},
+		});
+		if (outcome.status !== 200) return { kind: "error", status: outcome.status };
+		// Save the durable result document (fail-open, gated, idempotent), mirroring the board deliver-back path.
+		if (tracked && outcome.state && outcome.resultText !== undefined) {
+			await maybeCreateNativeResultDoc(s, taskId, tracked, outcome.state, outcome.resultText);
+		}
+		return { kind: "json", value: { ok: true } };
+	};
+
+	self.contribute(Http, {
+		routes: {
+			"GET /x/viperfx.board/ping": { crossSite: true, handler: handlePing },
+			"POST /x/viperfx.board/result/:taskId": { crossSite: true, handler: handleResult },
+		},
+	});
 
 	// The live Board panes and the channels they watch. Shared for the plugin's life by the ProjectBoard serve handler
 	// (adds/removes a subscriber per open pane) and the reconcile loop (pushes a fresh snapshot per viewed channel).
@@ -451,6 +576,15 @@ export default defineFacet((host, self) => {
 					// Fire-and-wait the wake AFTER the task is on the board and tracked. Strictly fail-open: `wakeBot`
 					// never throws and returns false on any failure (no config, missing keys, non-2xx, timeout). The
 					// webhook URL/key are read on the machine and never logged or returned.
+					// When the native callback is on, mint a single-use nonce for this task, persist it, and carry it (with the
+					// callback URL) in the wake body so the bot can POST its result straight back to Pi. Off by default: no nonce is
+					// issued and the wake body is unchanged. The board post + deliver-back loop run regardless (additive).
+					let nativeWake: { readonly callbackUrl: string; readonly nonce: string } | undefined;
+					if (config.nativeCallback && config.wakeBots && bot) {
+						const nonce = mintNonce();
+						s.setNativeNonce(created.id, nonce);
+						nativeWake = { callbackUrl: callbackUrlFor(config.callbackBaseUrl, created.id), nonce };
+					}
 					const woke =
 						config.wakeBots && bot
 							? await wakeBot({
@@ -458,6 +592,7 @@ export default defineFacet((host, self) => {
 									taskId: created.id,
 									baseDir: config.grokBotDir,
 									home: process.env.HOME ?? "",
+									...(nativeWake ? { callbackUrl: nativeWake.callbackUrl, nonce: nativeWake.nonce } : {}),
 								})
 							: false;
 					return {
@@ -581,10 +716,24 @@ export default defineFacet((host, self) => {
 						/* fail-open: the reply is posted; deliver-back retries next cycle for non-terminal tasks regardless */
 					}
 					// Re-wake the task's bot so it reads the follow-up. Strictly fail-open (never throws, false on any failure).
+					// When native callback is on, issue a FRESH single-use nonce for the follow-up (the prior one may be consumed)
+					// and carry it in the re-wake body so the bot can return its follow-up result natively too.
 					const bot = tracked.bot;
+					let nativeWake: { readonly callbackUrl: string; readonly nonce: string } | undefined;
+					if (config.nativeCallback && config.wakeBots && bot) {
+						const nonce = mintNonce();
+						s.setNativeNonce(taskId, nonce);
+						nativeWake = { callbackUrl: callbackUrlFor(config.callbackBaseUrl, taskId), nonce };
+					}
 					const woke =
 						config.wakeBots && bot
-							? await wakeBot({ bot, taskId, baseDir: config.grokBotDir, home: process.env.HOME ?? "" })
+							? await wakeBot({
+									bot,
+									taskId,
+									baseDir: config.grokBotDir,
+									home: process.env.HOME ?? "",
+									...(nativeWake ? { callbackUrl: nativeWake.callbackUrl, nonce: nativeWake.nonce } : {}),
+								})
 							: false;
 					return { taskId, posted: true, woke };
 				},

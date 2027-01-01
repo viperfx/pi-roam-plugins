@@ -19,6 +19,10 @@ executor-app bridge) is a separate piece.
   the webhook answered. Waking is strictly **fail-open** — a failed wake never fails or delays the delegate.
 - **Deliver back** — a durable server loop watches the board; when a delegated task reaches a terminal state
   (`completed` / `failed` / `canceled`), it pushes the result into the session that delegated it via a plugin message.
+- **Native result callback** (off by default, since v0.11.0) — optionally, a bot can POST its result **straight back to
+  Pi** over a `crossSite` HTTP route instead of going through the board, guarded by a **single-use per-task nonce** sent
+  in the bot's wake body. Additive and reversible: the board posting + deliver-back loop are unchanged and still run;
+  the two paths de-duplicate. Enable **Native result callback** in Preferences. See **Native result callback** below.
 - **Save results as documents** — when a delegated task **completes** with a substantial result, the loop also saves
   that result as a durable **Roam Markdown document** (a project artifact), so research accumulates as real docs, not
   only chat. Additive (the in-session message is unchanged), idempotent (one document per task), and fail-open (a
@@ -230,9 +234,36 @@ also echoes the bot's `taskHint` when present.
 | **Bot webhook dir** | *(empty)* | Base dir of the per-bot `<bot>.env` webhook files (`~` allowed); empty uses `~/.config/grok-bot`. |
 | **Bot catalog file** | *(empty)* | Path to the non-secret bot catalog JSON `list_bots` reads (`~` allowed); empty uses `<bot webhook dir>/catalog.json`. |
 | **Show the Board fold in the sidebar** | `true` | Show the optional coding-rail Board fold (this project's open-task count); off hides it entirely. |
+| **Native result callback** | `false` | Offer the native result callback (below). Off: wake body unchanged, the result route answers 404. On: `delegate` mints a single-use nonce + sends `callbackUrl`/`nonce` in the wake body, and the route delivers a bot's POSTed result. Board posting + deliver-back stay active. |
+| **Callback base URL** | `https://forge.tail87a29.ts.net` | Base for the native callback route (`<base>/x/viperfx.board/result/<taskId>`): Pi's tailnet HTTP front. Non-secret. |
 
 The owner preference is synced into the store while the owner holds the service (the Preferences pane does), so the
 principal-less deliver-back loop reads the current config.
+
+## Native result callback (off by default, since v0.11.0)
+
+Optionally, a bot can return its result **straight to Pi** instead of (or as well as) completing the task on the board.
+This is **additive and reversible** — the board posting and deliver-back loop are unchanged and still run; turning the
+feature off restores the exact prior behaviour, and no infrastructure (the board client, token file, proxy, executor
+app) is retired.
+
+Two `crossSite` (anonymous, webhook-admitting) routes are mounted on Pi's HTTP front via the `Http` registry
+(`self.contribute(Http, { routes })` from `@earendil-works/pi-roam/v1/server`):
+
+- `GET /x/viperfx.board/ping` — unauthenticated `200 {ok:true}`, reads nothing; validates the tailnet ACL and that
+  crossSite routing works.
+- `POST /x/viperfx.board/result/<taskId>` — anonymous, guarded by a **single-use per-task nonce**. With the feature on,
+  `delegate` mints a random nonce, persists it (`board_tasks.native_nonce`), and sends `callbackUrl` + `nonce` in the
+  bot's wake body. The handler accepts a callback only when the nonce matches the still-unused one for a tracked task
+  (constant-time compare), then delivers the result into the origin session via `SessionControl.send` — idempotent on
+  `board-result-<taskId>`, the **same** key the deliver-back loop uses, so the board and native paths never
+  double-post — consumes the nonce, and saves the durable result document. A bad/used nonce → **401**, an unknown task
+  (or the feature off) → **404**; nothing is delivered and nothing is leaked. `reply_to_task` issues a fresh nonce on
+  its re-wake.
+
+**ACL requirement:** the bot's node (`tag:grokbot`) must be allowed to reach **forge `tcp:443`** (Pi's HTTP front,
+`https://forge.tail87a29.ts.net`). The updated bot routine and the tailnet-policy grant are in
+[`RUNBOOK.md`](RUNBOOK.md) → *Native result callback*.
 
 ## Tools
 

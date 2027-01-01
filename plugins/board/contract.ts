@@ -36,6 +36,8 @@ export const DEFAULT_BOARD_WEB_URL = "https://forge.tail87a29.ts.net:4325";
 export const DEFAULT_MIN_RESULT_CHARS = 200;
 /** How long the deliver-back loop long-polls the doorbell before falling through to a reconcile pass. */
 export const DOORBELL_WAIT_SECONDS = 25;
+/** The default base URL a bot POSTs its native result to: Pi's tailnet HTTP front on forge (the crossSite route host). */
+export const DEFAULT_CALLBACK_BASE_URL = "https://forge.tail87a29.ts.net";
 /** The per-request HTTP deadline for board reads/writes the worker triggers (ms). */
 export const REQUEST_TIMEOUT_MS = 15_000;
 
@@ -75,6 +77,15 @@ export const BoardConfigSchema = obj({
 	minResultChars: int({ min: 0, max: 100_000 }),
 	/** The human-facing (tailnet) board URL used for the clickable link in a result document (API base is still `boardUrl`). NON-SECRET. */
 	boardWebUrl: str({ max: 500 }),
+	/**
+	 * Whether the NATIVE result callback is offered. Off by default: when false, behaviour is 100% unchanged (the wake
+	 * body carries no callback, and the mounted `crossSite` result route matches no issued nonce). When true, `delegate`
+	 * also mints a single-use nonce, persists it, and sends `callbackUrl` + `nonce` in the wake body; the bot may POST its
+	 * result straight back to Pi. The board post and the deliver-back loop stay active either way (additive, reversible).
+	 */
+	nativeCallback: bool(),
+	/** The base URL for the native callback route (`<base>/x/viperfx.board/result/<taskId>`): Pi's tailnet HTTP front. NON-SECRET. */
+	callbackBaseUrl: str({ max: 500 }),
 });
 export type BoardConfig = Static<typeof BoardConfigSchema>;
 
@@ -95,20 +106,23 @@ export const DEFAULT_BOARD_CONFIG: BoardConfig = {
 	resultsAsDocuments: true,
 	minResultChars: DEFAULT_MIN_RESULT_CHARS,
 	boardWebUrl: DEFAULT_BOARD_WEB_URL,
+	nativeCallback: false,
+	callbackBaseUrl: DEFAULT_CALLBACK_BASE_URL,
 };
 
 /**
  * Owner preference holding the board configuration, synced into the store for the principal-less deliver-back loop.
  * v2 added `wakeBots` / `grokBotDir`; v3 added `catalogFile`; v4 added `forwardReplies`; v5 added `channelMode` /
  * `fallbackChannel` for per-project channel routing; v6 added `showRailFold` (the optional coding-rail Board fold);
- * v7 added `resultsAsDocuments` / `minResultChars` / `boardWebUrl` (saving a completed result as a durable document).
+ * v7 added `resultsAsDocuments` / `minResultChars` / `boardWebUrl` (saving a completed result as a durable document);
+ * v8 added `nativeCallback` / `callbackBaseUrl` (the native result callback, off by default).
  * The migration fills missing fields in for an older value (waking + reply-forwarding default on, dir/catalog default
  * empty, per-project routing on with the existing `channel` as the base and a `work` fallback — so an existing flat
  * `work` install keeps delegating under `work` — the rail fold on, result-documents on with the default threshold and
- * the default tailnet board URL).
+ * the default tailnet board URL, the native callback OFF with the default tailnet front base).
  */
 export const BoardPreference = boardPlugin.preference<BoardConfig>("config", {
-	version: 7,
+	version: 8,
 	schema: BoardConfigSchema,
 	default: DEFAULT_BOARD_CONFIG,
 	migrate: (old: unknown): BoardConfig => {
@@ -135,6 +149,11 @@ export const BoardPreference = boardPlugin.preference<BoardConfig>("config", {
 				typeof prev.boardWebUrl === "string" && prev.boardWebUrl.trim() !== ""
 					? prev.boardWebUrl
 					: DEFAULT_BOARD_WEB_URL,
+			nativeCallback: typeof prev.nativeCallback === "boolean" ? prev.nativeCallback : false,
+			callbackBaseUrl:
+				typeof prev.callbackBaseUrl === "string" && prev.callbackBaseUrl.trim() !== ""
+					? prev.callbackBaseUrl
+					: DEFAULT_CALLBACK_BASE_URL,
 		};
 	},
 });

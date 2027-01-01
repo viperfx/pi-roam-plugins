@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.11.0]
+
+**Native result callback (Design A) — additive, reversible, off by default.** A new path lets an external Grok bot
+POST its result **straight back to Pi** over a `crossSite` HTTP route, instead of only completing the task on the
+Vercel Board. The existing board posting + deliver-back loop are **unchanged and still run**; the native path is a
+parallel option behind a preference. No infrastructure is retired in this release.
+
+- **Two `crossSite` routes on Pi's HTTP front** (`server.ts`, via the `Http` registry from
+  `@earendil-works/pi-roam/v1/server` — `self.contribute(Http, { routes })`):
+  - `GET /x/viperfx.board/ping` → `200 {ok:true}`, anonymous, no config read — to validate the `tag:grokbot → forge
+    tcp:443` ACL and that crossSite routing works.
+  - `POST /x/viperfx.board/result/:taskId` — anonymous, reads `{ nonce, result | error }`, validates the **single-use**
+    nonce issued for that tracked task, and on success delivers the result into the **origin session** via the existing
+    `SessionControl.send` path (idempotent `board-result-<id>`, the same id the deliver-back loop uses, so the two
+    paths never double-post), then consumes the nonce and saves the durable result document. A bad/used nonce → **401**,
+    an unknown task (or native off) → **404**; nothing is delivered and nothing is leaked.
+- **Single-use nonce store** (`store.ts`) — `board_tasks` gains `native_nonce` / `native_nonce_used`; `setNativeNonce`,
+  `nativeTaskById`, and an atomic `consumeNativeNonce`. `delegate` (and a follow-up re-wake) mint a random nonce when
+  native mode is on, persist it, and send `callbackUrl` + `nonce` in the **wake body** (`src/wake.ts`).
+- **Pure, injectable logic** (`src/native.ts`) — `mintNonce` / `nonceMatches` (constant-time) / `callbackUrlFor` /
+  `decideNativeResult` / `processNativeResult`; unit-tested for valid-delivers-once, bad/used/unknown refusals,
+  single-use, and retryable-on-send-failure.
+- **Preferences → Board** gains **Native result callback** (default **off**) and **Callback base URL** (Pi's tailnet
+  HTTP front, default `https://forge.tail87a29.ts.net`). `BoardConfig` gains `nativeCallback` / `callbackBaseUrl`;
+  `BoardPreference` bumped to **v8** with a migration (native callback off, default front base).
+- **Default off** — with `nativeCallback` false the wake body is unchanged and the mounted result route answers 404, so
+  behaviour is 100% as before until the owner opts in. The board client, deliver-back loop, token file, proxy and
+  executor app are **not** touched.
+- **ACL requirement** — the native callback needs `tag:grokbot` allowed to reach **forge `tcp:443`** on the tailnet
+  (Pi's HTTP front). See the RUNBOOK's “Native result callback” section and the updated bot routine.
+
 ## [0.10.0]
 
 **Durable result artifacts.** When a delegated task **completes** with a substantial result, the deliver-back loop now

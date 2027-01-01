@@ -1,15 +1,16 @@
 // The BoardPreference migration: an older stored value (no `wakeBots` / `grokBotDir` / `catalogFile` /
 // `forwardReplies` / `channelMode` / `fallbackChannel` / `showRailFold` / `resultsAsDocuments` / `minResultChars` /
-// `boardWebUrl`) is filled in with waking + reply-forwarding on, the default (empty) bot dir and catalog file,
-// per-project channels on with a `work` fallback, the rail fold on, result-documents on with the default threshold
-// and the default tailnet board URL, leaving earlier fields intact.
+// `boardWebUrl` / `nativeCallback` / `callbackBaseUrl`) is filled in with waking + reply-forwarding on, the default
+// (empty) bot dir and catalog file, per-project channels on with a `work` fallback, the rail fold on, result-documents
+// on with the default threshold and the default tailnet board URL, the native callback OFF with the default front
+// base, leaving earlier fields intact.
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { BoardPreference, DEFAULT_BOARD_CONFIG } from "../contract.ts";
 
-it("the preference is v7 with a migration", () => {
-	assert.equal(BoardPreference.version, 7);
+it("the preference is v8 with a migration", () => {
+	assert.equal(BoardPreference.version, 8);
 	assert.equal(typeof BoardPreference.migrate, "function");
 });
 
@@ -34,6 +35,8 @@ it("migrates a v1 value by adding the later fields (waking/forwarding on, per-pr
 		resultsAsDocuments: true,
 		minResultChars: 200,
 		boardWebUrl: "https://forge.tail87a29.ts.net:4325",
+		nativeCallback: false,
+		callbackBaseUrl: "https://forge.tail87a29.ts.net",
 	});
 });
 
@@ -57,6 +60,8 @@ it("migrates a v4 value by adding channelMode (project) + fallbackChannel (work)
 		resultsAsDocuments: true,
 		minResultChars: 200,
 		boardWebUrl: "https://forge.tail87a29.ts.net:4325",
+		nativeCallback: false,
+		callbackBaseUrl: "https://forge.tail87a29.ts.net",
 	});
 });
 
@@ -80,6 +85,25 @@ it("preserves explicit result-document settings across a migration and rejects a
 	assert.equal(
 		BoardPreference.migrate?.({ boardWebUrl: "  " }, 6)?.boardWebUrl,
 		"https://forge.tail87a29.ts.net:4325",
+	);
+});
+
+it("migrates a v7 value by adding the native-callback fields (off, default front base), keeping v7 fields", () => {
+	const migrated = BoardPreference.migrate?.({ resultsAsDocuments: false }, 7);
+	assert.equal(migrated?.nativeCallback, false);
+	assert.equal(migrated?.callbackBaseUrl, "https://forge.tail87a29.ts.net");
+	assert.equal(migrated?.resultsAsDocuments, false);
+});
+
+it("preserves explicit native-callback settings across a migration and rejects a blank base URL", () => {
+	assert.equal(BoardPreference.migrate?.({ nativeCallback: true }, 7)?.nativeCallback, true);
+	assert.equal(
+		BoardPreference.migrate?.({ callbackBaseUrl: "https://pi.example.ts.net" }, 7)?.callbackBaseUrl,
+		"https://pi.example.ts.net",
+	);
+	assert.equal(
+		BoardPreference.migrate?.({ callbackBaseUrl: "  " }, 7)?.callbackBaseUrl,
+		"https://forge.tail87a29.ts.net",
 	);
 });
 
