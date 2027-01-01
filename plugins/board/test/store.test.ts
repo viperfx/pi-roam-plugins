@@ -1,5 +1,6 @@
-// The board store: config roundtrip, the task -> origin session map (track / undelivered / markDelivered / counts),
-// held claims, the doorbell cursor, and the last-error marker.
+// The native-only board store: config roundtrip, minted task ids, the task -> origin session map (insert / native
+// view / record result / reopen / counts), the single-use nonce, the durable-document id, and the channel read the
+// pane maps with `toProjectRow`.
 
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -8,6 +9,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, it } from "node:test";
 import { DEFAULT_BOARD_CONFIG } from "../contract.ts";
+import { toProjectRow } from "../src/view.ts";
 import { BoardStore } from "../store.ts";
 
 let dir: string;
@@ -23,163 +25,149 @@ afterEach(() => {
 	rmSync(dir, { recursive: true, force: true });
 });
 
+const insert = (over: Partial<Parameters<BoardStore["insertTask"]>[0]> = {}) =>
+	store.insertTask({
+		taskId: "1",
+		session: "sess-A",
+		bot: "grok",
+		text: "do it",
+		channel: "work/p",
+		nonce: "n1",
+		nowMs: 1,
+		...over,
+	});
+
 it("returns the off-by-default config until one is stored, then roundtrips it", () => {
 	assert.deepEqual(store.config(), DEFAULT_BOARD_CONFIG);
 	assert.equal(store.config().enabled, false);
-	const next = { ...DEFAULT_BOARD_CONFIG, enabled: true, channel: "ops" };
+	const next = { ...DEFAULT_BOARD_CONFIG, enabled: true, fallbackChannel: "ops" };
 	store.setConfig(next);
 	assert.deepEqual(store.config(), next);
 });
 
-it("tracks a delegated task, lists it as undelivered, then marks it delivered", () => {
-	store.trackTask({ taskId: "42", session: "sess-A", bot: "grok", text: "do it", channel: "work", nowMs: 1 });
-	store.trackTask({ taskId: "43", session: "sess-B", bot: null, text: "other", channel: "work", nowMs: 2 });
-	const pending = store.undeliveredTasks();
-	assert.equal(pending.length, 2);
-	assert.equal(pending[0]?.taskId, "42");
-	assert.equal(pending[0]?.session, "sess-A");
-	assert.equal(pending[0]?.bot, "grok");
-	assert.equal(store.trackedCount(), 2);
-	assert.equal(store.deliveredCount(), 0);
-
-	store.markDelivered("42", 10);
-	assert.deepEqual(
-		store.undeliveredTasks().map((t) => t.taskId),
-		["43"],
-	);
-	assert.equal(store.trackedCount(), 1);
-	assert.equal(store.deliveredCount(), 1);
-	// Marking again is a no-op (idempotent).
-	store.markDelivered("42", 20);
-	assert.equal(store.deliveredCount(), 1);
+it("mints monotonic, unique task ids persisted across store instances", () => {
+	assert.equal(store.nextTaskId(), "1");
+	assert.equal(store.nextTaskId(), "2");
+	assert.equal(store.nextTaskId(), "3");
+	// The counter is persisted: a fresh store on the same file continues, never reusing an id.
+	const path = join(dir, "nested", "board.sqlite");
+	store.close();
+	store = new BoardStore(path);
+	assert.equal(store.nextTaskId(), "4");
 });
 
-it("reopenTask re-tracks a delivered task for follow-up without re-delivering or touching the dedup set", () => {
-	store.trackTask({ taskId: "42", session: "sess-A", bot: "grok", text: "do it", channel: "work", nowMs: 1 });
-	store.markReplyForwarded("42", "10", 2); // a reply handled at completion
-	store.markDelivered("42", 3);
-	// Delivered: no longer tracked as undelivered.
-	assert.deepEqual(
-		store.undeliveredTasks().map((t) => t.taskId),
-		[],
-	);
-	assert.equal(store.deliveredCount(), 1);
+it("inserts a delegated task, exposes its native view, and counts it as pending", () => {
+	insert({ taskId: "42", channel: "work/p", nonce: "nonce-xyz" });
+	const native = store.nativeTaskById("42");
+	assert.equal(native?.session, "sess-A");
+	assert.equal(native?.bot, "grok");
+	assert.equal(native?.channel, "work/p");
+	assert.equal(native?.nonce, "nonce-xyz");
+	assert.equal(native?.used, false);
+	assert.equal(native?.delivered, false);
+	assert.equal(store.trackedCount(), 1);
+	assert.equal(store.deliveredCount(), 0);
+	// The slim view reads pending with no result.
+	const slim = store.taskById("42");
+	assert.equal(slim?.state, "pending");
+	assert.equal(slim?.result, null);
+	assert.equal(slim?.createdAt, new Date(1).toISOString());
+});
 
-	// Re-open for a follow-up: surfaces again, flagged delivered, dedup set preserved, result NOT re-delivered.
-	assert.equal(store.reopenTask("42"), true);
-	const reopened = store.undeliveredTasks();
-	assert.equal(reopened.length, 1);
-	assert.equal(reopened[0]?.taskId, "42");
-	assert.equal(reopened[0]?.delivered, true);
-	assert.deepEqual(store.forwardedReplyIds("42"), ["10"]);
-	// Still counted delivered (delivered_at_ms kept), so the result is never sent again.
-	assert.equal(store.deliveredCount(), 1);
+it("records a result (completed/failed), which marks it delivered and shows in the slim view", () => {
+	insert({ taskId: "42" });
+	store.recordResult("42", "completed", "the findings", 10);
 	assert.equal(store.trackedCount(), 0);
+	assert.equal(store.deliveredCount(), 1);
+	assert.equal(store.nativeTaskById("42")?.delivered, true);
+	const slim = store.taskById("42");
+	assert.equal(slim?.state, "completed");
+	assert.equal(slim?.result, "the findings");
 
-	// Re-opening an unknown task reports no match.
+	insert({ taskId: "43", nonce: "n43" });
+	store.recordResult("43", "failed", "could not reach source", 11);
+	assert.equal(store.taskById("43")?.state, "failed");
+	assert.equal(store.taskById("43")?.result, "could not reach source");
+});
+
+it("reopenTask clears the outcome for a follow-up round (pending again), matching only a known task", () => {
+	insert({ taskId: "42" });
+	store.recordResult("42", "completed", "v1", 10);
+	assert.equal(store.taskById("42")?.state, "completed");
+	assert.equal(store.reopenTask("42"), true);
+	assert.equal(store.taskById("42")?.state, "pending");
+	assert.equal(store.taskById("42")?.result, null);
+	assert.equal(store.nativeTaskById("42")?.delivered, false);
+	assert.equal(store.trackedCount(), 1);
+	// An unknown task reports no match.
 	assert.equal(store.reopenTask("nope"), false);
 });
 
-it("an undelivered (never-delivered) task reports delivered = false", () => {
-	store.trackTask({ taskId: "7", session: "sess-A", bot: null, text: "x", channel: "work", nowMs: 1 });
-	assert.equal(store.undeliveredTasks()[0]?.delivered, false);
-});
-
-it("trackedTaskById returns the stored mapping (or undefined), with its delivered flag", () => {
-	assert.equal(store.trackedTaskById("42"), undefined);
-	store.trackTask({ taskId: "42", session: "sess-A", bot: "grok", text: "do it", channel: "work/p", nowMs: 1 });
-	const row = store.trackedTaskById("42");
-	assert.equal(row?.session, "sess-A");
-	assert.equal(row?.bot, "grok");
-	assert.equal(row?.delivered, false);
-	store.markDelivered("42", 9);
-	assert.equal(store.trackedTaskById("42")?.delivered, true);
-});
-
-it("tracking the same id again updates its mapping, not duplicates it", () => {
-	store.trackTask({ taskId: "42", session: "sess-A", bot: null, text: "v1", channel: "work", nowMs: 1 });
-	store.trackTask({ taskId: "42", session: "sess-A2", bot: "grok", text: "v2", channel: "work", nowMs: 2 });
-	const pending = store.undeliveredTasks();
-	assert.equal(pending.length, 1);
-	assert.equal(pending[0]?.session, "sess-A2");
-	assert.equal(pending[0]?.text, "v2");
-});
-
-it("stores and reads a held claim, overwriting on re-claim", () => {
-	assert.equal(store.getClaim("42"), undefined);
-	store.saveClaim("42", { epoch: 1, token: "t1", until: "u1" });
-	assert.deepEqual(store.getClaim("42"), { epoch: 1, token: "t1", until: "u1" });
-	store.saveClaim("42", { epoch: 2, token: "t2", until: "u2" });
-	assert.deepEqual(store.getClaim("42"), { epoch: 2, token: "t2", until: "u2" });
-});
-
-it("tracks forwarded reply ids per task, deduped and idempotent", () => {
-	assert.deepEqual(store.forwardedReplyIds("42"), []);
-	store.markReplyForwarded("42", "10", 1);
-	store.markReplyForwarded("42", "11", 2);
-	// A different task keeps its own set.
-	store.markReplyForwarded("43", "10", 3);
-	assert.deepEqual(store.forwardedReplyIds("42").sort(), ["10", "11"]);
-	assert.deepEqual(store.forwardedReplyIds("43"), ["10"]);
-	// Re-marking the same (task, reply) is a no-op.
-	store.markReplyForwarded("42", "10", 99);
-	assert.deepEqual(store.forwardedReplyIds("42").sort(), ["10", "11"]);
-	// Bulk-marking a batch (terminal suppression) unions in the new ids.
-	store.markRepliesForwarded("42", ["11", "12", "13"], 5);
-	assert.deepEqual(store.forwardedReplyIds("42").sort(), ["10", "11", "12", "13"]);
-});
-
-it("issues, reads and single-use-consumes the native callback nonce", () => {
-	store.trackTask({ taskId: "42", session: "sess-A", bot: "grok", text: "do it", channel: "work/p", nowMs: 1 });
-	// No nonce issued yet: the native view has a null nonce, unused.
-	const before = store.nativeTaskById("42");
-	assert.equal(before?.session, "sess-A");
-	assert.equal(before?.channel, "work/p");
-	assert.equal(before?.nonce, null);
-	assert.equal(before?.used, false);
-	assert.equal(before?.delivered, false);
-	// Issue a nonce; it reads back, still unused.
-	store.setNativeNonce("42", "nonce-xyz");
-	const issued = store.nativeTaskById("42");
-	assert.equal(issued?.nonce, "nonce-xyz");
-	assert.equal(issued?.used, false);
-	// First consume succeeds and flips used; a second consume (a replayed callback) reports false.
+it("issues, reads and single-use-consumes the native callback nonce; a fresh nonce resets used", () => {
+	insert({ taskId: "42", nonce: "first" });
+	assert.equal(store.nativeTaskById("42")?.used, false);
 	assert.equal(store.consumeNativeNonce("42"), true);
 	assert.equal(store.nativeTaskById("42")?.used, true);
 	assert.equal(store.consumeNativeNonce("42"), false);
+	// A follow-up re-wake issues a fresh nonce, clearing used.
+	store.setNativeNonce("42", "second");
+	assert.equal(store.nativeTaskById("42")?.nonce, "second");
+	assert.equal(store.nativeTaskById("42")?.used, false);
+	assert.equal(store.consumeNativeNonce("42"), true);
 });
 
-it("nativeTaskById returns undefined for an unknown (never-delegated) task", () => {
+it("nativeTaskById / taskById return undefined for an unknown task; consuming its nonce is a no-op", () => {
 	assert.equal(store.nativeTaskById("nope"), undefined);
-	// Consuming an unknown task's nonce changes nothing and reports false.
+	assert.equal(store.taskById("nope"), undefined);
 	assert.equal(store.consumeNativeNonce("nope"), false);
 });
 
-it("re-issuing a native nonce replaces it and clears the used flag", () => {
-	store.trackTask({ taskId: "42", session: "s", bot: "grok", text: "t", channel: "work", nowMs: 1 });
-	store.setNativeNonce("42", "first");
-	assert.equal(store.consumeNativeNonce("42"), true);
-	assert.equal(store.nativeTaskById("42")?.used, true);
-	// A fresh nonce (e.g. on a follow-up re-wake) resets used so it can be consumed again.
-	store.setNativeNonce("42", "second");
-	const reissued = store.nativeTaskById("42");
-	assert.equal(reissued?.nonce, "second");
-	assert.equal(reissued?.used, false);
-	assert.equal(store.consumeNativeNonce("42"), true);
+it("trackedTaskById returns the core mapping for the reply ownership guard", () => {
+	assert.equal(store.trackedTaskById("42"), undefined);
+	insert({ taskId: "42", session: "sess-A", bot: "grok", text: "do it" });
+	const t = store.trackedTaskById("42");
+	assert.equal(t?.session, "sess-A");
+	assert.equal(t?.bot, "grok");
+	assert.equal(t?.text, "do it");
 });
 
-it("native fields reflect delivery state", () => {
-	store.trackTask({ taskId: "42", session: "s", bot: null, text: "t", channel: "work", nowMs: 1 });
-	store.setNativeNonce("42", "n");
-	assert.equal(store.nativeTaskById("42")?.delivered, false);
-	store.markDelivered("42", 9);
-	assert.equal(store.nativeTaskById("42")?.delivered, true);
+it("tasksInChannel lists a channel's tasks oldest-first and maps to pane rows", () => {
+	insert({ taskId: "1", session: "sess-A", channel: "work/p", nonce: "a", nowMs: 1 });
+	insert({ taskId: "2", session: "sess-B", channel: "work/p", nonce: "b", nowMs: 2, bot: null });
+	insert({ taskId: "3", session: "sess-A", channel: "work/other", nonce: "c", nowMs: 3 });
+	store.recordResult("1", "completed", "done", 5);
+
+	const rows = store.tasksInChannel("work/p");
+	assert.deepEqual(
+		rows.map((r) => r.id),
+		["1", "2"],
+	);
+	// Store-backed listProjectTasks composition: map to the pane row with per-session isMine.
+	const mapped = rows.map((r) => toProjectRow(r, "sess-A"));
+	assert.equal(mapped[0].state, "completed");
+	assert.equal(mapped[0].resultSnippet, "done");
+	assert.equal(mapped[0].isMine, true);
+	assert.equal(mapped[1].isMine, false);
+	assert.equal(mapped[1].bot, null);
 });
 
-it("migrates a store created before the native-callback columns existed", () => {
+it("tracks a result document per task: idempotent record and counts", () => {
+	insert({ taskId: "42", nonce: "a" });
+	insert({ taskId: "43", nonce: "b" });
+	assert.equal(store.docIdFor("42"), null);
+	assert.equal(store.docCount(), 0);
+	store.recordDoc("42", "doc-42");
+	assert.equal(store.docIdFor("42"), "doc-42");
+	assert.equal(store.docCount(), 1);
+	store.recordDoc("42", "doc-42b");
+	assert.equal(store.docIdFor("42"), "doc-42b");
+	assert.equal(store.docCount(), 1);
+});
+
+it("migrates a store created before the native-only columns existed", () => {
 	const mdir = mkdtempSync(join(tmpdir(), "board-migrate-"));
 	const dbPath = join(mdir, "board.sqlite");
-	// Simulate an older store: board_tasks WITHOUT native_nonce / native_nonce_used.
+	// Simulate an older store: board_tasks WITHOUT native_nonce / native_nonce_used / result_state / result_text / doc_id.
 	const old = new DatabaseSync(dbPath);
 	old.exec(
 		"CREATE TABLE board_tasks (task_id TEXT PRIMARY KEY, session TEXT NOT NULL, bot TEXT, text TEXT NOT NULL, " +
@@ -189,7 +177,7 @@ it("migrates a store created before the native-callback columns existed", () => 
 		"INSERT INTO board_tasks (task_id, session, bot, text, channel, created_at_ms) VALUES (?, ?, ?, ?, ?, ?)",
 	).run("7", "sess-old", "grok", "legacy", "work", 1);
 	old.close();
-	// Opening with the current BoardStore adds the missing columns; the native view works on the legacy row.
+	// Opening with the current BoardStore adds the missing columns; the native view and a fresh result work on the legacy row.
 	const migrated = new BoardStore(dbPath);
 	try {
 		const row = migrated.nativeTaskById("7");
@@ -199,46 +187,10 @@ it("migrates a store created before the native-callback columns existed", () => 
 		migrated.setNativeNonce("7", "fresh");
 		assert.equal(migrated.nativeTaskById("7")?.nonce, "fresh");
 		assert.equal(migrated.consumeNativeNonce("7"), true);
+		migrated.recordResult("7", "completed", "ok", 9);
+		assert.equal(migrated.taskById("7")?.state, "completed");
 	} finally {
 		migrated.close();
 		rmSync(mdir, { recursive: true, force: true });
 	}
-});
-
-it("roundtrips the doorbell cursor and the last-error marker", () => {
-	assert.equal(store.cursor(), undefined);
-	store.setCursor("100");
-	assert.equal(store.cursor(), "100");
-
-	assert.equal(store.lastError(), null);
-	store.setLastError("boom");
-	assert.equal(store.lastError(), "boom");
-	store.setLastError(null);
-	assert.equal(store.lastError(), null);
-});
-
-it("tracks a result document per task: idempotent record, pending-retry flag, and counts", () => {
-	store.trackTask({ taskId: "42", session: "s", bot: "grok", text: "t", channel: "work", nowMs: 1 });
-	store.trackTask({ taskId: "43", session: "s", bot: null, text: "t2", channel: "work", nowMs: 2 });
-	// No doc yet.
-	assert.equal(store.docIdFor("42"), null);
-	assert.equal(store.docCount(), 0);
-	// Record one; idempotency key reads back.
-	store.recordDoc("42", "doc-42");
-	assert.equal(store.docIdFor("42"), "doc-42");
-	assert.equal(store.docCount(), 1);
-	// A failed create flags the OTHER task pending; a delivered-but-doc-pending task stays in undeliveredTasks.
-	store.markDelivered("43", 3);
-	store.setDocPending("43");
-	const tracked = store.undeliveredTasks().map((t) => t.taskId);
-	assert.ok(tracked.includes("43"));
-	// Once its doc is recorded, the pending flag clears and it drops out of undeliveredTasks.
-	store.recordDoc("43", "doc-43");
-	assert.equal(store.docIdFor("43"), "doc-43");
-	assert.ok(!store.undeliveredTasks().some((t) => t.taskId === "43"));
-	assert.equal(store.docCount(), 2);
-	// setDocPending is a no-op once a doc exists: a delivered task that already has its doc stays out of undeliveredTasks.
-	store.markDelivered("42", 4);
-	store.setDocPending("42");
-	assert.ok(!store.undeliveredTasks().some((t) => t.taskId === "42"));
 });

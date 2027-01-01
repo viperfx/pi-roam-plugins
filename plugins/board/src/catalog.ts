@@ -8,8 +8,7 @@
 // never a throw.
 
 import { readdirSync, readFileSync } from "node:fs";
-import { expandHome } from "./token.ts";
-import { type BotWebhook, readBotConfig, resolveGrokBotDir } from "./wake.ts";
+import { type BotWebhook, expandHome, readBotConfig, resolveGrokBotDir } from "./wake.ts";
 
 /** The default catalog filename, resolved relative to the grok-bot dir. */
 export const DEFAULT_CATALOG_FILENAME = "catalog.json";

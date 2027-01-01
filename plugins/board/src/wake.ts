@@ -8,7 +8,13 @@
 // already on the board and the owner can nudge manually.
 
 import { readFileSync } from "node:fs";
-import { expandHome } from "./token.ts";
+
+/** Expands a leading `~` (or `~/`) to the home dir; leaves every other path unchanged. */
+export function expandHome(path: string, home: string): string {
+	if (path === "~") return home;
+	if (path.startsWith("~/")) return `${home}/${path.slice(2)}`;
+	return path;
+}
 
 /** The default base dir holding per-bot webhook config files (`~` expanded at read time). */
 export const DEFAULT_GROK_BOT_DIR = "~/.config/grok-bot";
@@ -101,10 +107,10 @@ export function readBotConfig(opts: {
 }
 
 /**
- * The doorbell body POSTed to a bot's webhook. By default a short nudge — the bot pulls the real task from the board
- * itself. When the NATIVE callback is on (the owner opted in), `callbackUrl` and `nonce` are also included: the bot may
- * POST its result straight back to Pi at `callbackUrl` with `{ nonce, taskId, result | error }` instead of (or as well
- * as) completing the task on the board. The nonce is single-use and issued per task; it is a capability, never logged.
+ * The doorbell body POSTed to a bot's webhook. It carries the whole task natively: the `task` text to do, the
+ * single-use `callbackUrl` + `nonce` to POST the result back to Pi (`{ nonce, taskId, result | error }`), and the
+ * `taskId`. There is no board to pull from — everything the bot needs is in this body. The nonce is a single-use
+ * capability issued per task; it is never logged.
  */
 export function buildWakeBody(args: {
 	readonly bot: string;
@@ -113,16 +119,14 @@ export function buildWakeBody(args: {
 	readonly callbackUrl?: string | undefined;
 	readonly nonce?: string | undefined;
 }): Record<string, unknown> {
-	const native = args.callbackUrl !== undefined && args.nonce !== undefined;
 	return {
 		source: "roam-board",
 		taskId: args.taskId,
-		text: native
-			? `New task for bot=${args.bot}. The work to do is in the "task" field. Do it, then POST your result to callbackUrl with body {"nonce","taskId","result"} (or {"error"}).`
-			: `New task on the board for bot=${args.bot} — pull it from the board and run your routine.`,
-		// The actual task text travels in the body when native, so the bot needs no board access to do the work.
-		...(native && args.task !== undefined ? { task: args.task } : {}),
-		...(native ? { callbackUrl: args.callbackUrl, nonce: args.nonce } : {}),
+		text: `New task for bot=${args.bot}. The work to do is in the "task" field. Do it, then POST your result to callbackUrl with body {"nonce","taskId","result"} (or {"error"}).`,
+		// The actual task text travels in the body, so the bot needs no board access to do the work.
+		...(args.task !== undefined ? { task: args.task } : {}),
+		...(args.callbackUrl !== undefined ? { callbackUrl: args.callbackUrl } : {}),
+		...(args.nonce !== undefined ? { nonce: args.nonce } : {}),
 	};
 }
 

@@ -1,14 +1,18 @@
-// The durable-artifact half, pure and injectable so it unit-tests without a live board, session, or things layer.
-// When a delegated task reaches a COMPLETED terminal state with a substantial result, the server turns that result
-// into a durable Roam Markdown document (a project artifact) so research accumulates as real docs, not only chat.
+// The durable-artifact half, pure and injectable so it unit-tests without a live session or things layer. When a
+// delegated task returns a COMPLETED result with substantial content, the server turns that result into a durable Roam
+// Markdown document (a project artifact) so research accumulates as real docs, not only chat.
 //
 // This module owns only the pure parts: whether a task's result should become a document (`shouldCreateResultDoc`),
-// the document's title (`docTitle`), the clickable board link (`boardTaskLink`), and the whole document body
-// (`buildResultDoc`). The server (`server.ts`) wires these to `makeThing` and the store; `deliver.ts` orchestrates
-// the idempotent, fail-open attempt.
+// the document's title (`docTitle`), and the whole document body (`buildResultDoc`). The server (`server.ts`) wires
+// these to `makeThing` and the store, and builds the document in the native result-callback handler.
 
-import type { BoardReply, BoardTaskDetail } from "./client.ts";
-import type { TrackedTask } from "./deliver.ts";
+/** The task facts the document builder needs (the stored, delegated task). */
+export interface DocTask {
+	readonly taskId: string;
+	readonly session: string;
+	readonly bot: string | null;
+	readonly text: string;
+}
 
 /** The day (`YYYY-MM-DD`, UTC) of an ISO timestamp, for the document title. */
 function dayOf(iso: string): string {
@@ -38,19 +42,9 @@ export function docTitle(args: {
 }
 
 /**
- * The clickable board link for a task: the human-facing (tailnet) board URL, plus the channel and task id so the
- * person can find it in the inspector. `@vercel/board`'s inspector lives at the root (`/`) with no documented
- * per-task deep link, so the link points at the board root and names the task id and channel explicitly.
- */
-export function boardTaskLink(boardWebUrl: string, channel: string, taskId: string): string {
-	const base = boardWebUrl.replace(/\/+$/, "");
-	return `${base}/ (task #${taskId}, channel ${channel})`;
-}
-
-/**
  * Whether a terminal task's result should become a document now: the feature is on, no document exists yet for the
- * task (idempotency), the task COMPLETED (failed/canceled are skipped), and the result is at least `minResultChars`
- * long. Pure, so the gate unit-tests directly.
+ * task (idempotency), the task COMPLETED (a failure is skipped), and the result is at least `minResultChars` long.
+ * Pure, so the gate unit-tests directly.
  */
 export function shouldCreateResultDoc(args: {
 	readonly state: string;
@@ -65,57 +59,34 @@ export function shouldCreateResultDoc(args: {
 	return args.resultLength >= args.minResultChars;
 }
 
-/**
- * The effective content length a task's result carries, for the `minResultChars` threshold: the result text plus its
- * thread replies (a bot sometimes answers in a reply rather than the result field), so a substantial answer that lives
- * only in replies still clears the bar.
- */
-export function resultContentLength(detail: BoardTaskDetail): number {
-	const result = (detail.result ?? "").trim().length;
-	const replies = detail.replies.reduce((sum, r) => sum + r.text.trim().length, 0);
-	return result + replies;
-}
-
 /** A YAML scalar, quoted and escaped so a value with a colon, quote, or newline is safe in the frontmatter. */
 function yaml(value: string): string {
 	return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, " ")}"`;
 }
 
-/** The thread replies as a Markdown section, newest last, each quoted verbatim; empty string when there are none. */
-function repliesSection(replies: readonly BoardReply[]): string {
-	if (replies.length === 0) return "";
-	const lines = replies.map((r) => {
-		const who = r.author?.trim() || "reply";
-		return `**${who}:**\n\n${r.text.trim()}`;
-	});
-	return `\n\n## Replies\n\n${lines.join("\n\n---\n\n")}`;
-}
-
-/** What the document builder needs: the tracked task, its board detail, and the surrounding context. */
+/** What the document builder needs: the tracked task, its result text, and the surrounding context. */
 export interface ResultDocArgs {
-	readonly task: TrackedTask;
-	readonly detail: BoardTaskDetail;
+	readonly task: DocTask;
+	/** The bot's returned result text (a completed task). */
+	readonly resultText: string;
 	/** The session's resolved Roam project name, or `null` (a scratch session, or flat mode). */
 	readonly project: string | null;
-	/** The board channel the task lived in. */
+	/** The channel (label/grouping) the task lived in, shown in the document metadata. */
 	readonly channel: string;
-	/** The human-facing (tailnet) board URL for the link. */
-	readonly boardWebUrl: string;
-	/** When the task completed (ISO); the loop uses the delivery time when the board gives none. */
+	/** When the task completed (ISO); the handler uses the delivery time. */
 	readonly completedAtIso: string;
 }
 
 /**
  * The durable result document: a title and its Markdown body. The body is YAML frontmatter (task id, bot, channel,
- * project, delegating session, completed-at) + an H1 + a metadata list with a clickable board link + the original
- * task text + the full result + any thread replies. Pure: the server writes the returned Markdown with `makeThing`.
+ * project, delegating session, completed-at) + an H1 + a metadata list + the original task text + the full result.
+ * Pure: the server writes the returned Markdown with `makeThing`.
  */
 export function buildResultDoc(args: ResultDocArgs): { readonly title: string; readonly markdown: string } {
-	const { task, detail, project, channel, boardWebUrl, completedAtIso } = args;
+	const { task, resultText, project, channel, completedAtIso } = args;
 	const bot = task.bot?.trim() || "";
 	const title = docTitle({ bot: task.bot, task: task.text, completedAtIso });
-	const link = boardTaskLink(boardWebUrl, channel, task.taskId);
-	const result = (detail.result ?? "").trim();
+	const result = resultText.trim();
 
 	const frontmatter = [
 		"---",
@@ -136,13 +107,9 @@ export function buildResultDoc(args: ResultDocArgs): { readonly title: string; r
 		`- **Channel:** ${channel}`,
 		`- **Delegated by session:** ${task.session}`,
 		`- **Completed:** ${completedAtIso}`,
-		`- **Board:** ${link}`,
 	].join("\n");
 
-	const markdown =
-		`${frontmatter}\n\n# ${title}\n\n${metadata}\n\n## Task\n\n${task.text.trim()}\n\n## Result\n\n` +
-		`${result || "_(the result arrived in the thread replies below)_"}` +
-		`${repliesSection(detail.replies)}\n`;
+	const markdown = `${frontmatter}\n\n# ${title}\n\n${metadata}\n\n## Task\n\n${task.text.trim()}\n\n## Result\n\n${result}\n`;
 
 	return { title, markdown };
 }

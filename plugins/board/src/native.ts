@@ -1,18 +1,18 @@
-// The NATIVE result-callback half, pure and injectable so it unit-tests without a live Pi HTTP front or session.
+// The NATIVE result-callback half, pure and injectable so it unit-tests without a live Pi HTTP front or session. This
+// is the SOLE delivery path in the native-only board: an external Grok bot POSTs its result straight back to Pi at a
+// `crossSite` route `POST /x/viperfx.board/result/:id`.
 //
-// Design A (see `/tmp/board-replacement.md`): instead of (or as well as) completing a task on the Vercel Board, an
-// external Grok bot can POST its result straight back to Pi at a `crossSite` route `POST /x/viperfx.board/result/:id`.
 // The route is anonymous (admits a foreign webhook), so it is guarded by a single-use per-task nonce: `delegate` mints
-// a random nonce, persists it in the store, and sends it — with the callback URL — in the bot's wake body. A callback
-// is accepted only when it carries the exact nonce issued for a still-unused, tracked task; on success the result is
-// delivered into the ORIGIN session via the EXISTING deliver path (`SessionControl.send`, idempotent on
-// `board-result-<taskId>`, the same id the board deliver-back loop uses, so the two paths never double-post).
+// a random nonce, persists it in the store, and sends it — with the callback URL and the task text — in the bot's wake
+// body. A callback is accepted only when it carries the exact nonce issued for a still-unused, tracked task; on success
+// the result is delivered into the ORIGIN session via `SessionControl.send`. The delivery `requestId` is derived from
+// the round's nonce, so a follow-up round (`reply_to_task` mints a fresh nonce) delivers a distinct message while a
+// replayed callback within one round is deduplicated by the session.
 //
-// This path is ADDITIVE and OFF by default: when the `nativeCallback` preference is false the wake body is unchanged
-// and the route, though mounted, matches no issued nonce. Everything here is pure: the store, the nonce compare, and
-// the decision are parameters, so the server facet is a thin wiring layer over `decideNativeResult`.
+// Everything here is pure: the store, the nonce compare, and the decision are parameters, so the server facet is a
+// thin wiring layer over `decideNativeResult`.
 
-import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { NativeTask } from "../store.ts";
 
 /** Mints a single-use native-callback nonce: 32 random bytes, URL-safe base64 (no padding, safe in a JSON body/URL). */
@@ -36,6 +36,17 @@ export function nonceMatches(expected: string | null, given: string): boolean {
 /** Builds the callback URL a bot POSTs its result to: `<base>/x/viperfx.board/result/<taskId>` (base trailing-slash trimmed). */
 export function callbackUrlFor(base: string, taskId: string): string {
 	return `${base.replace(/\/+$/, "")}/x/viperfx.board/result/${encodeURIComponent(taskId)}`;
+}
+
+/**
+ * The idempotency key for delivering a task's result into its origin session: `board-result-<taskId>-<h>`, where `h`
+ * is a short hash of the ROUND's nonce. A follow-up round (`reply_to_task` mints a fresh nonce) gets a distinct key,
+ * so its answer is delivered and not suppressed as a duplicate; a replayed callback within one round reuses the same
+ * key (and is also refused by single-use), so the session never double-posts one round's result.
+ */
+export function deliveryRequestId(taskId: string, nonce: string): string {
+	const h = createHash("sha256").update(nonce).digest("hex").slice(0, 12);
+	return `board-result-${taskId}-${h}`;
 }
 
 /** The result payload a bot POSTs: the issued nonce, and either a `result` (success) or an `error` (failure) string. */
@@ -127,7 +138,14 @@ export function decideNativeResult(args: {
 		state,
 		resultText,
 	});
-	return { kind: "deliver", session: tracked.session, text, requestId: `board-result-${taskId}`, state, resultText };
+	return {
+		kind: "deliver",
+		session: tracked.session,
+		text,
+		requestId: deliveryRequestId(taskId, tracked.nonce),
+		state,
+		resultText,
+	};
 }
 
 /** The injectable store/deliver seams the result orchestrator needs (wired to `BoardStore` + `SessionControl.send`). */
@@ -138,8 +156,8 @@ export interface NativeResultDeps {
 	readonly send: (args: { session: string; text: string; requestId: string }) => Promise<void>;
 	/** Atomically consumes the task's nonce (single-use); reports whether this call consumed it. */
 	readonly consume: (taskId: string) => boolean;
-	/** Marks the task's result delivered back to its origin session (idempotent). */
-	readonly markDelivered: (taskId: string) => void;
+	/** Records the task's outcome (state + text) and marks it delivered back to its origin session (idempotent). */
+	readonly record: (taskId: string, state: "completed" | "failed", resultText: string) => void;
 }
 
 /** The outcome of a native callback: the HTTP status to answer, and (on delivery) the state/result for doc-building. */
@@ -167,6 +185,6 @@ export async function processNativeResult(args: {
 	if (decision.kind === "refuse") return { status: decision.status, delivered: false };
 	await deps.send({ session: decision.session, text: decision.text, requestId: decision.requestId });
 	deps.consume(taskId);
-	deps.markDelivered(taskId);
+	deps.record(taskId, decision.state, decision.resultText);
 	return { status: 200, delivered: true, state: decision.state, resultText: decision.resultText };
 }

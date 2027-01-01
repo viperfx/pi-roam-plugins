@@ -68,7 +68,6 @@ it("SnapshotHub tracks the viewed channels of its subscribers and clears them on
 		session: "s1",
 		channel: "work/a",
 		project: "A",
-		profile: "pi/s1",
 		notify: () => {},
 		last: undefined,
 	});
@@ -76,7 +75,6 @@ it("SnapshotHub tracks the viewed channels of its subscribers and clears them on
 		session: "s2",
 		channel: "work/b",
 		project: "B",
-		profile: "pi/s2",
 		notify: () => {},
 		last: undefined,
 	});
@@ -85,7 +83,6 @@ it("SnapshotHub tracks the viewed channels of its subscribers and clears them on
 		session: "s3",
 		channel: "work/b",
 		project: "B",
-		profile: "pi/s3",
 		notify: () => {},
 		last: undefined,
 	});
@@ -105,14 +102,13 @@ it("SnapshotHub tracks the viewed channels of its subscribers and clears them on
 	assert.equal(hub.size, 0);
 });
 
-it("publish notifies a subscriber only when its snapshot changed, using its own profile", () => {
+it("publish notifies a subscriber only when its snapshot changed, using its own session", () => {
 	const hub = new SnapshotHub();
 	const seen: ProjectTasksResult[] = [];
 	hub.add({
 		session: "s1",
 		channel: "work/a",
 		project: "A",
-		profile: "pi/s1",
 		notify: (snap) => seen.push(snap),
 		last: undefined,
 	});
@@ -145,7 +141,6 @@ it("publish builds a distinct snapshot per subscriber (per-session isMine)", () 
 		session: "s1",
 		channel: "work/a",
 		project: "A",
-		profile: "pi/s1",
 		notify: (s) => a.push(s),
 		last: undefined,
 	});
@@ -153,14 +148,13 @@ it("publish builds a distinct snapshot per subscriber (per-session isMine)", () 
 		session: "s2",
 		channel: "work/a",
 		project: "A",
-		profile: "pi/s2",
 		notify: (s) => b.push(s),
 		last: undefined,
 	});
 
 	// The build marks the row mine for s1 only.
 	const notified = hub.publish("work/a", (sub) =>
-		result({ channel: "work/a", project: "A", tasks: [row({ isMine: sub.profile === "pi/s1" })] }),
+		result({ channel: "work/a", project: "A", tasks: [row({ isMine: sub.session === "s1" })] }),
 	);
 	assert.equal(notified, 2);
 	assert.equal(a[0].tasks[0].isMine, true);

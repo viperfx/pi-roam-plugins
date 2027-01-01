@@ -1,26 +1,25 @@
-// The pure shaping of a project's board tasks for the live Board pane (PR3), kept here so it unit-tests without a
-// server, SQLite, or a live board: map a board task to the slim row the pane draws, decide which of this session's
-// delegations a task is, and bucket a project's tasks into the three groups the pane shows (Ready / Claimed / Done).
-// The pane polls the server's `listProjectTasks`, which returns already-mapped rows; the server reuses `toProjectRow`
-// so the same mapping is exercised by the view tests.
+// The pure shaping of a project's stored tasks for the live Board pane, kept here so it unit-tests without a server or
+// SQLite: map a stored task to the slim row the pane draws, decide which of this session's delegations a task is, and
+// bucket a project's tasks into the groups the pane shows. The pane reads the server's `listProjectTasks` (store
+// backed), which returns already-mapped rows; the server reuses `toProjectRow` so the same mapping is exercised here.
 
 /** The longest a result/reason snippet the pane shows may be (characters); longer text is cut and gets an ellipsis. */
 export const SNIPPET_MAX = 200;
 
-/** The task-view fields `toProjectRow` reads: the subset of a board task the pane needs (`BoardClient`'s `BoardTask`). */
-export interface BoardTaskView {
+/** The task-view fields `toProjectRow` reads: the subset of a stored (native) task the pane needs. */
+export interface StoredTaskView {
 	readonly id: string;
 	readonly channel: string;
 	readonly text: string;
+	/** `pending` (no result yet), `completed`, or `failed`. */
 	readonly state: string;
-	readonly labels: Readonly<Record<string, string>>;
+	/** The target bot, `null` when none. */
+	readonly bot: string | null;
+	/** The returned result (completed) or error (failed) text, `null` while still pending. */
 	readonly result: string | null;
-	readonly reason: string | null;
 	readonly createdAt: string;
-	/** The task creator's board actor (e.g. `local:user:viperfx+pi/<session>`), `""` when absent. */
-	readonly creator: string;
-	/** When the current claim's lease expires (ISO), `null` when the task is unclaimed or the board doesn't report it. */
-	readonly claimUntil: string | null;
+	/** The session that delegated the task (its id), used to decide `isMine`. */
+	readonly session: string;
 }
 
 /** One task as the Board pane draws it: the slim, wire-shaped row `listProjectTasks` returns. */
@@ -47,10 +46,10 @@ export interface ProjectTasksResult {
 	readonly tasks: readonly ProjectTaskRow[];
 }
 
-/** The three buckets the pane groups tasks into. */
+/** The three buckets the pane groups tasks into (`claimed` is unused in the native board and always empty). */
 export type TaskGroup = "ready" | "claimed" | "done";
 
-/** The task states the board reports as terminal (an outcome has landed). */
+/** The task states that are terminal (an outcome has landed). `pending` is the only non-terminal native state. */
 const TERMINAL_STATES = new Set(["completed", "done", "failed", "cancelled", "canceled"]);
 
 /** Collapses runs of whitespace to single spaces and trims; returns `""` for blank input. */
@@ -79,24 +78,23 @@ export function isTerminal(state: string): boolean {
 }
 
 /**
- * Maps a board task to the slim row the pane draws. `myProfile` is this session's board profile (`<prefix>/<session>`):
- * a task is "mine" when its creator actor carries that profile. The snippet is the result for a completed task, the
- * reason for a failed one, else nothing (a running/queued task has no outcome yet).
+ * Maps a stored task to the slim row the pane draws. `mySession` is the session viewing the board: a task is "mine"
+ * when this session delegated it. The snippet is the result/error text once the task is terminal, else nothing (a
+ * pending task has no outcome yet).
  */
-export function toProjectRow(task: BoardTaskView, myProfile: string): ProjectTaskRow {
+export function toProjectRow(task: StoredTaskView, mySession: string): ProjectTaskRow {
 	const terminal = isTerminal(task.state);
-	const outcome = terminal ? (task.result ?? task.reason) : null;
-	const profile = myProfile.trim();
+	const session = mySession.trim();
 	return {
 		id: task.id,
 		channel: task.channel,
 		text: task.text,
 		state: task.state,
-		bot: task.labels.bot ?? null,
-		claimUntil: task.claimUntil,
-		resultSnippet: snippet(outcome),
+		bot: task.bot,
+		claimUntil: null,
+		resultSnippet: terminal ? snippet(task.result) : null,
 		createdAt: task.createdAt,
-		isMine: profile !== "" && task.creator !== "" && task.creator.includes(profile),
+		isMine: session !== "" && task.session !== "" && task.session === session,
 	};
 }
 

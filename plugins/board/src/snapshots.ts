@@ -1,15 +1,14 @@
-// The reactive-push plumbing for the live Board pane (PR4), kept pure and unit-testable without a server, SQLite, a
-// live board, or any Chord type. The server owns one `SnapshotHub` for the plugin's life: each open Board pane is a
-// SUBSCRIBER on it (one per session, keyed by the project channel it resolved to), and the deliver-back reconcile loop
-// PUBLISHES a fresh snapshot per viewed channel every cycle (and on every doorbell event). A snapshot is pushed to a
-// subscriber only when it actually changed (see `sameProjectTasks`), so an unchanged board sends nothing.
+// The reactive-push plumbing for the live Board pane, kept pure and unit-testable without a server, SQLite, or any
+// Chord type. The server owns one `SnapshotHub` for the plugin's life: each open Board pane is a SUBSCRIBER on it (one
+// per session, keyed by the project channel it resolved to), and the server PUBLISHES a fresh snapshot for a channel
+// whenever the store changes (a delegate, a follow-up, or a returned result on that channel). A snapshot is pushed to
+// a subscriber only when it actually changed (see `sameProjectTasks`), so an unchanged board sends nothing.
 //
 // Two responsibilities, both tested directly here:
-//   1. Subscribed-channel tracking — `viewedChannels()` is exactly the set of channels any pane currently shows, so
-//      the loop polls ONLY those (an idle Pi with no open pane costs nothing extra). `add` returns an unsubscribe the
-//      Chord `follow` detach calls when the pane closes.
+//   1. Subscribed-channel tracking — `viewedChannels()` / `subscribersOf()` expose which channels any pane currently
+//      shows. `add` returns an unsubscribe the Chord `follow` detach calls when the pane closes.
 //   2. Snapshot diffing — `publish` builds each subscriber's snapshot (per-session, since `isMine` depends on the
-//      session's board profile) and notifies it only when `sameProjectTasks` says the value changed.
+//      viewing session) and notifies it only when `sameProjectTasks` says the value changed.
 
 import type { ProjectTaskRow, ProjectTasksResult } from "./view.ts";
 
@@ -21,8 +20,6 @@ export interface BoardSubscriber {
 	readonly channel: string;
 	/** The session's resolved Roam project name, `null` for a scratch session or in flat mode. */
 	readonly project: string | null;
-	/** This session's board profile (`<prefix>/<session>`), used to decide which rows are `isMine`. */
-	readonly profile: string;
 	/** Pushes a changed snapshot to the pane (wired to the Chord `follow` observer's `advance` in the server). */
 	readonly notify: (snapshot: ProjectTasksResult) => void;
 	/** The last snapshot pushed to this subscriber; `undefined` until the first publish, used to suppress no-ops. */
@@ -99,7 +96,7 @@ export class SnapshotHub {
 
 	/**
 	 * Builds and pushes a fresh snapshot to every subscriber on `channel`. `build` is called once per subscriber (so
-	 * each gets its own `isMine` from its profile); the result is pushed only when `sameProjectTasks` says it changed
+	 * each gets its own `isMine` from its session); the result is pushed only when `sameProjectTasks` says it changed
 	 * from that subscriber's last. Returns how many subscribers were actually notified (0 when nothing changed).
 	 */
 	publish(channel: string, build: (subscriber: BoardSubscriber) => ProjectTasksResult): number {

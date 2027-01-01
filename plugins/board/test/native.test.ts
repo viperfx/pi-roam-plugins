@@ -8,6 +8,7 @@ import {
 	buildNativeDeliveryMessage,
 	callbackUrlFor,
 	decideNativeResult,
+	deliveryRequestId,
 	mintNonce,
 	nonceMatches,
 	processNativeResult,
@@ -111,8 +112,9 @@ it("delivers once on a valid nonce with a result (completed)", () => {
 	assert.equal(d.session, "sess-A");
 	assert.equal(d.state, "completed");
 	assert.equal(d.resultText, "the findings");
-	// Idempotency key: the SAME id the board deliver-back loop uses, so the two paths never double-post.
-	assert.equal(d.requestId, "board-result-42");
+	// Idempotency key: round-scoped (a hash of the issued nonce), so a follow-up round delivers a distinct message.
+	assert.equal(d.requestId, deliveryRequestId("42", "good-nonce"));
+	assert.match(d.requestId, /^board-result-42-[0-9a-f]{12}$/);
 	assert.match(d.text, /Board task #42 \(bot=last30days\) completed\./);
 	assert.match(d.text, /Task: research X/);
 	assert.match(d.text, /Result: the findings/);
@@ -156,7 +158,7 @@ function fakeDeps(initial: NativeTask | undefined) {
 					task = { ...task, used: true };
 					return true;
 				},
-				markDelivered: (id: string) => {
+				record: (id: string, _state: "completed" | "failed", _text: string) => {
 					if (task) task = { ...task, delivered: true };
 					delivered.push(id);
 				},
@@ -175,7 +177,7 @@ it("processNativeResult: a valid nonce delivers once and consumes the nonce", as
 	assert.equal(out.status, 200);
 	assert.equal(out.delivered, true);
 	assert.equal(f.sends.length, 1);
-	assert.equal(f.sends[0]?.requestId, "board-result-42");
+	assert.match(f.sends[0]?.requestId ?? "", /^board-result-42-[0-9a-f]{12}$/);
 	assert.deepEqual(f.delivered, ["42"]);
 });
 

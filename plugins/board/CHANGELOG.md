@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.12.0]
+
+**Native-only.** The external Vercel Board is gone — the plugin's own SQLite store is now the SOLE task store, and a
+delegated bot's result returns ONLY through the native `crossSite` callback. There is no `vb serve`, no owner-token
+file, no token-proxy, and no executor `board` app in the loop any more.
+
+- **Delegate is native** (`server.ts` + `src/delegate.ts`): `delegate_to_board` mints a local task id (a monotonic
+  counter in `board_meta`), inserts the task row (`session`, `bot`, `text`, `channel`, `created_at`, single-use
+  `native_nonce`), and wakes the bot (`src/wake.ts`) with the task text + `callbackUrl` + `nonce` in the body. **No
+  HTTP to any board.** Kept: the unknown-bot guard, per-project channel resolution (now just a store/pane grouping
+  label), `taskHint`, `woke`, and the strictly fail-open wake.
+- **Results return through the sole native path** (`src/native.ts`): the bot POSTs `{ nonce, result | error }` to
+  `POST /x/viperfx.board/result/:taskId`; the handler validates the single-use nonce, delivers into the origin session
+  via `SessionControl.send`, records the outcome, saves the durable result document, and pushes a fresh pane snapshot.
+  The delivery `requestId` is now round-scoped (a hash of the round's nonce), so a `reply_to_task` follow-up delivers a
+  distinct message while a replay within one round is still deduplicated. `GET /x/viperfx.board/ping` is unchanged.
+- **Store-backed reads** (`store.ts` + `src/view.ts`): the Board pane, `list_board_tasks`, and `get_task` all read the
+  store — a task's `state` is `pending` → `completed` / `failed`, with the result snippet, bot, created-at and `isMine`
+  (by delegating session). The reactive pane snapshot is refreshed on every store change (delegate, follow-up, result).
+- **`reply_to_task` is a native re-wake** (`src/reply.ts`): re-wakes the bot with the follow-up text as a fresh native
+  task (a fresh nonce) and re-opens the task for another delivery round. No board-thread reply.
+- **Removed:** the board HTTP client (`src/client.ts`), the deliver-back reconcile / doorbell poll loop
+  (`src/deliver.ts`), the owner-token reader (`src/token.ts`), board reply-forwarding, the `claim_task` /
+  `complete_task` / `fail_task` tools, and the board-only preferences (`boardUrl`, `channel`, `tokenFilePath`,
+  `profilePrefix`, `boardWebUrl`, `forwardReplies`). The `nativeCallback` toggle is gone — the native callback is now
+  always on. `status` no longer reports a board URL / channel / last-error.
+- **Preference v9** with a migration that drops the removed fields and keeps the survivors (`enabled`, `channelMode`,
+  `fallbackChannel`, `wakeBots`, `grokBotDir`, `catalogFile`, `showRailFold`, `resultsAsDocuments`, `minResultChars`,
+  `callbackBaseUrl`).
+- **Durability trade-off:** native delivery is PUSH-ONLY — there is no board backstop or reconcile. If a bot never
+  POSTs, its task stays `pending` (shown in the pane). See the RUNBOOK.
+- **Tests:** dropped the board-client / deliver / token suites; added store-minted ids, native-only delegate (asserts
+  no board call), store-backed `listProjectTasks`, and `reply_to_task` re-wake. All green.
+
 ## [0.11.2]
 
 - **Fix:** the native wake body now carries the actual `task` text (not just a doorbell notification), so a bot on the native routine can do the work without any board access. Previously the task text lived only on the board, so a strictly-native bot got "no task field".

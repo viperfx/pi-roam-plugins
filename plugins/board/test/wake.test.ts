@@ -122,12 +122,14 @@ it("readBotConfig refuses an unsafe bot name (path traversal guard)", () => {
 	assert.equal(read, false, "the reader must not be called for an unsafe bot name");
 });
 
-it("buildWakeBody is a short doorbell naming the bot and task", () => {
+it("buildWakeBody names the bot and instructs the native callback", () => {
 	const body = buildWakeBody({ bot: "last30days", taskId: "42" });
 	assert.equal(body.source, "roam-board");
 	assert.equal(body.taskId, "42");
 	assert.match(String(body.text), /bot=last30days/);
-	// No native fields when the callback is not supplied (default off): the body is unchanged.
+	assert.match(String(body.text), /callbackUrl/);
+	// No fields are included that were not supplied.
+	assert.equal(body.task, undefined);
 	assert.equal(body.callbackUrl, undefined);
 	assert.equal(body.nonce, undefined);
 });
@@ -144,7 +146,7 @@ it("buildWakeBody carries callbackUrl + nonce and a native instruction when both
 	assert.match(String(body.text), /callbackUrl/);
 });
 
-it("buildWakeBody carries the task text in the native body so the bot needs no board access", () => {
+it("buildWakeBody carries the task text so the bot needs no board access", () => {
 	const body = buildWakeBody({
 		bot: "last30days",
 		taskId: "42",
@@ -153,17 +155,18 @@ it("buildWakeBody carries the task text in the native body so the bot needs no b
 		nonce: "nonce-abc",
 	});
 	assert.equal(body.task, "research X in the last 30 days");
-	// Non-native body never carries the task field.
-	const plain = buildWakeBody({ bot: "last30days", taskId: "42", task: "research X" });
-	assert.equal(plain.task, undefined);
+	assert.equal(body.callbackUrl, "https://forge.tail87a29.ts.net/x/viperfx.board/result/42");
+	assert.equal(body.nonce, "nonce-abc");
 });
 
-it("buildWakeBody omits native fields unless BOTH callbackUrl and nonce are present", () => {
+it("buildWakeBody includes each of task / callbackUrl / nonce only when supplied", () => {
 	const onlyUrl = buildWakeBody({ bot: "g", taskId: "1", callbackUrl: "https://x/r/1" });
-	assert.equal(onlyUrl.callbackUrl, undefined);
+	assert.equal(onlyUrl.callbackUrl, "https://x/r/1");
 	assert.equal(onlyUrl.nonce, undefined);
-	const onlyNonce = buildWakeBody({ bot: "g", taskId: "1", nonce: "n" });
-	assert.equal(onlyNonce.nonce, undefined);
+	assert.equal(onlyUrl.task, undefined);
+	const onlyTask = buildWakeBody({ bot: "g", taskId: "1", task: "t" });
+	assert.equal(onlyTask.task, "t");
+	assert.equal(onlyTask.callbackUrl, undefined);
 });
 
 it("wakeBot forwards callbackUrl + nonce into the POSTed wake body", async () => {

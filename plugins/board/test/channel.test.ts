@@ -1,11 +1,10 @@
 // The pure channel-routing helpers: `slugify` (project name -> one channel segment) and `resolveChannel` (project vs
-// flat vs fallback). Plus an end-to-end check with a mock board client that a delegated task POSTs to the resolved
-// per-project channel (the composition `resolveSessionProject` -> `slugify` -> `resolveChannel` -> `createTask`).
+// flat vs fallback). Plus an end-to-end check of the composition `resolveSessionProject` -> `slugify` ->
+// `resolveChannel` that a delegated task is grouped under the resolved per-project channel.
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { resolveChannel, slugify } from "../src/channel.ts";
-import { BoardClient } from "../src/client.ts";
 import { resolveSessionProject, type WorkspaceFacts } from "../src/projects.ts";
 
 it("slugify lowercases, collapses non-alnum to a single hyphen, and trims", () => {
@@ -54,23 +53,7 @@ it("resolveChannel: an unresolved or unsluggable project in project mode uses th
 	);
 });
 
-/** A mock fetch recording each call, returning a created-task view so createTask resolves. */
-function mockCreateFetch() {
-	const calls: { url: string; body: unknown }[] = [];
-	const impl = (async (url: string, init: RequestInit) => {
-		const body = init.body ? JSON.parse(init.body as string) : undefined;
-		calls.push({ url, body });
-		return {
-			ok: true,
-			status: 200,
-			json: async () => ({ task: { id: "1", channel: body.channel, text: "t", thread: "th", createdAt: "x" } }),
-			text: async () => "",
-		} as Response;
-	}) as unknown as typeof fetch;
-	return { impl, calls };
-}
-
-it("delegate composition: a session in a coding project POSTs the task to work/<project-slug>", async () => {
+it("delegate composition: a session in a coding project is grouped under work/<project-slug>", async () => {
 	// A small two-level tree: session 'S' under coding project 'P' (named 'Pi Roam Plugins') under the Pi root.
 	const facts: Record<string, WorkspaceFacts> = {
 		S: { name: "", kind: "pi.session", parent: "P" },
@@ -82,13 +65,9 @@ it("delegate composition: a session in a coding project POSTs the task to work/<
 	});
 	assert.equal(project, "Pi Roam Plugins");
 
+	// Native-only: the fallback channel is the per-project base, so the task is grouped under `<fallback>/<slug>`.
 	const channel = resolveChannel({ mode: "project", channel: "work", fallbackChannel: "work", project });
-	const { impl, calls } = mockCreateFetch();
-	const client = new BoardClient({ base: "http://127.0.0.1:4100/api/board", token: () => "tok", fetchImpl: impl });
-	await client.createTask({ channel, text: "do it", labels: { bot: "last30days" }, profile: "pi/S" });
-
-	assert.equal(calls.length, 1);
-	assert.equal((calls[0].body as { channel: string }).channel, "work/pi-roam-plugins");
+	assert.equal(channel, "work/pi-roam-plugins");
 });
 
 it("delegate composition: a scratch session (no project) POSTs to the fallback channel", async () => {
@@ -103,9 +82,5 @@ it("delegate composition: a scratch session (no project) POSTs to the fallback c
 	assert.equal(project, null);
 
 	const channel = resolveChannel({ mode: "project", channel: "work", fallbackChannel: "work", project });
-	const { impl, calls } = mockCreateFetch();
-	const client = new BoardClient({ base: "http://127.0.0.1:4100/api/board", token: () => "tok", fetchImpl: impl });
-	await client.createTask({ channel, text: "do it", profile: "pi/S" });
-
-	assert.equal((calls[0].body as { channel: string }).channel, "work");
+	assert.equal(channel, "work");
 });

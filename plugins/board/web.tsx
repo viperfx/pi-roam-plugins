@@ -1,9 +1,8 @@
-// Web facet for `viperfx.board`: a dedicated "Board" section under `Your preferences` with the owner-configurable
-// settings the server declares and syncs (the `BoardPreference`): the enable switch and the board URL / channel /
-// profile prefix / optional owner-token path. Like `viperfx.dreamwiki`, the pane HOLDS `BoardService` as the machine
-// owner for its lifetime — that activates server.ts's one-way preference -> store sync (it runs only while a person
-// principal holds the service). `SyncStatus` reads the service's `status` to confirm the edits landed and surface the
-// deliver-back loop's health.
+// Web facet for `viperfx.board`: a "Board" section under `Your preferences` with the owner-configurable settings the
+// server declares and syncs (the `BoardPreference`), the Board side pane, and the optional coding-rail Board fold. Like
+// `viperfx.dreamwiki`, the Preferences pane HOLDS `BoardService` as the machine owner for its lifetime — that activates
+// server.ts's one-way preference -> store sync (it runs only while a person principal holds the service). `SyncStatus`
+// reads the service's `status` to confirm the edits landed.
 
 import { Button, Field, Input } from "@earendil-works/elanor-react";
 import { BACKGROUND_CONTEXT, defineFacet, Translations } from "@earendil-works/pi-roam/v1";
@@ -40,23 +39,16 @@ export default defineFacet((_host, self) => {
 		icon: TaskAltIcon,
 		component: BoardPreferenceSection,
 	});
-	// The Board pane: a session-scoped side entry showing this session's project's live board (read-only, reactively
-	// pushed by the server). Added from a session area's "+" menu, like the built-in Terminals / Files / Changes panes.
 	self.contribute(SessionParts, [
 		sidePart({
 			token: BoardPane,
 			title: messages.message("paneTitle"),
 			icon: TaskAltIcon,
 			component: BoardPaneView,
-			// Delegation happens beside the transcript; the board sits there too, the transcript keeping most height.
 			placement: "beside",
-			// Re-mounting re-reads the board and drops the last snapshot; keep it mounted while another view shows.
 			keepMounted: true,
 		}),
 	]);
-	// The optional coding-rail Board fold: a quiet row with this project's open-task count, below Pinned / Projects and
-	// around the Repositories section (order 25). It renders itself to nothing unless the rail root is a project, the
-	// board is on, and the owner left `showRailFold` on — so contributing it unconditionally is safe and cheap.
 	self.contribute(CodingRailSections, [
 		{ slot: "body", part: boardPlugin.id("rail"), order: 26, component: BoardRailSection },
 	]);
@@ -82,33 +74,21 @@ function SettingsForm() {
 	const save = (patch: Partial<BoardConfig>) => void action.run((ctx) => setConfig({ ...config, ...patch }, ctx));
 
 	// Text fields keep a local draft and save together; the switches write immediately.
-	const [urlDraft, setUrlDraft] = useState<string | null>(null);
-	const [channelDraft, setChannelDraft] = useState<string | null>(null);
-	const [profileDraft, setProfileDraft] = useState<string | null>(null);
-	const [tokenDraft, setTokenDraft] = useState<string | null>(null);
+	const [fallbackDraft, setFallbackDraft] = useState<string | null>(null);
+	const [callbackDraft, setCallbackDraft] = useState<string | null>(null);
 	const [botDirDraft, setBotDirDraft] = useState<string | null>(null);
 	const [catalogDraft, setCatalogDraft] = useState<string | null>(null);
-	const [fallbackDraft, setFallbackDraft] = useState<string | null>(null);
 	const [minCharsDraft, setMinCharsDraft] = useState<string | null>(null);
-	const [webUrlDraft, setWebUrlDraft] = useState<string | null>(null);
-	const urlValue = urlDraft ?? config.boardUrl;
-	const channelValue = channelDraft ?? config.channel;
 	const fallbackValue = fallbackDraft ?? config.fallbackChannel;
-	const profileValue = profileDraft ?? config.profilePrefix;
-	const tokenValue = tokenDraft ?? config.tokenFilePath;
+	const callbackValue = callbackDraft ?? config.callbackBaseUrl;
 	const botDirValue = botDirDraft ?? config.grokBotDir;
 	const catalogValue = catalogDraft ?? config.catalogFile;
 	const minCharsValue = minCharsDraft ?? String(config.minResultChars);
-	const webUrlValue = webUrlDraft ?? config.boardWebUrl;
 	const dirty =
-		(urlDraft !== null && urlDraft.trim() !== config.boardUrl) ||
-		(channelDraft !== null && channelDraft.trim() !== config.channel) ||
-		(profileDraft !== null && profileDraft.trim() !== config.profilePrefix) ||
-		(tokenDraft !== null && tokenDraft.trim() !== config.tokenFilePath) ||
+		(fallbackDraft !== null && fallbackDraft.trim() !== config.fallbackChannel) ||
+		(callbackDraft !== null && callbackDraft.trim() !== config.callbackBaseUrl) ||
 		(botDirDraft !== null && botDirDraft.trim() !== config.grokBotDir) ||
 		(catalogDraft !== null && catalogDraft.trim() !== config.catalogFile) ||
-		(fallbackDraft !== null && fallbackDraft.trim() !== config.fallbackChannel) ||
-		(webUrlDraft !== null && webUrlDraft.trim() !== config.boardWebUrl) ||
 		(minCharsDraft !== null &&
 			Number.isFinite(Number(minCharsDraft)) &&
 			Number(minCharsDraft) >= 0 &&
@@ -116,28 +96,20 @@ function SettingsForm() {
 
 	const onSave = () => {
 		const patch: Partial<BoardConfig> = {};
-		if (urlDraft?.trim()) patch.boardUrl = urlDraft.trim();
-		if (channelDraft?.trim()) patch.channel = channelDraft.trim();
-		if (profileDraft?.trim()) patch.profilePrefix = profileDraft.trim();
-		if (tokenDraft !== null) patch.tokenFilePath = tokenDraft.trim();
+		if (fallbackDraft?.trim()) patch.fallbackChannel = fallbackDraft.trim();
+		if (callbackDraft?.trim()) patch.callbackBaseUrl = callbackDraft.trim();
 		if (botDirDraft !== null) patch.grokBotDir = botDirDraft.trim();
 		if (catalogDraft !== null) patch.catalogFile = catalogDraft.trim();
-		if (fallbackDraft?.trim()) patch.fallbackChannel = fallbackDraft.trim();
-		if (webUrlDraft?.trim()) patch.boardWebUrl = webUrlDraft.trim();
 		if (minCharsDraft !== null) {
 			const n = Number(minCharsDraft);
 			if (Number.isFinite(n) && n >= 0) patch.minResultChars = Math.floor(n);
 		}
 		if (Object.keys(patch).length > 0) save(patch);
-		setUrlDraft(null);
-		setChannelDraft(null);
-		setProfileDraft(null);
-		setTokenDraft(null);
+		setFallbackDraft(null);
+		setCallbackDraft(null);
 		setBotDirDraft(null);
 		setCatalogDraft(null);
-		setFallbackDraft(null);
 		setMinCharsDraft(null);
-		setWebUrlDraft(null);
 	};
 
 	return (
@@ -183,14 +155,6 @@ function SettingsForm() {
 					label={t("resultsAsDocumentsLabel")}
 					onChange={(next) => save({ resultsAsDocuments: next })}
 				/>
-				<SwitchRow
-					checked={config.nativeCallback}
-					data={{ "data-board-native-callback": "" }}
-					description={t("nativeCallbackDescription")}
-					disabled={action.pending}
-					label={t("nativeCallbackLabel")}
-					onChange={(next) => save({ nativeCallback: next })}
-				/>
 			</RowList>
 			<form
 				onSubmit={(e) => {
@@ -200,29 +164,14 @@ function SettingsForm() {
 				style={{ display: "grid", gap: "var(--semantic-dimension-space-padding-small)" }}
 			>
 				<Field.Root disabled={action.pending}>
-					<Field.Label>{t("urlLabel")}</Field.Label>
-					<Input data-board-url="" onValueChange={setUrlDraft} type="url" value={urlValue} />
-					<Field.Description>{t("urlDescription")}</Field.Description>
-				</Field.Root>
-				<Field.Root disabled={action.pending}>
-					<Field.Label>{t("channelLabel")}</Field.Label>
-					<Input data-board-channel="" onValueChange={setChannelDraft} value={channelValue} />
-					<Field.Description>{t("channelDescription")}</Field.Description>
-				</Field.Root>
-				<Field.Root disabled={action.pending}>
 					<Field.Label>{t("fallbackChannelLabel")}</Field.Label>
 					<Input data-board-fallback-channel="" onValueChange={setFallbackDraft} value={fallbackValue} />
 					<Field.Description>{t("fallbackChannelDescription")}</Field.Description>
 				</Field.Root>
 				<Field.Root disabled={action.pending}>
-					<Field.Label>{t("profileLabel")}</Field.Label>
-					<Input data-board-profile="" onValueChange={setProfileDraft} value={profileValue} />
-					<Field.Description>{t("profileDescription")}</Field.Description>
-				</Field.Root>
-				<Field.Root disabled={action.pending}>
-					<Field.Label>{t("tokenPathLabel")}</Field.Label>
-					<Input data-board-token-path="" onValueChange={setTokenDraft} value={tokenValue} />
-					<Field.Description>{t("tokenPathDescription")}</Field.Description>
+					<Field.Label>{t("callbackBaseUrlLabel")}</Field.Label>
+					<Input data-board-callback-url="" onValueChange={setCallbackDraft} type="url" value={callbackValue} />
+					<Field.Description>{t("callbackBaseUrlDescription")}</Field.Description>
 				</Field.Root>
 				<Field.Root disabled={action.pending}>
 					<Field.Label>{t("grokBotDirLabel")}</Field.Label>
@@ -244,11 +193,6 @@ function SettingsForm() {
 					/>
 					<Field.Description>{t("minResultCharsDescription")}</Field.Description>
 				</Field.Root>
-				<Field.Root disabled={action.pending || !config.resultsAsDocuments}>
-					<Field.Label>{t("boardWebUrlLabel")}</Field.Label>
-					<Input data-board-web-url="" onValueChange={setWebUrlDraft} type="url" value={webUrlValue} />
-					<Field.Description>{t("boardWebUrlDescription")}</Field.Description>
-				</Field.Root>
 				{dirty ? (
 					<div>
 						<Button density="compact" disabled={action.pending} hierarchy="secondary" type="submit">
@@ -262,7 +206,7 @@ function SettingsForm() {
 	);
 }
 
-/** Reads the held service's `status` to show what the store now holds and the deliver-back loop's health. */
+/** Reads the held service's `status` to show what the store now holds. */
 function SyncStatus({ hold }: { readonly hold: Hold<typeof BoardService, typeof NO_READS> }) {
 	const { t } = useMessages(messages);
 	const [config] = usePreference(BoardPreference);
@@ -303,7 +247,6 @@ function SyncStatus({ hold }: { readonly hold: Hold<typeof BoardService, typeof 
 				String(status.delivered),
 				String(status.documents),
 			)}
-			{status.lastError ? ` ${t("syncError", status.lastError)}` : ""}
 		</RowNote>
 	);
 }
