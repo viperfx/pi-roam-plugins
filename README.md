@@ -38,6 +38,15 @@ folders I want into [`plugins/`](plugins) — the symlink is the switch; the res
 Enable another with `vendor/add.sh link <suite> plugins/<name>`; update a suite with
 `vendor/add.sh pull <suite> <git-url> <ref>`.
 
+## References
+
+- [`docs/plugin-authoring-reference.md`](docs/plugin-authoring-reference.md) — a distilled, agent-usable
+  reference for building Pi Roam plugins, drawn from rcarmo's
+  [**Pi Roam architecture** book](https://rcarmo.github.io/pi-roam-plugins/book/) (Pi Roam 1.12.0): the
+  three-facet model, workspaces/things/roles, commit lines and store discipline, the harness and Code Mode,
+  UI extension points, and Part 4's concrete extension blueprints — with a critical review of how the book
+  complements the built-in docs, the executor app-authoring skill and our `plugins/board/RUNBOOK.md`.
+
 ## Also running (external, unmodified)
 
 Plugins I use as-is from their own repositories. They are **not** copied into this one — install them from the sources
