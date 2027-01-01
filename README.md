@@ -14,7 +14,7 @@ Plugins in [`plugins/`](plugins) — authored or modified here.
 | [Quote Actions](plugins/quote-actions) | Cite a highlighted passage of an assistant message into the composer | |
 | [Memory](plugins/dreamwiki) | Dream-style nightly memory consolidation: captures per-reply session signals and synthesizes a dated Markdown journal for the Tolaria wiki; recall left to Hindsight. Inspired by [rcarmo's Dream](https://github.com/rcarmo/pi-roam-plugins) | |
 | [Board](plugins/board) | Delegate a task to an external Grok roster bot from a session and get its result delivered back in-session; native-only (the plugin's own store, a nonce-guarded callback route — no external board), off by default | |
-| [Repositories](plugins/repos-section) | A collapsible "Repositories" section in the coding sidebar listing every coding-project workspace under the rail root, each hidden from the tree below | |
+| [Repositories](plugins/repos-section) | Collapsible "Repositories" and "Grids" sections in the coding sidebar: every coding-project workspace under the rail root (hidden from the tree below), plus every Kurowire grid below the root so grids nested under hidden folders stay in reach | |
 | [Draw.io](plugins/drawio) | Open and edit Draw.io diagrams in Files; validate/inspect mxGraph XML from Code Mode | Vendored from [rcarmo](https://github.com/rcarmo/pi-roam-plugins) |
 | [Plan](plugins/plan) | Session Plan checklist side-pane with 3-state agent tools | Vendored from [rcarmo](https://github.com/rcarmo/pi-roam-plugins) |
 | [PowerToys](plugins/powertoys) | Timeline previews, model-picker filter, resource meters, session timing, pane and composer tweaks | Vendored from [rcarmo](https://github.com/rcarmo/pi-roam-plugins) |

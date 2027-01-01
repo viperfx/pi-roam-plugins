@@ -1,3 +1,18 @@
+## [0.5.0]
+
+### Added
+
+- A **Grids** section in the coding rail, above the Repositories/tree and below Pinned, listing every Kurowire grid
+  anywhere below the rail root, each a normal sidebar row (its link opens the grid, Kurowire's grid icon). Always
+  visible on the desktop and collapsible, its open state kept per person per rail root.
+- Grids live nested under project folders, which the Repositories section (and our HiddenInTree patch) hide from the
+  tree with `display:none` — that hide cascades to the grids under them, so they were unreachable. The Grids section
+  draws its own rows from a registered `below` Selection over the `pasevin.kurowire.grid` thing kind (the same
+  primitive benv.projects uses for a project's sessions), so it finds grids at any depth and is never subject to the
+  tree's hiding. With Kurowire not installed the kind has no things and the section draws nothing.
+- A server facet (the plugin's first): it registers the grid Selection so the page can read it by name. It keeps no
+  state of its own.
+
 ## [0.4.0]
 
 ### Fixed

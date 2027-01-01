@@ -11,11 +11,21 @@
 
 import { Button, SideNavigation, Text } from "@earendil-works/elanor-react";
 import { bool, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { ErrorLine, FolderIcon, KeyboardArrowDownIcon, useMessages, usePageSlot } from "@earendil-works/pi-roam/v1/web";
+import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
+import {
+	ErrorLine,
+	FolderIcon,
+	KeyboardArrowDownIcon,
+	useMessages,
+	usePageSlot,
+	useSelection,
+} from "@earendil-works/pi-roam/v1/web";
 import { type RailModel, type RailRow, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
 import { type CSSProperties, memo, type ReactNode, useId, useLayoutEffect, useMemo } from "react";
+import { GridsBelow } from "../contract.ts";
 import { messages } from "../messages.ts";
 import { reposWeb } from "../web-plugin.ts";
+import { gridRow } from "./grids.ts";
 import styles from "./repos.module.css";
 import { childRows, hideCss, isCodingProjectRow, isExpandablePlaceRow, rowKey } from "./repos.ts";
 
@@ -23,6 +33,66 @@ import { childRows, hideCss, isCodingProjectRow, isExpandablePlaceRow, rowKey } 
 const Open = reposWeb.pageSlot<boolean>("section-open", {
 	initial: true,
 	stored: { version: 1, schema: bool() },
+});
+
+/** Whether the Grids section stands open, kept per person and device, per rail root; open until folded. */
+const GridsOpen = reposWeb.pageSlot<boolean>("grids-open", {
+	initial: true,
+	stored: { version: 1, schema: bool() },
+});
+
+/**
+ * The Grids section of the coding rail: every Kurowire grid anywhere below the root, each the coding row view (its
+ * link opens the grid, Kurowire's grid icon). It stands above the Repositories/tree and below Pinned, and draws its
+ * own rows, so the tree's hiding (which the project folders are under) never reaches the grids nested within them —
+ * the reason the section exists. Nothing where there are no grids below the root (Kurowire not installed, or none).
+ */
+export function GridsSection({ root, model }: { readonly root: WorkspaceId; readonly model: RailModel }) {
+	const { t } = useMessages(messages);
+	const label = useId();
+	const [open, setOpen] = usePageSlot(GridsOpen, root);
+	// One list for the app's life, as the sidebar's own Pinned: a per-page hold would drop the section while the next
+	// page loads.
+	const grids = useSelection(GridsBelow, { workspace: root, screen: CodingApp });
+	if (grids.kind === "loading" || grids.kind === "unavailable") return null;
+	if (grids.kind === "ready" && grids.rows.length === 0) return null;
+	const rows = grids.kind === "ready" ? grids.rows : [];
+	return (
+		<SideNavigation.Root aria-labelledby={label} data-grids-section={open ? "open" : "folded"}>
+			{/* The fold line and the rows share one list (the rail's rows gap: `styles.rows`, 0), as the Repositories
+			 * section does, so the line sits flush with the first row and the section keeps the rail's rhythm. */}
+			<SideNavigation.List className={styles.rows}>
+				<SideNavigation.Item>
+					<FoldLine
+						count={`${rows.length}`}
+						labelId={label}
+						onToggle={setOpen}
+						open={open}
+						title={t("grids")}
+						toggleLabel={open ? t("collapseGrids") : t("expandGrids")}
+					/>
+				</SideNavigation.Item>
+				{open ? rows.map((row) => <GridRow key={row.row} model={model} row={row} />) : null}
+			</SideNavigation.List>
+			{grids.kind === "failed" ? <ErrorLine text={grids.error} /> : null}
+		</SideNavigation.Root>
+	);
+}
+
+/** One grid: the coding row view over the rail row its Selection row becomes (its link opens the grid). A leaf here. */
+const GridRow = memo(function GridRow({
+	row,
+	model,
+}: {
+	readonly row: Parameters<typeof gridRow>[0];
+	readonly model: RailModel;
+}) {
+	const railRow = useMemo<RailRow>(() => gridRow(row), [row]);
+	return (
+		<SideNavigation.Item data-grids-row={row.row}>
+			<RailRowView model={model} row={railRow} />
+		</SideNavigation.Item>
+	);
 });
 
 /** The section; nothing where there are no coding projects right below the root. */

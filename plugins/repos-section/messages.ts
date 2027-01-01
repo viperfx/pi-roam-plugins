@@ -10,6 +10,10 @@ export const messages = reposPlugin.messages({
 		// The fold control's label for a screen reader.
 		collapse: "Collapse Repositories",
 		expand: "Expand Repositories",
+		// The Grids section's fold row label and its control's screen-reader labels.
+		grids: "Grids",
+		collapseGrids: "Collapse Grids",
+		expandGrids: "Expand Grids",
 		// Below an open project whose children can't be read.
 		notAvailable: "Not available",
 		// Below an open project with no sessions or sub-places.
