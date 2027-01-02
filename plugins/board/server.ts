@@ -244,7 +244,9 @@ export default defineFacet((host, self) => {
 		const taskId = request.params.taskId ?? "";
 		let body: unknown;
 		try {
-			body = await request.json(8192);
+			// Research briefs are legitimately large (10-30 KB+); cap at 1 MiB so a full result posts in one callback
+			// rather than being truncated to fit (the single-use nonce allows no second post to "upgrade" it).
+			body = await request.json(1_048_576);
 		} catch {
 			return { kind: "error", status: 400 };
 		}

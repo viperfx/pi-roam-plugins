@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.1]
+
+- **Raise the native callback body cap** (`server.ts` `handleResult`): the result callback parsed the POST body with an
+  8,192-byte limit, so large research briefs were rejected with HTTP 400 and had to be truncated to fit (and the
+  single-use nonce allowed no second post to replace the short version). The cap is now 1 MiB, so a full result posts
+  in one callback. Reported by the `last30days` bot (tasks 3/4/5/8 were crushed; task 5's 11,130-char brief fell to
+  ~1,100).
+
 ## [0.12.0]
 
 **Native-only.** The external Vercel Board is gone — the plugin's own SQLite store is now the SOLE task store, and a
