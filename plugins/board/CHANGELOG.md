@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.15.0]
+
+**A synchronous delegate-and-wait primitive, so bot delegation composes with Kurowire's "turn-end = task answer"
+model.** The existing `delegate_to_board` is asynchronous: it wakes a bot and the result returns later through the
+native `/result` route (an in-session message). Inside a Kurowire grid that composes badly — an agent that delegates
+must end its turn to wait, but Kurowire reads a turn-end as the task's answer, so it delivers a premature "delegated,
+running" answer up the chain and strands the real one. Grid agents cannot poll or sleep (no timers in the Code Mode
+sandbox), so the waiting has to happen server-side.
+
+- **`delegate_and_wait({ task, bot, timeoutMinutes? })`** (`src/wait.ts`, `worker.ts`, `server.ts`, `store.ts`,
+  `contract.ts`): the synchronous sibling of `delegate_to_board`. It reuses the **whole** async delegate path (same
+  task row, single-use nonce, channel, `waked_at_ms`, wake) — no forked logic — then **blocks** server-side until the
+  task's result is recorded (`completed`/`failed`) or the timeout elapses, returning **inline**
+  `{ taskId, state, result?, error? }`. Waiting is **event-driven**: a waiter (a promise keyed by task id) is resolved
+  the instant the result route records that task's outcome, raced against a timeout timer — never a busy-poll.
+- **Timeout is consistent with the async watchdog.** On timeout the task is closed out through the same idempotent
+  `recordTimeout` path (`result_state='timeout'`) and the tool returns `state:'timeout'` with a clear reason — it
+  **never hangs and never throws**. If the watchdog fires first, it resolves the waiter promptly. A **late result
+  after a timeout is still accepted** (the nonce is never consumed by a timeout).
+- **Clean grid composition.** A new `inline_wait` task flag makes the result route deliver an inline-wait task's
+  outcome **inline only** — it still records the result and saves the durable doc, but skips the async in-session
+  message, so a grid agent that has already returned is not re-woken. A follow-up (`reply_to_task`) clears the flag,
+  so a reply is an ordinary async round again.
+- **The tool-call duration cap.** Chord puts **no fixed timeout** on a live served method call ("Timeouts are host
+  options; no fixed numbers in the code" — `chord/docs/design.md`), and a worker is only stopped after **five idle
+  minutes**, never while it is actively awaiting an outstanding call. So there is no hard cap to design against; the
+  only real limit is that a process restart loses the in-memory waiter (the async path + the watchdog then cover the
+  task). The wait is therefore kept **short by default (5 min) and capped (1–15 min)** — `delegate_and_wait` is for
+  **fast** bots; slow ones keep using `delegate_to_board` + the watchdog. `delegate_to_board` is unchanged.
+
+Pure logic (the waiter registry, the timeout clamp, the result mapping, the store flag + terminal-outcome read) is
+unit-tested; the live block/resolve/timeout round-trip needs the live Pi to observe end-to-end.
+
 ## [0.14.0]
 
 **Reliability: a timeout watchdog and a bot-liveness ping.** The native board is push-only, so a bot that never POSTs

@@ -43,6 +43,7 @@ import {
 	BoardPreference,
 	BoardService,
 	type DelegateResult,
+	type DelegateWaitResult,
 	ProjectBoard,
 	type ProjectTasksResult,
 	type ReplyTaskResult,
@@ -62,9 +63,10 @@ import { resolveProjectWorkspace, resolveSessionProject, type WorkspaceTree } fr
 import { runReply } from "./src/reply.ts";
 import { type BoardSubscriber, SnapshotHub } from "./src/snapshots.ts";
 import { type ProjectTasksResult as ProjectBoardSnapshot, toProjectRow } from "./src/view.ts";
+import { buildRefusalResult, buildWaitResult, resolveWaitTimeoutMs, WaiterRegistry } from "./src/wait.ts";
 import { wakeBot } from "./src/wake.ts";
-import { SWEEP_INTERVAL_MS, sweepTimeouts, timeoutMsOf } from "./src/watchdog.ts";
-import { BoardStore } from "./store.ts";
+import { SWEEP_INTERVAL_MS, sweepTimeouts, timeoutMsOf, timeoutReason } from "./src/watchdog.ts";
+import { BoardStore, type TerminalOutcome } from "./store.ts";
 
 export default defineFacet((host, self) => {
 	self.contribute(Preferences, [BoardPreference]);
@@ -211,6 +213,11 @@ export default defineFacet((host, self) => {
 	// subscriber per open pane) and the mutation paths (push a fresh snapshot for a channel whose store changed).
 	const hub = new SnapshotHub();
 
+	// In-flight `delegate_and_wait` callers. A waiter (a promise keyed by task id) is registered while a synchronous
+	// delegate blocks; the result route resolves it the instant it records that task's outcome, and the watchdog sweep
+	// resolves it on a timeout. Event-driven — no busy-polling of the store.
+	const waiters = new WaiterRegistry();
+
 	/** Pushes `snapshot` to a pane's `follow` member by replacing its whole value (Chord's `[["r", value]]`). */
 	const advanceWith = (observer: FollowObserver<unknown>, snapshot: ProjectBoardSnapshot): void => {
 		const ops = [["r", snapshot as unknown as JsonValue]] as const;
@@ -245,7 +252,12 @@ export default defineFacet((host, self) => {
 				nowMs: Date.now(),
 				timeoutMs,
 				deps: {
-					recordTimeout: (id, reason, nowMs) => s.recordTimeout(id, reason, nowMs),
+					recordTimeout: (id, reason, nowMs) => {
+						const claimed = s.recordTimeout(id, reason, nowMs);
+						// Resolve a blocking `delegate_and_wait` caller promptly when the watchdog times the task out first.
+						if (claimed) waiters.resolve(id, { state: "timeout", text: reason });
+						return claimed;
+					},
 					send,
 					refresh: (channel) => refreshChannelSnapshot(s, channel),
 				},
@@ -285,12 +297,15 @@ export default defineFacet((host, self) => {
 			return { kind: "error", status: 400 };
 		}
 		const tracked = s.nativeTaskById(taskId);
+		// For an inline-wait task (`delegate_and_wait`) the inline return is the SOLE delivery: record the outcome and
+		// save the doc, but skip the async in-session `send` so a grid agent that has already returned is not re-woken.
+		const inlineWait = s.isInlineWait(taskId);
 		const outcome = await processNativeResult({
 			taskId,
 			body: (body ?? {}) as NativeResultBody,
 			deps: {
 				lookup: () => tracked,
-				send,
+				send: inlineWait ? async () => {} : send,
 				consume: (id) => s.consumeNativeNonce(id),
 				record: (id, state, text) => s.recordResult(id, state, text, Date.now()),
 			},
@@ -305,6 +320,8 @@ export default defineFacet((host, self) => {
 				outcome.resultText,
 			);
 			refreshChannelSnapshot(s, tracked.channel);
+			// Un-block any synchronous `delegate_and_wait` caller the instant the outcome is recorded (no busy-poll).
+			waiters.resolve(taskId, { state: outcome.state, text: outcome.resultText });
 		}
 		return { kind: "json", value: { ok: true } };
 	};
@@ -413,6 +430,75 @@ export default defineFacet((host, self) => {
 					);
 					if (result.tracked) refreshChannelSnapshot(s, result.channel);
 					return result;
+				},
+
+				// The SYNCHRONOUS delegate. It reuses the WHOLE async delegate path (same task row, nonce, channel, wake),
+				// marks the task inline-wait, then BLOCKS on a waiter the result route resolves — raced against a timeout —
+				// and returns the outcome inline. On timeout it closes the task out through the watchdog's `recordTimeout`
+				// path, consistent with the async watchdog. It NEVER hangs and NEVER throws for a timeout.
+				delegateAndWait: async ({ session, task, bot, timeoutMinutes }, ctx): Promise<DelegateWaitResult> => {
+					if (ctx.principal?.kind === "worker" && ctx.principal.session !== session) {
+						throw forbidden("viperfx.board: a worker may only delegate for its own session");
+					}
+					const s = openStore();
+					requireEnabled(s);
+					const config = s.config();
+					const delegated = await runDelegate(
+						{ session, task, ...(bot !== undefined ? { bot } : {}) },
+						{
+							wakeBots: config.wakeBots,
+							listBots: () => botsFor(config),
+							resolveChannel: async (sess) => (await resolveSessionChannel(s, sess)).channel,
+							nextTaskId: () => s.nextTaskId(),
+							mintNonce,
+							callbackUrlFor: (taskId) => callbackUrlFor(config.callbackBaseUrl, taskId),
+							insertTask: (args) => s.insertTask(args),
+							wake: wake(config),
+							now: () => Date.now(),
+						},
+					);
+					if (delegated.tracked) refreshChannelSnapshot(s, delegated.channel);
+					// Refused (unknown bot) — no task was created; return the refusal inline.
+					if (!delegated.tracked || delegated.error !== undefined) {
+						return buildRefusalResult(
+							delegated.taskId,
+							delegated.error ?? "viperfx.board: the task could not be created",
+							delegated.knownBots,
+						);
+					}
+					const taskId = delegated.taskId;
+					s.markInlineWait(taskId);
+					const timeoutMs = resolveWaitTimeoutMs(timeoutMinutes, config.taskTimeoutMinutes);
+					// A result may already have arrived in the wake window (before the waiter is registered): the store is the
+					// source of truth, so check it first.
+					const already = s.terminalOutcome(taskId);
+					if (already) return buildWaitResult(taskId, already);
+					const outcome = await new Promise<TerminalOutcome>((resolve) => {
+						const { promise, dispose } = waiters.register(taskId);
+						let settled = false;
+						let timer: ReturnType<typeof setTimeout> | undefined;
+						const finish = (o: TerminalOutcome) => {
+							if (settled) return;
+							settled = true;
+							if (timer !== undefined) clearTimeout(timer);
+							dispose();
+							resolve(o);
+						};
+						void promise.then(finish);
+						timer = setTimeout(() => {
+							// On timeout the store is still authoritative: a result or the watchdog may have closed the task in the
+							// same instant. Otherwise mark it timed out through the watchdog's idempotent `recordTimeout` path.
+							const current = s.terminalOutcome(taskId);
+							if (current) {
+								finish(current);
+								return;
+							}
+							const reason = timeoutReason(delegated.bot, timeoutMs);
+							if (s.recordTimeout(taskId, reason, Date.now())) refreshChannelSnapshot(s, delegated.channel);
+							finish({ state: "timeout", text: reason });
+						}, timeoutMs);
+					});
+					return buildWaitResult(taskId, outcome);
 				},
 
 				// A liveness ping: a tiny tracked task with the canned ping text. Reuses the whole delegate path, so the

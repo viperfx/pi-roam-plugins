@@ -14,7 +14,8 @@ From any session (the board on, a `bot` chosen):
 
 ```
 viperfx__board__list_bots()                         // which bots, their purpose, how to task them
-viperfx__board__delegate_to_board({ task, bot })    // mint + track the task, wake the bot
+viperfx__board__delegate_to_board({ task, bot })    // ASYNC: mint + track + wake; the result returns later in-session
+viperfx__board__delegate_and_wait({ task, bot })    // SYNC: mint + track + wake, then BLOCK and return the result inline
 // … the bot does the work and POSTs its result back …
 // → the result is delivered into THIS session automatically, and (optionally) saved as a document
 ```
@@ -25,8 +26,17 @@ viperfx__board__delegate_to_board({ task, bot })    // mint + track the task, wa
 - When the bot **POSTs its result** (`{ nonce, result }`, or `{ nonce, error }` on failure) to that URL, the result is
   delivered into the origin session as a message from the Board plugin, the task is marked delivered, and — for a
   substantial completed result — a durable Markdown document is filed in the session's project.
+- **`delegate_and_wait`** is the **synchronous** sibling: it wakes the bot exactly as `delegate_to_board`, then
+  **blocks server-side** until the bot's result is recorded or the wait times out, and returns it **inline** in one
+  tool call (`{ taskId, state, result?, error? }`, `state` one of `completed` / `failed` / `timeout`). Use it when you
+  must have the bot's answer before the turn continues — above all **inside a Kurowire grid** (see *Synchronous bot
+  step inside a grid*). Waiting is **event-driven** (a waiter resolved by the result route, raced against a timeout),
+  and an inline-wait task's result is delivered **inline only** — recorded and saved as a doc, but not pushed back as
+  an async message, so a grid agent that has already returned is not re-woken. It is for **fast** bots; slow ones keep
+  using the async `delegate_to_board` + the watchdog.
 - **`reply_to_task`** re-wakes the bot with a follow-up as a fresh task (a fresh nonce) and re-opens the task for
-  another result — use it to answer a bot's question, ask for a revision, or add context, even after it finished.
+  another result — use it to answer a bot's question, ask for a revision, or add context, even after it finished. A
+  reply to an inline-wait task is an ordinary async round (the flag is cleared).
 - The **Board pane** and `list_board_tasks` / `get_task` read the store: each task shows `pending` → `completed` /
   `failed`, with the result snippet, the bot, and whether this session delegated it.
 
@@ -153,5 +163,27 @@ watchdog), the **Fallback channel** label, the **Callback base URL** (Pi's HTTP 
 
 ## Tools
 
-`viperfx__board__list_bots`, `delegate_to_board`, `ping_bot`, `reply_to_task`, `list_board_tasks`, `get_task`,
-`status`.
+`viperfx__board__list_bots`, `delegate_to_board`, `delegate_and_wait`, `ping_bot`, `reply_to_task`,
+`list_board_tasks`, `get_task`, `status`.
+
+## Synchronous bot step inside a grid
+
+Inside a [Kurowire](https://github.com/pasevin) grid, an agent's turn-end is read as its task answer and delivered up
+the chain. So a grid agent must **never** make the async `delegate_to_board` its last act: it would have to end its
+turn to wait for the result, and the grid would deliver a premature "delegated, running" answer and strand the real
+one. Grid agents also cannot poll or sleep (no timers in the Code Mode sandbox).
+
+The reusable block is `delegate_and_wait`: it blocks server-side and returns the real result **in the same turn**.
+
+> In this step, call `viperfx__board__delegate_and_wait({ task: "<the work>", bot: "<slug>" })`. It returns the bot's
+> result inline. Use the `result` to compose your answer, **then end your turn** — the grid delivers your REAL answer
+> up the chain. Do NOT use `delegate_to_board` for a bot step whose result this turn depends on: it returns later,
+> after your turn has already ended, so the grid would deliver a premature answer.
+
+If the wait times out (`state: "timeout"`), decide in-turn: proceed without the bot, or note the timeout in your
+answer. A late result is still recorded on the task (readable with `get_task`) but is not pushed back into the room.
+
+**Duration:** Chord puts no fixed timeout on a live served call, and a worker is only stopped after five *idle*
+minutes — never while actively awaiting — so the block is safe; the only real limit is that a process restart loses
+the in-memory waiter. The wait is kept short (default 5 min, capped 1–15) because it is for **fast** bots. For a bot
+that routinely takes longer, use the async `delegate_to_board` and let the watchdog close the task out.

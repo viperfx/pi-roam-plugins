@@ -32,6 +32,16 @@ export interface TimeoutCandidate {
 	readonly wakedAtMs: number;
 }
 
+/**
+ * A task's terminal outcome as `delegate_and_wait` reads it: the raw stored state (a watchdog `timeout` kept distinct
+ * from a bot-reported `failed`) and its result/reason text. `null` while the task is still pending.
+ */
+export interface TerminalOutcome {
+	readonly state: "completed" | "failed" | "timeout";
+	/** The result text (completed) or the reason text (failed/timeout). */
+	readonly text: string;
+}
+
 /** A tracked task's native-callback fields: the origin session, its stored channel, and the nonce and its used flag. */
 export interface NativeTask {
 	readonly session: string;
@@ -138,6 +148,7 @@ export class BoardStore {
 				doc_workspace TEXT,
 				native_nonce TEXT,
 				native_nonce_used INTEGER NOT NULL DEFAULT 0,
+				inline_wait INTEGER NOT NULL DEFAULT 0,
 				result_state TEXT,
 				result_text TEXT
 			);
@@ -157,6 +168,12 @@ export class BoardStore {
 		if (!has("native_nonce")) this.#db.exec("ALTER TABLE board_tasks ADD COLUMN native_nonce TEXT");
 		if (!has("native_nonce_used")) {
 			this.#db.exec("ALTER TABLE board_tasks ADD COLUMN native_nonce_used INTEGER NOT NULL DEFAULT 0");
+		}
+		// Added for `delegate_and_wait`: marks a task the synchronous primitive is blocking on, so the result route
+		// records (and saves the doc for) its outcome WITHOUT also pushing an async in-session message — the inline return
+		// is the sole delivery, and a grid agent that has moved on is not re-woken.
+		if (!has("inline_wait")) {
+			this.#db.exec("ALTER TABLE board_tasks ADD COLUMN inline_wait INTEGER NOT NULL DEFAULT 0");
 		}
 		// Added for the native-only outcome store: the returned result's state and its text.
 		if (!has("result_state")) this.#db.exec("ALTER TABLE board_tasks ADD COLUMN result_state TEXT");
@@ -271,6 +288,38 @@ export class BoardStore {
 		return info.changes > 0;
 	}
 
+	/**
+	 * Marks a task as one the synchronous `delegate_and_wait` primitive is blocking on (idempotent; a no-op for an
+	 * unknown task). The result route reads this to deliver the outcome inline only (record + doc, no async in-session
+	 * send), so a grid agent that has already returned is not re-woken by a late push.
+	 */
+	markInlineWait(taskId: string): void {
+		this.#db.prepare("UPDATE board_tasks SET inline_wait = 1 WHERE task_id = ?").run(taskId);
+	}
+
+	/** Whether a task is an inline-wait task (the result route suppresses the async in-session send for it). */
+	isInlineWait(taskId: string): boolean {
+		const row = this.#db.prepare("SELECT inline_wait FROM board_tasks WHERE task_id = ?").get(taskId) as
+			| { inline_wait: number }
+			| undefined;
+		return row?.inline_wait === 1;
+	}
+
+	/**
+	 * A task's terminal outcome (the raw stored state kept distinct — `timeout` apart from a bot-reported `failed` —
+	 * plus its result/reason text), or `null` while the task is still pending. Used by `delegate_and_wait` to read the
+	 * final state when its waiter resolves or its timer fires (the store is the source of truth against any race).
+	 */
+	terminalOutcome(taskId: string): TerminalOutcome | null {
+		const row = this.#db.prepare("SELECT result_state, result_text FROM board_tasks WHERE task_id = ?").get(taskId) as
+			| { result_state: string | null; result_text: string | null }
+			| undefined;
+		if (!row || row.result_state == null) return null;
+		const state: TerminalOutcome["state"] =
+			row.result_state === "completed" ? "completed" : row.result_state === "timeout" ? "timeout" : "failed";
+		return { state, text: row.result_text ?? "" };
+	}
+
 	/** Records a task's returned outcome (state + text) and marks it delivered back to its origin session. */
 	recordResult(taskId: string, state: "completed" | "failed", resultText: string, nowMs: number): void {
 		this.#db
@@ -286,9 +335,11 @@ export class BoardStore {
 	reopenTask(taskId: string, nowMs: number = Date.now()): boolean {
 		// Also restart the watchdog clock (`waked_at_ms`): a follow-up re-wake begins a fresh round, so the task should
 		// get the full timeout again rather than be timed out immediately off its original creation time.
+		// Also clear `inline_wait`: a follow-up (`reply_to_task`) is an ASYNC round — its result is delivered in-session
+		// as normal — even when the original delegation was a synchronous `delegate_and_wait` that has long returned.
 		const info = this.#db
 			.prepare(
-				"UPDATE board_tasks SET result_state = NULL, result_text = NULL, delivered_at_ms = NULL, waked_at_ms = ? WHERE task_id = ?",
+				"UPDATE board_tasks SET result_state = NULL, result_text = NULL, delivered_at_ms = NULL, inline_wait = 0, waked_at_ms = ? WHERE task_id = ?",
 			)
 			.run(nowMs, taskId);
 		return info.changes > 0;

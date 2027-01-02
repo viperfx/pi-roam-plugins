@@ -9,6 +9,7 @@ import {
 	contribute,
 	defineFacet,
 	type FacetHost,
+	int,
 	obj,
 	opt,
 	type PiRoamPrincipal,
@@ -20,6 +21,9 @@ import {
 	BoardService,
 	BotListingSchema,
 	DelegateResultSchema,
+	DelegateWaitResultSchema,
+	MAX_WAIT_TIMEOUT_MINUTES,
+	MIN_WAIT_TIMEOUT_MINUTES,
 	PingResultSchema,
 	ReplyTaskResultSchema,
 	StatusSchema,
@@ -49,6 +53,35 @@ export default defineFacet((host: FacetHost<PiRoamPrincipal>) => {
 						async (ctx) =>
 							(await ctx.get(BoardService, {})).delegate(
 								{ session, task, ...(bot !== undefined ? { bot } : {}) },
+								ctx,
+							),
+						context,
+					),
+				),
+		});
+
+		const delegateAndWaitTool = defineTool({
+			name: "viperfx__board__delegate_and_wait",
+			description:
+				"Delegate a task to a roster bot and BLOCK until its result is ready, then return it INLINE in ONE tool call — the synchronous sibling of `delegate_to_board`. Use this when you must have the bot's answer before you continue THIS turn, above all inside a Kurowire grid: an agent that used the async `delegate_to_board` would have to end its turn to wait, and the grid reads a turn-end as the task's answer, so it would deliver a premature 'running' answer and strand the real one. `delegate_and_wait` gets you the real result first; you then compose your answer and end your turn, and the grid delivers the REAL answer up the chain. Give `task`, `bot`, and optionally `timeoutMinutes` (1–15, default 5). Returns `{ taskId, state, result?, error? }`: `state` is `completed` (result in `result`), `failed` (reason in `error`), `timeout` (no reply within the wait — the task is marked timed out; a late result is still recorded but not pushed back), or empty with `error`+`knownBots` when `bot` is unknown. For SLOW bots (minutes) prefer the async `delegate_to_board` + let the watchdog close it out; this tool is for fast bots.",
+			parameters: obj({
+				task: str({ min: 1, max: 20_000 }),
+				bot: opt(str({ max: 200 })),
+				timeoutMinutes: opt(int({ min: MIN_WAIT_TIMEOUT_MINUTES, max: MAX_WAIT_TIMEOUT_MINUTES })),
+			}),
+			structuredOutputSchema: DelegateWaitResultSchema,
+			replay: "unsafe",
+			execute: async ({ task, bot, timeoutMinutes }, _api, context) =>
+				answered(
+					await chord(
+						async (ctx) =>
+							(await ctx.get(BoardService, {})).delegateAndWait(
+								{
+									session,
+									task,
+									...(bot !== undefined ? { bot } : {}),
+									...(timeoutMinutes !== undefined ? { timeoutMinutes } : {}),
+								},
 								ctx,
 							),
 						context,
@@ -143,9 +176,9 @@ export default defineFacet((host: FacetHost<PiRoamPrincipal>) => {
 			namespace: {
 				name: "viperfx__board",
 				description:
-					"Delegate tasks to external roster bots and get results back in-session: list_bots (each bot's purpose and how to task it), delegate_to_board (create a task and wake the bot), ping_bot (check a bot is alive before delegating), reply_to_task (follow up on a delegated task and re-wake its bot), list_board_tasks, get_task, and status. The plugin's own store tracks tasks; there is no external board. A delegated task that a bot never answers is timed out by a server watchdog, so a caller never waits forever.",
+					"Delegate tasks to external roster bots and get results back in-session: list_bots (each bot's purpose and how to task it), delegate_to_board (create a task and wake the bot; the result returns later in-session), delegate_and_wait (the synchronous sibling — block until the result is ready and return it inline in one turn, for fast bots and for composing a bot step inside a Kurowire grid), ping_bot (check a bot is alive before delegating), reply_to_task (follow up on a delegated task and re-wake its bot), list_board_tasks, get_task, and status. The plugin's own store tracks tasks; there is no external board. A delegated task that a bot never answers is timed out by a server watchdog, so a caller never waits forever.",
 			},
-			tools: [listBotsTool, delegateTool, pingTool, replyTool, listTool, getTool, statusTool],
+			tools: [listBotsTool, delegateTool, delegateAndWaitTool, pingTool, replyTool, listTool, getTool, statusTool],
 			hooks: [],
 		});
 

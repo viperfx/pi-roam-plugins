@@ -15,9 +15,38 @@ executor `board` app.
 | Ping route | `GET /x/viperfx.board/ping` | Anonymous 200 to validate the `tag:grokbot → forge tcp:443` reachability. |
 | Bot catalog | `~/.config/grok-bot/catalog.json` (forge) | Non-secret: each bot's purpose + how to task it, for `list_bots`. |
 
+## Synchronous bot step inside a grid (the reusable block)
+
+`delegate_to_board` is **asynchronous**: it wakes the bot and the result returns **later** through the native
+`/result` callback (an in-session message). That composes badly inside a **Kurowire grid**, where an agent's turn-end
+is read as its **task answer**: a grid agent that delegates would have to end its turn to wait, so the grid delivers a
+premature *"delegated, running"* answer up the chain and strands the real one. Grid agents also cannot poll or sleep
+(no timers in the Code Mode sandbox), so the wait has to happen server-side.
+
+The reusable block is **`delegate_and_wait`** — it blocks server-side and returns the real result in the **same turn**:
+
+- A grid agent's brief (one turn): call `viperfx__board__delegate_and_wait({ task, bot, timeoutMinutes? })`, which
+  returns `{ taskId, state, result?, error? }` inline; use the `result` to compose the answer; **then end the turn**,
+  so Kurowire delivers the **REAL** answer up the chain.
+- **Contrast:** never make the async `delegate_to_board` the **last act** of a grid agent's turn — its result returns
+  after the turn has already ended, so the grid delivers a premature answer (the exact bug this fixes). Use
+  `delegate_to_board` only for fire-and-forget work the current turn does not depend on, or for slow bots (see below).
+
+On `state: "timeout"` the agent decides in-turn (proceed without the bot, or note it). A late result is still recorded
+on the task (read it with `get_task`) but, for an inline-wait task, is **not** pushed back into the room — so a grid
+agent that has moved on is never re-woken. A follow-up via `reply_to_task` is an ordinary async round again.
+
+**Fast vs slow bots / the duration cap.** There is **no hard tool-call / turn duration cap**: Chord puts no fixed
+timeout on a live served method call (*"Timeouts are host options; no fixed numbers in the code"*,
+`chord/docs/design.md`), and a worker is stopped only after **five *idle* minutes**, never while it is actively
+awaiting an outstanding call. The only real limit is that a **process restart loses the in-memory waiter** (the async
+path + the watchdog then cover the task). So `delegate_and_wait` keeps the wait **short by default (5 min) and capped
+(1–15 min)** and is for **fast** bots; a bot that routinely takes longer should use the async `delegate_to_board` and
+let the watchdog close the task out.
+
 ## End-to-end flow
 
-1. A session calls `delegate_to_board({ task, bot })`.
+1. A session calls `delegate_to_board({ task, bot })` (async) or `delegate_and_wait({ task, bot })` (sync, blocks).
 2. The server resolves the session's project channel (a grouping label), mints a task id (a monotonic counter in
    `board_meta`) and a single-use nonce, and inserts the task row.
 3. It wakes the bot's webhook with `{ source, taskId, text, task, callbackUrl, nonce }` — the **whole** task. Waking is
@@ -25,7 +54,11 @@ executor `board` app.
 4. The bot does the work and POSTs `{ nonce, result }` (or `{ nonce, error }`) to `callbackUrl`.
 5. Pi validates the single-use nonce, delivers the result into the **origin session** via `SessionControl.send`,
    records the outcome, and (for a substantial completed result) files a durable Markdown document in the project.
-6. `reply_to_task` repeats 3–5 with the follow-up text as a fresh task and a fresh nonce.
+   For a `delegate_and_wait` (inline-wait) task the outcome is **recorded and the doc saved, but not sent** as an
+   async in-session message — the blocking call returns it inline instead — and the blocking caller is un-blocked the
+   instant the outcome is recorded (or when the watchdog times the task out first).
+6. `reply_to_task` repeats 3–5 with the follow-up text as a fresh task and a fresh nonce (and clears any inline-wait
+   flag, so the follow-up's result is delivered async as normal).
 
 ## Requirements (reachability + the bot routine)
 

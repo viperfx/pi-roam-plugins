@@ -296,3 +296,57 @@ it("backfills waked_at_ms from created_at_ms when migrating an older store", () 
 		rmSync(mdir, { recursive: true, force: true });
 	}
 });
+
+it("terminalOutcome is null while pending, and reads completed/failed/timeout distinctly", () => {
+	insert({ taskId: "9", nonce: "n9" });
+	assert.equal(store.terminalOutcome("9"), null);
+	store.recordResult("9", "completed", "done well", 10);
+	assert.deepEqual(store.terminalOutcome("9"), { state: "completed", text: "done well" });
+
+	insert({ taskId: "10", nonce: "n10" });
+	store.recordResult("10", "failed", "it broke", 10);
+	assert.deepEqual(store.terminalOutcome("10"), { state: "failed", text: "it broke" });
+
+	insert({ taskId: "11", nonce: "n11" });
+	store.recordTimeout("11", "no reply in 5 minutes", 10);
+	// A watchdog timeout is kept distinct from a bot-reported failure.
+	assert.deepEqual(store.terminalOutcome("11"), { state: "timeout", text: "no reply in 5 minutes" });
+	assert.equal(store.terminalOutcome("missing"), null);
+});
+
+it("marks and reads the inline-wait flag, and a reply (reopen) clears it", () => {
+	insert({ taskId: "12", nonce: "n12" });
+	assert.equal(store.isInlineWait("12"), false);
+	store.markInlineWait("12");
+	assert.equal(store.isInlineWait("12"), true);
+	// markInlineWait is idempotent and a no-op for an unknown task.
+	store.markInlineWait("12");
+	assert.equal(store.isInlineWait("12"), true);
+	assert.doesNotThrow(() => store.markInlineWait("missing"));
+	// A follow-up round is async again: reopen clears the inline-wait flag.
+	store.reopenTask("12", 20);
+	assert.equal(store.isInlineWait("12"), false);
+});
+
+it("migrates an older store without inline_wait, defaulting it to 0", () => {
+	const mdir = mkdtempSync(join(tmpdir(), "board-inline-"));
+	const dbPath = join(mdir, "board.sqlite");
+	const old = new DatabaseSync(dbPath);
+	old.exec(
+		"CREATE TABLE board_tasks (task_id TEXT PRIMARY KEY, session TEXT NOT NULL, bot TEXT, text TEXT NOT NULL, " +
+			"channel TEXT NOT NULL, created_at_ms INTEGER NOT NULL)",
+	);
+	old.prepare(
+		"INSERT INTO board_tasks (task_id, session, bot, text, channel, created_at_ms) VALUES (?, ?, ?, ?, ?, ?)",
+	).run("7", "sess-old", "grok", "legacy", "work", 4_242);
+	old.close();
+	const migrated = new BoardStore(dbPath);
+	try {
+		assert.equal(migrated.isInlineWait("7"), false);
+		migrated.markInlineWait("7");
+		assert.equal(migrated.isInlineWait("7"), true);
+	} finally {
+		migrated.close();
+		rmSync(mdir, { recursive: true, force: true });
+	}
+});

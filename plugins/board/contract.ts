@@ -33,6 +33,19 @@ export const DEFAULT_TASK_TIMEOUT_MINUTES = 30;
 /** The default base URL a bot POSTs its native result to: Pi's tailnet HTTP front on forge (the crossSite route host). */
 export const DEFAULT_CALLBACK_BASE_URL = "https://forge.tail87a29.ts.net";
 
+// The synchronous `delegate_and_wait` primitive blocks a server-side method until the bot's result is recorded or a
+// timeout elapses. Chord puts NO fixed duration on a live method call ("Timeouts are host options; no fixed numbers in
+// the code" — chord/docs/design.md), and a worker is only stopped after five IDLE minutes, never while it is actively
+// awaiting an outstanding call. So there is no hard cap to design against; the limit is pragmatic, since a process
+// restart loses the in-memory waiter (the async path + the watchdog then cover the task). The wait is therefore kept
+// short by default and capped — it is for FAST bots; slow ones use the async `delegate_to_board` + the watchdog.
+/** The default minutes `delegate_and_wait` blocks before giving up and timing the task out. */
+export const DEFAULT_WAIT_TIMEOUT_MINUTES = 5;
+/** The smallest wait a caller may request. */
+export const MIN_WAIT_TIMEOUT_MINUTES = 1;
+/** The largest wait a caller may request — a blocking call never ties a worker up longer than this. */
+export const MAX_WAIT_TIMEOUT_MINUTES = 15;
+
 /**
  * Owner-configurable settings. A master switch (off by default), how a task's channel (a store/pane label) is chosen,
  * whether a delegated-to bot is woken, the bot webhook / catalog dirs, the sidebar fold, saving results as documents,
@@ -176,6 +189,27 @@ export const DelegateResultSchema = obj({
 export type DelegateResult = Static<typeof DelegateResultSchema>;
 
 /**
+ * The outcome of `delegate_and_wait`: the SYNCHRONOUS sibling of `delegate`. It wakes the bot exactly as `delegate`
+ * does, then BLOCKS until the bot's result is recorded or the wait times out, and returns INLINE. `state` is
+ * `completed` (the bot answered; `result` carries its text), `failed` (the bot reported an error; `error` carries the
+ * reason), `timeout` (no result within the wait; `error` says so — the task is marked timed out, a late result is still
+ * accepted), or `""` when the delegate was REFUSED because `bot` was unknown (`error` + `knownBots`, no task created).
+ */
+export const DelegateWaitResultSchema = obj({
+	/** The minted task's id (empty only when the bot was unknown and no task was created). */
+	taskId: str(),
+	/** `completed`, `failed`, `timeout`, or `""` (the bot was unknown and the delegate was refused). */
+	state: str(),
+	/** The bot's result text, set only when `state` is `completed`. */
+	result: opt(str()),
+	/** The failure/timeout reason, or the unknown-bot message, set when `state` is `failed`/`timeout`/`""`. */
+	error: opt(str()),
+	/** The known bot slugs, included alongside `error` on an unknown-bot refusal, so the caller can pick one. */
+	knownBots: opt(arr(str())),
+});
+export type DelegateWaitResult = Static<typeof DelegateWaitResultSchema>;
+
+/**
  * The outcome of pinging a bot for liveness. A ping is a tiny tracked task: the return is SYNCHRONOUS for the wake
  * signal (`woke` — whether the bot's webhook accepted), while the round-trip heartbeat arrives ASYNCHRONOUSLY as a
  * normal board result delivered into the session (or, if none comes, the watchdog's timeout notice). `taskId` is the
@@ -297,6 +331,21 @@ export const BoardService = boardPlugin.remote("service", {
 				bot: opt(str({ max: 200 })),
 			}),
 			DelegateResultSchema,
+		),
+		/**
+		 * The SYNCHRONOUS delegate: mints + wakes the task exactly as `delegate`, then blocks server-side until the bot's
+		 * result is recorded or `timeoutMinutes` elapses, returning the outcome inline. For fast bots and for composing a
+		 * bot step inside a Kurowire grid (the agent gets the real result in one turn, then ends its turn so the grid
+		 * delivers the REAL answer up the chain). Slow bots still use the async `delegate` + the watchdog.
+		 */
+		delegateAndWait: method(
+			obj({
+				session: SessionId,
+				task: str({ min: 1, max: 20_000 }),
+				bot: opt(str({ max: 200 })),
+				timeoutMinutes: opt(int({ min: MIN_WAIT_TIMEOUT_MINUTES, max: MAX_WAIT_TIMEOUT_MINUTES })),
+			}),
+			DelegateWaitResultSchema,
 		),
 		listBots: method(obj({}), obj({ bots: arr(BotListingSchema) })),
 		/**
