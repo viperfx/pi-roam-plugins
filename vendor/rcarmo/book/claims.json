@@ -1,0 +1,3348 @@
+[
+ {
+  "id": "C1",
+  "status": "source-stated",
+  "text": "Pi Roam runs one server per installation, one worker process per active session, and all higher-level features as plugins over Chord and Durable, importing Pi Roam exclusively through its public /v1 API.",
+  "sources": [
+   {
+    "id": "readme",
+    "lines": [
+     3,
+     11
+    ]
+   },
+   {
+    "id": "pkg",
+    "lines": [
+     14,
+     40
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C2",
+  "status": "source-stated",
+  "text": "Beyond the base server, apps, kinds of things, agent tools, prompt sections, execution machines and model providers are implemented as plugins.",
+  "sources": [
+   {
+    "id": "overview",
+    "lines": [
+     14,
+     18
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C3",
+  "status": "observed",
+  "text": "Pi Roam 1.12.0 ships 44 built-in plugin directories over matching Chord, Durable, Code Mode and pi-env packages plus Elanor React.",
+  "sources": [
+   {
+    "id": "install",
+    "lines": [
+     1,
+     7
+    ]
+   },
+   {
+    "id": "pkg",
+    "lines": [
+     145,
+     152
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C4",
+  "status": "source-stated",
+  "text": "Optional plugins fail open: a broken plugin is excluded without stopping startup unless required, disabled plugins are neither built nor loaded, and optional plugins toggle live without a daemon restart.",
+  "sources": [
+   {
+    "id": "plugins",
+    "lines": [
+     28,
+     38
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C5",
+  "status": "source-stated",
+  "text": "Plugins share no live module instances outside host packages; cross-plugin coordination occurs solely through versioned Chord contracts, component tokens, place registries and JSON-defaulted named contexts.",
+  "sources": [
+   {
+    "id": "plugins",
+    "lines": [
+     169,
+     175
+    ]
+   },
+   {
+    "id": "plugins",
+    "lines": [
+     210,
+     212
+    ]
+   },
+   {
+    "id": "page",
+    "lines": [
+     20,
+     26
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C6",
+  "status": "source-stated",
+  "text": "Workspaces form a single rooted tree from Global down to leaf sessions, and every thing belongs to a single home workspace whose descendants inherit visibility unless hidden.",
+  "sources": [
+   {
+    "id": "target",
+    "lines": [
+     64,
+     73
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C7",
+  "status": "source-stated",
+  "text": "Content kinds stay at their home workspace, whereas configuration kinds govern their workspace and descendants through additive accumulation or nearest-visible override, with per-place suppression.",
+  "sources": [
+   {
+    "id": "overview",
+    "lines": [
+     20,
+     28
+    ]
+   },
+   {
+    "id": "plugins",
+    "lines": [
+     279,
+     290
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C8",
+  "status": "source-stated",
+  "text": "People assign four role rungs (Viewer, Participant, Editor, Admin) or None; each kind maps its ticks to minimum rungs by party kind, and Chord omits ungranted members from the returned reference.",
+  "sources": [
+   {
+    "id": "target",
+    "lines": [
+     70,
+     72
+    ]
+   },
+   {
+    "id": "overview",
+    "lines": [
+     30,
+     35
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C9",
+  "status": "source-stated",
+  "text": "Server implementations of kinds contain no permission conditionals because ungranted operations are absent from admitted object references.",
+  "sources": [
+   {
+    "id": "plugins",
+    "lines": [
+     482,
+     485
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C10",
+  "status": "source-stated",
+  "text": "Browser views, full-page apps and worker tools act through admitted references or workspace calls, traversing identical World and ThingsStore checks.",
+  "sources": [
+   {
+    "id": "target",
+    "lines": [
+     75,
+     92
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C11",
+  "status": "source-stated",
+  "text": "A session's agents form a party holding Editor in their own session, and any role inherited through a child workspace contributes at most Participant on an ancestor's thing. A higher grant on the thing or at or above its home workspace still applies, and a kind may evaluate specific here ticks against the caller's full child role.",
+  "sources": [
+   {
+    "id": "overview",
+    "lines": [
+     39,
+     41
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     86,
+     90
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     5017,
+     5050
+    ]
+   },
+   {
+    "id": "machines",
+    "lines": [
+     15,
+     21
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C12",
+  "status": "source-stated",
+  "text": "Agents receive no automatic owner role on things they create; calls failing for lack of a role name the missing capability and point to temporary elevation when elevation could supply it.",
+  "sources": [
+   {
+    "id": "plugins",
+    "lines": [
+     536,
+     539
+    ]
+   },
+   {
+    "id": "harness",
+    "lines": [
+     148,
+     152
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C13",
+  "status": "source-stated",
+  "text": "Server plugins resolve stored credentials for individual requests; workers and browser tabs cannot read the secrets store or obtain its vault key, and a session worker receives only the in-memory authorisation needed for its request.",
+  "sources": [
+   {
+    "id": "secrets",
+    "lines": [
+     20,
+     27
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     6122,
+     6129
+    ]
+   },
+   {
+    "id": "providers",
+    "lines": [
+     93,
+     95
+    ]
+   },
+   {
+    "id": "providers",
+    "lines": [
+     142,
+     144
+    ]
+   },
+   {
+    "id": "harness",
+    "lines": [
+     625,
+     638
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C14",
+  "status": "source-stated",
+  "text": "Execution backends implement the Machine interface: See permits people to observe a machine, Use permits hands-on access through the current workspace, session agents require Work, and trusted server code can use the machine directly.",
+  "sources": [
+   {
+    "id": "machines",
+    "lines": [
+     10,
+     32
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     2592,
+     2615
+    ]
+   },
+   {
+    "id": "radius",
+    "lines": [
+     55,
+     56
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C15",
+  "status": "source-stated",
+  "text": "The base installs no default approval gates on tool calls; plugins requiring human confirmation register beforeTool hooks and park execution until settled.",
+  "sources": [
+   {
+    "id": "target",
+    "lines": [
+     10581,
+     10582
+    ]
+   },
+   {
+    "id": "harness",
+    "lines": [
+     423,
+     436
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C16",
+  "status": "source-stated",
+  "text": "Each plugin compiles up to three facets: server.ts once per Pi as trusted code, web.tsx per browser tab as the signed-in person, and worker.ts per active session as that session's agents.",
+  "sources": [
+   {
+    "id": "plugins",
+    "lines": [
+     5,
+     28
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C17",
+  "status": "source-stated",
+  "text": "The runner forks one OS worker per active session in its own process group (killing starts over 60 seconds), stops idle workers after five minutes without references, calls, jobs or lingering objects, serialises transitions so two workers never overlap, backs off crashes and a second link loss within 60 seconds of recovery from one second to ten minutes, and suspends explicitly stopped sessions until retry.",
+  "sources": [
+   {
+    "id": "runner",
+    "lines": [
+     9,
+     30
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C18",
+  "status": "source-stated",
+  "text": "Each terminal is held by its machine's pi-env daemon, surviving browser disconnects, plugin hot-applies and server restarts while live access changes reattach read-only or close the view immediately.",
+  "sources": [
+   {
+    "id": "terminals",
+    "lines": [
+     3,
+     6
+    ]
+   },
+   {
+    "id": "terminals",
+    "lines": [
+     76,
+     91
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C19",
+  "status": "source-stated",
+  "text": "ThingsStore checks permissions and tree rules over current commit state in one SQLite transaction, returns a uniform denied error for refused callers (and structural refusals for tree violations), sends updated state before resolving on the server and caller link, and persists retryable lifecycle jobs in the same transaction.",
+  "sources": [
+   {
+    "id": "things",
+    "lines": [
+     20,
+     42
+    ]
+   },
+   {
+    "id": "things",
+    "lines": [
+     232,
+     246
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     1735,
+     1742
+    ]
+   },
+   {
+    "id": "chord",
+    "lines": [
+     540,
+     548
+    ]
+   },
+   {
+    "id": "chord",
+    "lines": [
+     665,
+     670
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C20",
+  "status": "source-stated",
+  "text": "ThingsStore serialises every workspace, thing, role and read-mark write along one SQLite write line, holding concurrent writes behind long operations such as subtree archives.",
+  "sources": [
+   {
+    "id": "things",
+    "lines": [
+     303,
+     305
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C21",
+  "status": "source-stated",
+  "text": "Chord provides synchronous object factories, principal-keyed activation, automatic reference re-holding across disconnects, tagged unions and commit semantics aligned with Durable.",
+  "sources": [
+   {
+    "id": "chord",
+    "lines": [
+     20,
+     42
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C22",
+  "status": "source-stated",
+  "text": "Durable appends transcript entries, typed JSON documents and task checkpoints along one atomic commit line, exposing nothing before storage.",
+  "sources": [
+   {
+    "id": "durable",
+    "lines": [
+     94,
+     114
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C23",
+  "status": "source-stated",
+  "text": "Durable commits tool intent before execution; an interrupted call reruns only when replay-safe while a committed park survives restart without running tool code, replay-safe callers reuse nested calls by key, and by default five interruptions without a new committed task state exhaust the restart limit with an error result or custom-task fault.",
+  "sources": [
+   {
+    "id": "durable",
+    "lines": [
+     265,
+     265
+    ]
+   },
+   {
+    "id": "durable",
+    "lines": [
+     341,
+     341
+    ]
+   },
+   {
+    "id": "durable",
+    "lines": [
+     391,
+     396
+    ]
+   },
+   {
+    "id": "durable",
+    "lines": [
+     398,
+     436
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C24",
+  "status": "source-stated",
+  "text": "Code Mode runs each script in a separate worker thread with a 64 MiB QuickJS VM (no separate CPU limit beyond timeout_ms), using a virtual clock, UTC time zone and seeded randomness while recording discovery answers and nested-call results for replay; replay fails on execution-path divergence, a changed sandbox fingerprint or Code Mode version, or expiry of the script's deadline.",
+  "sources": [
+   {
+    "id": "harness",
+    "lines": [
+     564,
+     570
+    ]
+   },
+   {
+    "id": "durable",
+    "lines": [
+     391,
+     394
+    ]
+   },
+   {
+    "id": "durable",
+    "lines": [
+     473,
+     488
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C25",
+  "status": "source-stated",
+  "text": "Each datum has one authoritative owner; mutations update only named fields inside store transactions so concurrent tabs and parallel tool calls do not overwrite unrelated state.",
+  "sources": [
+   {
+    "id": "plugins",
+    "lines": [
+     306,
+     312
+    ]
+   },
+   {
+    "id": "plugins",
+    "lines": [
+     626,
+     626
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C26",
+  "status": "source-stated",
+  "text": "A held reference can disappear between any two steps: synchronous reads keep the last snapshot, new calls reject for that target, and event streams stop.",
+  "sources": [
+   {
+    "id": "plugins",
+    "lines": [
+     733,
+     745
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C27",
+  "status": "source-stated",
+  "text": "Reactive lists execute only while watched and page through explicit index orders without silent row caps.",
+  "sources": [
+   {
+    "id": "plugins",
+    "lines": [
+     627,
+     628
+    ]
+   },
+   {
+    "id": "plugins",
+    "lines": [
+     669,
+     673
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C28",
+  "status": "source-stated",
+  "text": "Code Mode lists deferred tools by namespace and provides signatures through api(), withholds model-only tools such as handoff from scripts, keeps JSON values per conversation, waits up to a minute for a pending namespace's tools, and retains at least 1 MiB of bash command output before truncation independently of the script's return budget.",
+  "sources": [
+   {
+    "id": "harness",
+    "lines": [
+     45,
+     59
+    ]
+   },
+   {
+    "id": "harness",
+    "lines": [
+     545,
+     588
+    ]
+   },
+   {
+    "id": "harnessreadme",
+    "lines": [
+     16,
+     20
+    ]
+   },
+   {
+    "id": "durable",
+    "lines": [
+     343,
+     343
+    ]
+   },
+   {
+    "id": "durable",
+    "lines": [
+     395,
+     395
+    ]
+   },
+   {
+    "id": "durable",
+    "lines": [
+     462,
+     476
+    ]
+   },
+   {
+    "id": "codingtools",
+    "lines": [
+     14,
+     48
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C29",
+  "status": "source-stated",
+  "text": "Live Apply rebuilds changed plugin facets while server stores, active workers and browser tabs continue running, requiring superseded closures to release within one code generation.",
+  "sources": [
+   {
+    "id": "plugins",
+    "lines": [
+     206,
+     208
+    ]
+   },
+   {
+    "id": "plugins",
+    "lines": [
+     698,
+     716
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C30",
+  "status": "source-stated",
+  "text": "Persisted tables, JSON documents and kind contracts never change in place: every schema change bumps its version, supplies a migration and tests opening prior stores.",
+  "sources": [
+   {
+    "id": "plugins",
+    "lines": [
+     617,
+     621
+    ]
+   },
+   {
+    "id": "data",
+    "lines": [
+     3,
+     8
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C31",
+  "status": "source-stated",
+  "text": "Device policy wins over the Pi's configuration file field by field; unlocked values apply when the corresponding field changes in the file, while ThingsStore checks locks at commit and withholds answers for policy-blocked things or disallowed MCP addresses.",
+  "sources": [
+   {
+    "id": "target",
+    "lines": [
+     1180,
+     1192
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     1214,
+     1219
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     1229,
+     1244
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     10695,
+     10713
+    ]
+   },
+   {
+    "id": "things",
+    "lines": [
+     249,
+     263
+    ]
+   },
+   {
+    "id": "mcp",
+    "lines": [
+     126,
+     140
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C32",
+  "status": "source-stated",
+  "text": "One vault is active per Pi while Secrets stores encrypted values bound to their owning things: the file vault keeps its key outside the backed-up data directory and the macOS Keychain vault loads its key without caching, while backups contain ciphertexts and key fingerprints so restoring saved values requires the original key material.",
+  "sources": [
+   {
+    "id": "secrets",
+    "lines": [
+     10,
+     62
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     6122,
+     6129
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     6304,
+     6308
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C33",
+  "status": "source-stated",
+  "text": "Built-in pi.mcp connects to Streamable HTTP servers with OAuth stored in Secrets or local stdio programs on This device, plus machine and project mcp.json files gated by override switches.",
+  "sources": [
+   {
+    "id": "mcp",
+    "lines": [
+     9,
+     25
+    ]
+   },
+   {
+    "id": "mcp",
+    "lines": [
+     103,
+     125
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C34",
+  "status": "source-stated",
+  "text": "A workspace is a place stored apart from things; a session is a leaf workspace paired with one fixed agent thing and a conversation location naming a machine and folder.",
+  "sources": [
+   {
+    "id": "names",
+    "lines": [
+     17,
+     20
+    ]
+   },
+   {
+    "id": "names",
+    "lines": [
+     51,
+     62
+    ]
+   },
+   {
+    "id": "names",
+    "lines": [
+     86,
+     86
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C35",
+  "status": "source-stated",
+  "text": "Creating a session writes the leaf workspace, its agent:S party at Editor and its pi.sessions.agent record in one commit after creating any required scratch folder; an omitted location uses the nearest usable session preset or falls back to scratch on This device when available, explicit null requests scratch, and a session can also start without a location.",
+  "sources": [
+   {
+    "id": "sessions",
+    "lines": [
+     29,
+     51
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C36",
+  "status": "source-stated",
+  "text": "The server-hosted agent thing separates human-only Send and Stop ticks from agent Spawn, and stores desired configuration in separate columns from incarnation- and sequence-checked worker reports so sidebar listings never start idle workers.",
+  "sources": [
+   {
+    "id": "sessions",
+    "lines": [
+     54,
+     90
+    ]
+   },
+   {
+    "id": "sessions",
+    "lines": [
+     230,
+     235
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C37",
+  "status": "source-stated",
+  "text": "Acting kinds install tools that open their targets at call time while shaping kinds contribute runtime parts based on held things and grants (a kind can provide both), and built-in switchable tool sets implement the AgentTools interface using the nearest workspace override held with Use.",
+  "sources": [
+   {
+    "id": "harness",
+    "lines": [
+     45,
+     59
+    ]
+   },
+   {
+    "id": "harness",
+    "lines": [
+     133,
+     152
+    ]
+   },
+   {
+    "id": "harness",
+    "lines": [
+     220,
+     255
+    ]
+   },
+   {
+    "id": "harness",
+    "lines": [
+     448,
+     456
+    ]
+   },
+   {
+    "id": "harness",
+    "lines": [
+     502,
+     513
+    ]
+   },
+   {
+    "id": "harnessreadme",
+    "lines": [
+     20,
+     24
+    ]
+   },
+   {
+    "id": "harnessreadme",
+    "lines": [
+     37,
+     44
+    ]
+   },
+   {
+    "id": "codingtools",
+    "lines": [
+     30,
+     44
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     82,
+     90
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C38",
+  "status": "source-stated",
+  "text": "Durable renders keyed sections before each model request, recording a full baseline after compaction or reset and changed section text or tool declarations thereafter; a loading machine can keep its previously shown prompt line, and the worker expands up to 20 message mentions as a send-time snapshot under the session agents' authority.",
+  "sources": [
+   {
+    "id": "harness",
+    "lines": [
+     381,
+     418
+    ]
+   },
+   {
+    "id": "harness",
+    "lines": [
+     593,
+     596
+    ]
+   },
+   {
+    "id": "promptreadme",
+    "lines": [
+     28,
+     36
+    ]
+   },
+   {
+    "id": "durable",
+    "lines": [
+     489,
+     489
+    ]
+   },
+   {
+    "id": "mentions",
+    "lines": [
+     20,
+     72
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C39",
+  "status": "source-stated",
+  "text": "Subagents pair server-side metadata with child Durable conversations in the session worker; main-only tools are never granted, an effective tool selection adds Code Mode and subagent coordination tools while an empty or unmatched selection grants neither (preserving schema-backed replies when requested), and waiting callers park until the child submission settles.",
+  "sources": [
+   {
+    "id": "sessions",
+    "lines": [
+     134,
+     148
+    ]
+   },
+   {
+    "id": "subagents",
+    "lines": [
+     7,
+     65
+    ]
+   },
+   {
+    "id": "subagents",
+    "lines": [
+     98,
+     113
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     4133,
+     4153
+    ]
+   },
+   {
+    "id": "durable",
+    "lines": [
+     261,
+     261
+    ]
+   },
+   {
+    "id": "durable",
+    "lines": [
+     435,
+     435
+    ]
+   },
+   {
+    "id": "harness",
+    "lines": [
+     676,
+     693
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C40",
+  "status": "source-stated",
+  "text": "Each effective Agent to agent thing defines a peer network: to initiate a message, read answers or stop another session, the main agent needs an effective network at both ends and either a shared network with an open target inbox or Admin at the target, while each newly initiated message grants one return send needing only two live sessions and an unspent grant, and Private sessions default to replies only.",
+  "sources": [
+   {
+    "id": "a2a",
+    "lines": [
+     3,
+     85
+    ]
+   },
+   {
+    "id": "sessions",
+    "lines": [
+     54,
+     75
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     4499,
+     4518
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C41",
+  "status": "source-stated",
+  "text": "Compaction appends a summary entry and retained-context boundary while handoff appends a reset entry and continues the conversation with a note; open workers index committed user and assistant text in server/search.sqlite so people search readable sessions without starting workers while agents search their calling conversation and read bounded quotations directly from its Durable store.",
+  "sources": [
+   {
+    "id": "durable",
+    "lines": [
+     96,
+     96
+    ]
+   },
+   {
+    "id": "durable",
+    "lines": [
+     717,
+     730
+    ]
+   },
+   {
+    "id": "sessions",
+    "lines": [
+     247,
+     251
+    ]
+   },
+   {
+    "id": "sessions",
+    "lines": [
+     272,
+     299
+    ]
+   },
+   {
+    "id": "harness",
+    "lines": [
+     538,
+     547
+    ]
+   },
+   {
+    "id": "harness",
+    "lines": [
+     593,
+     611
+    ]
+   },
+   {
+    "id": "search",
+    "lines": [
+     7,
+     52
+    ]
+   },
+   {
+    "id": "context",
+    "lines": [
+     7,
+     55
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C42",
+  "status": "source-stated",
+  "text": "Apps and views own no authoritative server state: apps are page-level frames selected by address or workspace opensWith, and thingPage mounts target-keyed views only after their reference hold is ready.",
+  "sources": [
+   {
+    "id": "names",
+    "lines": [
+     89,
+     90
+    ]
+   },
+   {
+    "id": "apps",
+    "lines": [
+     5,
+     40
+    ]
+   },
+   {
+    "id": "page",
+    "lines": [
+     67,
+     76
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C43",
+  "status": "source-stated",
+  "text": "Plugins extend the browser UI by replacing component tokens in Components, contributing entries to place and kind registries, and rendering in-place chrome declarations while mounted.",
+  "sources": [
+   {
+    "id": "uiext",
+    "lines": [
+     7,
+     42
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C44",
+  "status": "source-stated",
+  "text": "The base page supplies shared lazy KaTeX, Pele and Shiki engines and highlights code in 64-line viewport blocks so large files avoid full-document DOM spans.",
+  "sources": [
+   {
+    "id": "page",
+    "lines": [
+     39,
+     61
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C45",
+  "status": "source-stated",
+  "text": "The rcarmo/pi-roam-plugins repository packages 34 opt-in plugins as raw TypeScript workspaces with default off, single-word rcarmo.<slug> namespaces, no bundled host packages and on-demand agent guides.",
+  "sources": [
+   {
+    "id": "catreadme",
+    "lines": [
+     3,
+     6
+    ]
+   },
+   {
+    "id": "catreadme",
+    "lines": [
+     42,
+     77
+    ]
+   },
+   {
+    "id": "catrules",
+    "lines": [
+     5,
+     32
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C46",
+  "status": "source-stated",
+  "text": "Catalogue plugins implement host interfaces polymorphically and share typed contracts across plugins: Hydra implements Machine, Steward wraps upstream ModelProvider instances with model whitelists and Auto routing, and Plan, Usage, Steward and Webterm publish shared contracts.",
+  "sources": [
+   {
+    "id": "catreadme",
+    "lines": [
+     56,
+     56
+    ]
+   },
+   {
+    "id": "catreadme",
+    "lines": [
+     63,
+     63
+    ]
+   },
+   {
+    "id": "panes",
+    "lines": [
+     45,
+     45
+    ]
+   },
+   {
+    "id": "shared",
+    "lines": [
+     104,
+     109
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C47",
+  "status": "source-stated",
+  "text": "Catalogue plugins keep system prompt sections and tool schemas static across turns to preserve provider prompt caches, recording mutable state such as Plan updates as conversation entries.",
+  "sources": [
+   {
+    "id": "catrules",
+    "lines": [
+     76,
+     80
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C48",
+  "status": "source-stated",
+  "text": "Across rcarmo/pi-roam-plugins, 25 session side panes, workspace Things, file viewers and native Inbox requests separate live shared state, SHA-256 revision-checked file saves and private local drafts.",
+  "sources": [
+   {
+    "id": "panes",
+    "lines": [
+     3,
+     8
+    ]
+   },
+   {
+    "id": "panes",
+    "lines": [
+     59,
+     80
+    ]
+   },
+   {
+    "id": "shared",
+    "lines": [
+     57,
+     57
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C49",
+  "status": "source-stated",
+  "text": "Opening a pane grants no data access, close tools emit advisory requests (requested: true) that skip dirty or saving tabs, and Send to Agent previews bounded snapshots under independent source Read and conversation Send checks.",
+  "sources": [
+   {
+    "id": "catrules",
+    "lines": [
+     64,
+     68
+    ]
+   },
+   {
+    "id": "panes",
+    "lines": [
+     11,
+     20
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C50",
+  "status": "source-stated",
+  "text": "Catalogue UI surfaces consume host Pi Roam and Elanor controls, semantic tokens and WorkingMark directly, preserve drafts and focus across live theme switches, and gate external writes behind time-limited human review.",
+  "sources": [
+   {
+    "id": "catrules",
+    "lines": [
+     48,
+     58
+    ]
+   },
+   {
+    "id": "design",
+    "lines": [
+     29,
+     45
+    ]
+   },
+   {
+    "id": "panes",
+    "lines": [
+     29,
+     29
+    ]
+   },
+   {
+    "id": "panes",
+    "lines": [
+     47,
+     47
+    ]
+   }
+  ]
+ },
+ {
+  "id": "I1",
+  "status": "inferred",
+  "text": "Serialising workspace writes provides a consistent commit-time authority check at the cost of write concurrency; separate stores for high-rate counters and derived indexes reduce contention on that write path.",
+  "sources": [
+   {
+    "id": "things",
+    "lines": [
+     232,
+     235
+    ]
+   },
+   {
+    "id": "things",
+    "lines": [
+     300,
+     305
+    ]
+   },
+   {
+    "id": "usagereadme",
+    "lines": [
+     45,
+     47
+    ]
+   },
+   {
+    "id": "telemetryreadme",
+    "lines": [
+     39,
+     45
+    ]
+   },
+   {
+    "id": "sessions",
+    "lines": [
+     272,
+     299
+    ]
+   }
+  ]
+ },
+ {
+  "id": "I2",
+  "status": "inferred",
+  "text": "Capability admission removes repeated checks for the admitted object's own members while operations touching another resource still check authority there; plugins add human approval and model-selection policies where role thresholds do not express the decision.",
+  "sources": [
+   {
+    "id": "target",
+    "lines": [
+     70,
+     72
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     10581,
+     10582
+    ]
+   },
+   {
+    "id": "plugins",
+    "lines": [
+     482,
+     485
+    ]
+   },
+   {
+    "id": "harness",
+    "lines": [
+     423,
+     436
+    ]
+   },
+   {
+    "id": "stewardreadme",
+    "lines": [
+     11,
+     19
+    ]
+   },
+   {
+    "id": "panes",
+    "lines": [
+     29,
+     29
+    ]
+   },
+   {
+    "id": "panes",
+    "lines": [
+     45,
+     45
+    ]
+   }
+  ]
+ },
+ {
+  "id": "I3",
+  "status": "inferred",
+  "text": "Each Pi evaluates access with its own role graph and manages its own vault, so integrations crossing that boundary need explicit identity and credential handling; file-defined MCP servers reject static credential headers, requiring a compatible intermediary or another integration where those headers are needed.",
+  "sources": [
+   {
+    "id": "overview",
+    "lines": [
+     14,
+     16
+    ]
+   },
+   {
+    "id": "signin",
+    "lines": [
+     78,
+     79
+    ]
+   },
+   {
+    "id": "secrets",
+    "lines": [
+     20,
+     27
+    ]
+   },
+   {
+    "id": "secrets",
+    "lines": [
+     37,
+     42
+    ]
+   },
+   {
+    "id": "mcp",
+    "lines": [
+     9,
+     19
+    ]
+   },
+   {
+    "id": "mcp",
+    "lines": [
+     149,
+     158
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     2636,
+     2638
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     2651,
+     2655
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     2670,
+     2670
+    ]
+   }
+  ]
+ },
+ {
+  "id": "I4",
+  "status": "inferred",
+  "text": "Separate worker processes give sessions independent execution lifetimes while Durable checkpoints recover committed work, Chord replaces plugin code on running hosts and detached terminal holders preserve shells across ordinary connection loss, adding process, memory and communication overhead.",
+  "sources": [
+   {
+    "id": "readme",
+    "lines": [
+     3,
+     11
+    ]
+   },
+   {
+    "id": "runner",
+    "lines": [
+     9,
+     30
+    ]
+   },
+   {
+    "id": "durable",
+    "lines": [
+     94,
+     99
+    ]
+   },
+   {
+    "id": "harness",
+    "lines": [
+     564,
+     570
+    ]
+   },
+   {
+    "id": "chord",
+    "lines": [
+     4068,
+     4075
+    ]
+   },
+   {
+    "id": "terminals",
+    "lines": [
+     3,
+     6
+    ]
+   },
+   {
+    "id": "pienvproto",
+    "lines": [
+     220,
+     258
+    ]
+   },
+   {
+    "id": "pienvproto",
+    "lines": [
+     295,
+     298
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C51",
+  "status": "source-stated",
+  "text": "Pi Roam rejects HTTP requests whose Host header is neither loopback nor an allowed hostname, and authenticates browsers without HTTP cookies by storing hashed sign-in tokens across owner links, direct-host device links, invites and verified relay identities.",
+  "sources": [
+   {
+    "id": "pubaddr",
+    "lines": [
+     3,
+     22
+    ]
+   },
+   {
+    "id": "signin",
+    "lines": [
+     3,
+     25
+    ]
+   },
+   {
+    "id": "signin",
+    "lines": [
+     54,
+     79
+    ]
+   },
+   {
+    "id": "radius",
+    "lines": [
+     27,
+     30
+    ]
+   },
+   {
+    "id": "radius",
+    "lines": [
+     104,
+     107
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     1776,
+     1788
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     4836,
+     4850
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     4926,
+     4953
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     6531,
+     6531
+    ]
+   },
+   {
+    "id": "hostbridge",
+    "lines": [
+     8,
+     28
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C52",
+  "status": "source-stated",
+  "text": "External service sign-in runs one in-memory attempt per person, verifies public OAuth callbacks by state, origin and path or pasted loopback URLs by state, checks the person, flow and expected destination binding on adoption, and encrypts saved credentials in Secrets' own store with the active vault key.",
+  "sources": [
+   {
+    "id": "auth",
+    "lines": [
+     7,
+     23
+    ]
+   },
+   {
+    "id": "auth",
+    "lines": [
+     28,
+     39
+    ]
+   },
+   {
+    "id": "auth",
+    "lines": [
+     48,
+     68
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     3188,
+     3241
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     6122,
+     6129
+    ]
+   },
+   {
+    "id": "secrets",
+    "lines": [
+     20,
+     21
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C53",
+  "status": "source-stated",
+  "text": "World resolves direct and group role rows along upward walks where nearer group rows only raise direct rows, locks a session Private when its agents hold outside authority without reopening it on withdrawal, deletes expired elevations in store transactions, and returns uniform denied answers.",
+  "sources": [
+   {
+    "id": "target",
+    "lines": [
+     4979,
+     5050
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     5096,
+     5140
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     5169,
+     5174
+    ]
+   },
+   {
+    "id": "things",
+    "lines": [
+     235,
+     263
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C54",
+  "status": "source-stated",
+  "text": "Pi Roam merges plugin sources by key with device policy taking precedence over instance configuration and the app list, checks package compatibility before installation, and rolls out changes to the server, running workers and connected pages in order while requiring a restart for base-file edits.",
+  "sources": [
+   {
+    "id": "plugins",
+    "lines": [
+     40,
+     44
+    ]
+   },
+   {
+    "id": "plugins",
+    "lines": [
+     698,
+     716
+    ]
+   },
+   {
+    "id": "control",
+    "lines": [
+     10,
+     58
+    ]
+   },
+   {
+    "id": "control",
+    "lines": [
+     99,
+     108
+    ]
+   },
+   {
+    "id": "runner",
+    "lines": [
+     19,
+     22
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     9543,
+     9615
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     9686,
+     9787
+    ]
+   },
+   {
+    "id": "page",
+    "lines": [
+     443,
+     456
+    ]
+   },
+   {
+    "id": "chord",
+    "lines": [
+     4038,
+     4088
+    ]
+   },
+   {
+    "id": "chord",
+    "lines": [
+     4112,
+     4119
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C55",
+  "status": "source-stated",
+  "text": "Facet builds refuse duplicate host packages while external catalogue rules forbid listing host packages in dependencies or including .npmrc files and symlinks, and compatibility-preserving cross-host contract changes deploy the dual-version provider before updating consumers.",
+  "sources": [
+   {
+    "id": "plugins",
+    "lines": [
+     150,
+     163
+    ]
+   },
+   {
+    "id": "plugins",
+    "lines": [
+     186,
+     198
+    ]
+   },
+   {
+    "id": "chord",
+    "lines": [
+     4048,
+     4055
+    ]
+   },
+   {
+    "id": "catrules",
+    "lines": [
+     28,
+     31
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C56",
+  "status": "source-stated",
+  "text": "Chord routes client holds to session workers through the server by typed host address without interpreting payload parts (while Pi Roam's session route refuses worker-to-worker holds); relays preserve per-origin call ordering and fence re-admission with a ping and matching pong, eligible references on one consuming host share a wire hold, and providers can expose principal-specific views over a shared local store.",
+  "sources": [
+   {
+    "id": "chord",
+    "lines": [
+     83,
+     162
+    ]
+   },
+   {
+    "id": "chord",
+    "lines": [
+     598,
+     656
+    ]
+   },
+   {
+    "id": "chord",
+    "lines": [
+     1368,
+     1418
+    ]
+   },
+   {
+    "id": "chord",
+    "lines": [
+     1548,
+     1566
+    ]
+   },
+   {
+    "id": "sessions",
+    "lines": [
+     170,
+     171
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C57",
+  "status": "source-stated",
+  "text": "When telemetry is enabled, Durable records submission and task-phase spans with control metadata while failed-phase diagnostics are capped at 500 characters and may hold caller content; optional trace propagation stores opaque carriers in submission and task JSON so reopened tasks can continue the original trace, and Session Info displays timings, cached-input counts and recorded system prompts.",
+  "sources": [
+   {
+    "id": "durable",
+    "lines": [
+     68,
+     93
+    ]
+   },
+   {
+    "id": "debug",
+    "lines": [
+     7,
+     50
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C58",
+  "status": "source-stated",
+  "text": "JSON watches report values, change operations and recoverable failures while derives publish one consistent update per commit, watched list readers pause when their last follower leaves, events deliver lossy messages without replay, and large byte transfers use an explicit chunk protocol with offset-based recovery.",
+  "sources": [
+   {
+    "id": "chord",
+    "lines": [
+     2958,
+     2972
+    ]
+   },
+   {
+    "id": "chord",
+    "lines": [
+     3055,
+     3106
+    ]
+   },
+   {
+    "id": "chord",
+    "lines": [
+     3180,
+     3193
+    ]
+   },
+   {
+    "id": "chord",
+    "lines": [
+     4979,
+     4996
+    ]
+   },
+   {
+    "id": "plugins",
+    "lines": [
+     669,
+     673
+    ]
+   },
+   {
+    "id": "plugins",
+    "lines": [
+     698,
+     699
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C59",
+  "status": "source-stated",
+  "text": "On This device, Node handles ordinary file access by default and uses the local daemon where available while a Unix watchdog cleans up tracked child process groups without a daemon; SSH workers connect through server-prepared targets without receiving Pi-managed keys or passwords (sharing the server's OS user), Radius traffic passes through the server relay, and machine and project MCP files originate HTTPS requests and token exchanges on the location machine.",
+  "sources": [
+   {
+    "id": "target",
+    "lines": [
+     2591,
+     2615
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     2630,
+     2708
+    ]
+   },
+   {
+    "id": "machines",
+    "lines": [
+     93,
+     96
+    ]
+   },
+   {
+    "id": "ssh",
+    "lines": [
+     7,
+     78
+    ]
+   },
+   {
+    "id": "radius",
+    "lines": [
+     17,
+     57
+    ]
+   },
+   {
+    "id": "harness",
+    "lines": [
+     638,
+     657
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C60",
+  "status": "source-stated",
+  "text": "Files checks resolved paths against the caller's current machine access so Read permits workspace-contributed folders and uploads while Use permits every folder the connection can reach; Git inspection runs without a shell or optional locks under a 15-second limit, and port forwarding requires a carrier supplied for the machine kind.",
+  "sources": [
+   {
+    "id": "files",
+    "lines": [
+     24,
+     30
+    ]
+   },
+   {
+    "id": "files",
+    "lines": [
+     86,
+     101
+    ]
+   },
+   {
+    "id": "git",
+    "lines": [
+     25,
+     41
+    ]
+   },
+   {
+    "id": "ports",
+    "lines": [
+     8,
+     28
+    ]
+   },
+   {
+    "id": "ports",
+    "lines": [
+     56,
+     79
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C61",
+  "status": "source-stated",
+  "text": "The server resolves provider credentials and returns request-scoped authorisation in memory; for configurable providers, workers bind each request to the model definition's revision (retrying a stale definition once while route edits clear saved keys), whereas other provider kinds use plain authorisation, and workers send requests directly with optional one-token prompt-cache warming.",
+  "sources": [
+   {
+    "id": "providers",
+    "lines": [
+     88,
+     107
+    ]
+   },
+   {
+    "id": "harness",
+    "lines": [
+     625,
+     639
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     2917,
+     2937
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     3084,
+     3118
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C62",
+  "status": "source-stated",
+  "text": "Configuration can enable backup while Settings can disable an existing backup without enabling one from off; the server and running session workers upload changes independently with two-worker catch-up and per-session stopped-upload states, and restore replaces a new supervised Pi while reapplying sealed first-start records after restart.",
+  "sources": [
+   {
+    "id": "backup",
+    "lines": [
+     7,
+     30
+    ]
+   },
+   {
+    "id": "backup",
+    "lines": [
+     48,
+     96
+    ]
+   },
+   {
+    "id": "secrets",
+    "lines": [
+     48,
+     60
+    ]
+   },
+   {
+    "id": "providers",
+    "lines": [
+     108,
+     110
+    ]
+   },
+   {
+    "id": "ssh",
+    "lines": [
+     73,
+     74
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     6313,
+     6369
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C63",
+  "status": "source-stated",
+  "text": "The server reads followed login-shell variables through a private temporary directory on startup-file changes and runs configured credential commands once per request, keeping the configuration expression without saving the resolved secret.",
+  "sources": [
+   {
+    "id": "shellenv",
+    "lines": [
+     7,
+     41
+    ]
+   },
+   {
+    "id": "providers",
+    "lines": [
+     88,
+     95
+    ]
+   },
+   {
+    "id": "providers",
+    "lines": [
+     114,
+     146
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     3070,
+     3083
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C64",
+  "status": "source-stated",
+  "text": "Enabled model tools use the provider's authorisation through TypedModels to classify inputs and generate images, saving generated images in the conversation machine's uploads folder without replaying interrupted paid image generation after a restart.",
+  "sources": [
+   {
+    "id": "providers",
+    "lines": [
+     104,
+     107
+    ]
+   },
+   {
+    "id": "modeltools",
+    "lines": [
+     10,
+     88
+    ]
+   },
+   {
+    "id": "harness",
+    "lines": [
+     645,
+     646
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C65",
+  "status": "source-stated",
+  "text": "Repeated submission IDs identify the same input; steers normally join the current run after the tool round whereas follow-ups wait in pi.inbox for the next run, and messages addressed to people create display-only chat entries unless @Pi is mentioned, with up to 100 unread chat lines included in the next person-to-agent input.",
+  "sources": [
+   {
+    "id": "durable",
+    "lines": [
+     96,
+     99
+    ]
+   },
+   {
+    "id": "durable",
+    "lines": [
+     129,
+     145
+    ]
+   },
+   {
+    "id": "durable",
+    "lines": [
+     645,
+     660
+    ]
+   },
+   {
+    "id": "sessions",
+    "lines": [
+     60,
+     72
+    ]
+   },
+   {
+    "id": "sessions",
+    "lines": [
+     703,
+     738
+    ]
+   },
+   {
+    "id": "transcript",
+    "lines": [
+     42,
+     49
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C66",
+  "status": "source-stated",
+  "text": "The shared text owner applies each accepted browser batch once in arrival order using stable character identifiers while clients display pending edits locally and reconcile them against committed rows; Markdown comments store character anchors and resolve their quotations from the server at send time, whereas Canvas uses separate keyed texts for text items and keeps cursor motion outside persisted board state.",
+  "sources": [
+   {
+    "id": "target",
+    "lines": [
+     851,
+     926
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     948,
+     960
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     6712,
+     6735
+    ]
+   },
+   {
+    "id": "plugins",
+    "lines": [
+     368,
+     373
+    ]
+   },
+   {
+    "id": "mddocs",
+    "lines": [
+     7,
+     82
+    ]
+   },
+   {
+    "id": "canvas",
+    "lines": [
+     7,
+     114
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C67",
+  "status": "source-stated",
+  "text": "The review service checks machine access on repository reads (requiring Work for agents, and both working folder and repository root within the session's permitted folders under Read alone); review threads keep file, side, line range and quoted text, while a person's new comments stay private until sent and agent comments appear immediately.",
+  "sources": [
+   {
+    "id": "vcs",
+    "lines": [
+     7,
+     105
+    ]
+   },
+   {
+    "id": "files",
+    "lines": [
+     24,
+     30
+    ]
+   },
+   {
+    "id": "files",
+    "lines": [
+     86,
+     101
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C68",
+  "status": "source-stated",
+  "text": "The widget plugin retains HTML versions and executes a selected version in an opaque-origin sandboxed frame without access to Pi Roam's sign-in, Pi browser storage or host DOM (though HTTPS resources may load); Read permits reading and changing shared widget state, Write permits publishing versions, listing frames and executing code in a selected frame, presence is transient, and widget messages require the viewing person's session Send permission.",
+  "sources": [
+   {
+    "id": "widgets",
+    "lines": [
+     7,
+     110
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     6621,
+     6640
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     6672,
+     6697
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C69",
+  "status": "source-stated",
+  "text": "A pi-env connection multiplexes requests, progress events and results by request ID over a duplex byte stream after a token synchronisation line; the daemon gives control replies priority over bulk output, monitors link activity with five-second pings and ends its active execution session on EOF or 30 seconds of silence subject to platform process-cleanup rules, while the client fails outstanding requests without automatic replay and reopens file watchers on the next daemon with overflow.",
+  "sources": [
+   {
+    "id": "pienv",
+    "lines": [
+     1,
+     145
+    ]
+   },
+   {
+    "id": "pienvproto",
+    "lines": [
+     1,
+     84
+    ]
+   },
+   {
+    "id": "pienvproto",
+    "lines": [
+     159,
+     163
+    ]
+   },
+   {
+    "id": "pienvproto",
+    "lines": [
+     295,
+     319
+    ]
+   },
+   {
+    "id": "pienvsem",
+    "lines": [
+     63,
+     92
+    ]
+   },
+   {
+    "id": "pienvagent",
+    "lines": [
+     178,
+     188
+    ]
+   },
+   {
+    "id": "hydraconn",
+    "lines": [
+     13,
+     26
+    ]
+   },
+   {
+    "id": "hydrawrk",
+    "lines": [
+     68,
+     85
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C70",
+  "status": "source-stated",
+  "text": "RemoteExecutionEnv resolves paths and maps errors using the target platform's rules while the daemon performs filesystem operations and commands with feature-negotiated support for multi-write staged files, gitignore-aware directory listings and fuzzy search; separate binary modes provide detached terminal holders retaining 4 MiB of output, nested machine-origin HTTP helpers with per-response credit windows, and outbound Radius relay agents with localhost port forwards.",
+  "sources": [
+   {
+    "id": "pienv",
+    "lines": [
+     8,
+     140
+    ]
+   },
+   {
+    "id": "pienvproto",
+    "lines": [
+     86,
+     334
+    ]
+   },
+   {
+    "id": "pienvhttp",
+    "lines": [
+     1,
+     146
+    ]
+   },
+   {
+    "id": "pienvagent",
+    "lines": [
+     1,
+     248
+    ]
+   },
+   {
+    "id": "pienvsem",
+    "lines": [
+     1,
+     43
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C71",
+  "status": "source-stated",
+  "text": "For pi-env-backed machines, the server shares one connection per machine through the kind's MachineHosts connector while refusing machines held back by ThingBlocks; each session worker obtains an execution environment through MachineEnvs while retaining Work, connecting directly over SSH with server-prepared targets or routing Radius channels through a server relay that follows Work, without sending stored SSH credentials or the Radius bearer to the worker.",
+  "sources": [
+   {
+    "id": "machines",
+    "lines": [
+     34,
+     43
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     2556,
+     2631
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     2695,
+     2708
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     2726,
+     2732
+    ]
+   },
+   {
+    "id": "radius",
+    "lines": [
+     55,
+     56
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C72",
+  "status": "source-stated",
+  "text": "Hydra supplies server and worker machine implementations through pi-env's custom transport: the server connector reaches the local parent directly, whereas a worker holds a workspace-scoped target and requests a new single-use Unix socket for each connection start; the broker checks authority and pairing generation before connecting, unlinks the socket on first connection, writes the machine slot and relays the stream without handing the worker the controller socket, peer key or a reusable ticket (enforcing Work and pairing for plugin channels instead of an OS boundary against processes sharing the Pi service account).",
+  "sources": [
+   {
+    "id": "hydrareadme",
+    "lines": [
+     1,
+     47
+    ]
+   },
+   {
+    "id": "hydratools",
+    "lines": [
+     76,
+     79
+    ]
+   },
+   {
+    "id": "hydraconn",
+    "lines": [
+     13,
+     47
+    ]
+   },
+   {
+    "id": "hydrabrk",
+    "lines": [
+     9,
+     195
+    ]
+   },
+   {
+    "id": "hydrawrk",
+    "lines": [
+     36,
+     136
+    ]
+   },
+   {
+    "id": "hydrawrk",
+    "lines": [
+     183,
+     230
+    ]
+   },
+   {
+    "id": "hydrasrv",
+    "lines": [
+     93,
+     103
+    ]
+   },
+   {
+    "id": "hydrasrv",
+    "lines": [
+     284,
+     290
+    ]
+   },
+   {
+    "id": "hydrasrv",
+    "lines": [
+     322,
+     380
+    ]
+   },
+   {
+    "id": "hydratrans",
+    "lines": [
+     7,
+     38
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C73",
+  "status": "source-stated",
+  "text": "Experimental Steward delegates an approved provider through separate direct and routed model selections while the server rechecks the recorded approval; the calling worker forwards a bounded transcript without provider credentials or headers, a locally authenticated temporary worker runs the trusted adapter only after Steward verifies that no other provider is usable there, and masking contracts admit server code only.",
+  "sources": [
+   {
+    "id": "stewardreadme",
+    "lines": [
+     1,
+     64
+    ]
+   },
+   {
+    "id": "stewardwrk",
+    "lines": [
+     1,
+     150
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C74",
+  "status": "source-stated",
+  "text": "Usage retains daily totals for 30 days in a dedicated SQLite ledger while Telemetry keeps a separate WAL export queue and deduplication records, evicting the oldest batches above 10 MiB; hardware sampling runs in memory only while an owner has a visible foreground pane and clears its history when the final viewer leaves.",
+  "sources": [
+   {
+    "id": "usagereadme",
+    "lines": [
+     7,
+     68
+    ]
+   },
+   {
+    "id": "telemetryreadme",
+    "lines": [
+     7,
+     65
+    ]
+   },
+   {
+    "id": "panes",
+    "lines": [
+     61,
+     63
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C75",
+  "status": "source-stated",
+  "text": "A session worker with Read can propose a Gitea comment without posting it while the server retains up to four proposals per session for ten minutes; a Pi owner with session Read and Send reviews the literal text, and the server checks the account, repository and item again before posting once without automatic retry, while Hydra provisioning separately requires owner approval through the Inbox.",
+  "sources": [
+   {
+    "id": "giteareadme",
+    "lines": [
+     79,
+     87
+    ]
+   },
+   {
+    "id": "giteacomm",
+    "lines": [
+     29,
+     145
+    ]
+   },
+   {
+    "id": "giteacomm",
+    "lines": [
+     170,
+     271
+    ]
+   },
+   {
+    "id": "hydrareadme",
+    "lines": [
+     39,
+     47
+    ]
+   },
+   {
+    "id": "panes",
+    "lines": [
+     29,
+     29
+    ]
+   },
+   {
+    "id": "panes",
+    "lines": [
+     40,
+     40
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C76",
+  "status": "source-stated",
+  "text": "Plan stores its checklist in a session-scoped Durable document and leaves system instructions static: before a model request it appends and mirrors a checklist snapshot when an adopted plan has no visible contribution or differs from the latest visible one, and a human Save and send commits the checked checklist and input admission together.",
+  "sources": [
+   {
+    "id": "planreadme",
+    "lines": [
+     19,
+     28
+    ]
+   },
+   {
+    "id": "planreadme",
+    "lines": [
+     56,
+     90
+    ]
+   },
+   {
+    "id": "planwrk",
+    "lines": [
+     88,
+     122
+    ]
+   },
+   {
+    "id": "planwrk",
+    "lines": [
+     540,
+     612
+    ]
+   },
+   {
+    "id": "planwrk",
+    "lines": [
+     764,
+     808
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C77",
+  "status": "source-stated",
+  "text": "Pi Roam sets separate per-operation deadlines, defaults and flow-control thresholds for admission, worker startup, script execution, collaborative artefacts and remote transfers: a Code Mode VM has a 64 MiB heap limit without a separate CPU cap, unwindowed command output slows the producer above 4 MiB of unsent data while each kept terminal retains its last 4 MiB independently, HTTP responses use a per-response credit window without a body duration cap, and nested tool-call depth is uncapped.",
+  "sources": [
+   {
+    "id": "signin",
+    "lines": [
+     55,
+     59
+    ]
+   },
+   {
+    "id": "auth",
+    "lines": [
+     12,
+     14
+    ]
+   },
+   {
+    "id": "auth",
+    "lines": [
+     50,
+     57
+    ]
+   },
+   {
+    "id": "chord",
+    "lines": [
+     297,
+     304
+    ]
+   },
+   {
+    "id": "chord",
+    "lines": [
+     1368,
+     1418
+    ]
+   },
+   {
+    "id": "chord",
+    "lines": [
+     4068,
+     4069
+    ]
+   },
+   {
+    "id": "runner",
+    "lines": [
+     9,
+     30
+    ]
+   },
+   {
+    "id": "durable",
+    "lines": [
+     265,
+     265
+    ]
+   },
+   {
+    "id": "durable",
+    "lines": [
+     341,
+     341
+    ]
+   },
+   {
+    "id": "durable",
+    "lines": [
+     396,
+     396
+    ]
+   },
+   {
+    "id": "harness",
+    "lines": [
+     248,
+     252
+    ]
+   },
+   {
+    "id": "harness",
+    "lines": [
+     564,
+     572
+    ]
+   },
+   {
+    "id": "harnessreadme",
+    "lines": [
+     16,
+     20
+    ]
+   },
+   {
+    "id": "codingtools",
+    "lines": [
+     14,
+     16
+    ]
+   },
+   {
+    "id": "codingtools",
+    "lines": [
+     42,
+     45
+    ]
+   },
+   {
+    "id": "providers",
+    "lines": [
+     99,
+     103
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     3094,
+     3116
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     6716,
+     6719
+    ]
+   },
+   {
+    "id": "pienvproto",
+    "lines": [
+     29,
+     84
+    ]
+   },
+   {
+    "id": "pienvproto",
+    "lines": [
+     159,
+     163
+    ]
+   },
+   {
+    "id": "pienvproto",
+    "lines": [
+     220,
+     258
+    ]
+   },
+   {
+    "id": "pienvproto",
+    "lines": [
+     295,
+     298
+    ]
+   },
+   {
+    "id": "terminals",
+    "lines": [
+     84,
+     87
+    ]
+   },
+   {
+    "id": "pienvhttp",
+    "lines": [
+     56,
+     94
+    ]
+   },
+   {
+    "id": "canvas",
+    "lines": [
+     92,
+     99
+    ]
+   },
+   {
+    "id": "widgets",
+    "lines": [
+     42,
+     47
+    ]
+   },
+   {
+    "id": "widgets",
+    "lines": [
+     100,
+     105
+    ]
+   },
+   {
+    "id": "git",
+    "lines": [
+     25,
+     41
+    ]
+   },
+   {
+    "id": "vcs",
+    "lines": [
+     100,
+     105
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C78",
+  "status": "source-stated",
+  "text": "Recovery depends on the operation's contract: ThingsStore retries persisted lifecycle jobs whose handlers must tolerate repetition, Durable respects tool replay declarations and preserves committed waits while replay-safe tools with external effects still need their own idempotency keys, pi-env reports lost operations without resending them while reopening file watchers with overflow, Chord waits for pong on route re-admission after denial, shared-text clients do not repeat unknown-outcome batches after membership expiry, and configured model providers reject stale definitions while external sign-in credentials are consumed once.",
+  "sources": [
+   {
+    "id": "things",
+    "lines": [
+     232,
+     246
+    ]
+   },
+   {
+    "id": "things",
+    "lines": [
+     300,
+     305
+    ]
+   },
+   {
+    "id": "chord",
+    "lines": [
+     598,
+     656
+    ]
+   },
+   {
+    "id": "durable",
+    "lines": [
+     265,
+     265
+    ]
+   },
+   {
+    "id": "durable",
+    "lines": [
+     341,
+     341
+    ]
+   },
+   {
+    "id": "durable",
+    "lines": [
+     391,
+     436
+    ]
+   },
+   {
+    "id": "harness",
+    "lines": [
+     625,
+     639
+    ]
+   },
+   {
+    "id": "pienvproto",
+    "lines": [
+     72,
+     84
+    ]
+   },
+   {
+    "id": "pienvproto",
+    "lines": [
+     220,
+     258
+    ]
+   },
+   {
+    "id": "pienvproto",
+    "lines": [
+     295,
+     298
+    ]
+   },
+   {
+    "id": "pienvhttp",
+    "lines": [
+     126,
+     136
+    ]
+   },
+   {
+    "id": "pienvsem",
+    "lines": [
+     90,
+     92
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     905,
+     919
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     2917,
+     2937
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     3209,
+     3220
+    ]
+   },
+   {
+    "id": "sessions",
+    "lines": [
+     290,
+     302
+    ]
+   },
+   {
+    "id": "planwrk",
+    "lines": [
+     110,
+     115
+    ]
+   },
+   {
+    "id": "planwrk",
+    "lines": [
+     566,
+     605
+    ]
+   },
+   {
+    "id": "giteareadme",
+    "lines": [
+     79,
+     81
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C79",
+  "status": "source-stated",
+  "text": "Rollouts, schema upgrades and restores use separate compatibility guards: Apply orders server, worker and page rollouts (marking incomplete deliveries owed, with a dual-version provider followed by consumer updates avoiding a cross-host compatibility gap), Chord marks an object broken when a stored definition changed without a version increment (with no automatic pre-migration restore point), vault migrations retain prior keys so backups taken during migration may need both keys, and backup catch-up retries two cold workers at a time (stopping with catch_up_failed after seven days) while restore-carry-overs reapplies the new Pi's browser sign-ins, vault, Global logins and SSH hosts over restored data.",
+  "sources": [
+   {
+    "id": "chord",
+    "lines": [
+     4048,
+     4074
+    ]
+   },
+   {
+    "id": "data",
+    "lines": [
+     3,
+     8
+    ]
+   },
+   {
+    "id": "plugins",
+    "lines": [
+     617,
+     621
+    ]
+   },
+   {
+    "id": "providers",
+    "lines": [
+     108,
+     110
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     6327,
+     6336
+    ]
+   },
+   {
+    "id": "target",
+    "lines": [
+     9608,
+     9615
+    ]
+   },
+   {
+    "id": "ssh",
+    "lines": [
+     73,
+     74
+    ]
+   },
+   {
+    "id": "secrets",
+    "lines": [
+     10,
+     62
+    ]
+   },
+   {
+    "id": "backup",
+    "lines": [
+     17,
+     115
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C80",
+  "status": "source-stated",
+  "text": "Hydra implements the Machine interface and permits device-policy restrictions: creating a Hydra machine requires a Pi owner authorised to create the kind at that workspace, while invitations and revocation additionally require the machine's pair permission; the server integrates the machine's connection, status and deletion lifecycle with MachineKeeper, and the worker registers a harness contribution and execution environment.",
+  "sources": [
+   {
+    "id": "machines",
+    "lines": [
+     10,
+     32
+    ]
+   },
+   {
+    "id": "hydracontract",
+    "lines": [
+     29,
+     54
+    ]
+   },
+   {
+    "id": "hydrasrv",
+    "lines": [
+     63,
+     84
+    ]
+   },
+   {
+    "id": "hydrasrv",
+    "lines": [
+     214,
+     290
+    ]
+   },
+   {
+    "id": "hydragrants",
+    "lines": [
+     7,
+     11
+    ]
+   },
+   {
+    "id": "hydragrants",
+    "lines": [
+     64,
+     86
+    ]
+   },
+   {
+    "id": "hydrawrk",
+    "lines": [
+     136,
+     230
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C81",
+  "status": "source-stated",
+  "text": "The Pi server and Hydra parent share a trusted operating-system account while the parent admits authenticated Iroh connections under separate handshake and admission limits and periodically sweeps active pairings; on a Linux guest, the link service holds the identity under a separate account while a private systemd socket starts each execution stream under a non-root account where the wrapper validates the account and 32-hex protocol token before starting pi-env.",
+  "sources": [
+   {
+    "id": "hydrareadme",
+    "lines": [
+     1,
+     34
+    ]
+   },
+   {
+    "id": "hydratools",
+    "lines": [
+     1,
+     112
+    ]
+   },
+   {
+    "id": "hydrasup",
+    "lines": [
+     18,
+     129
+    ]
+   },
+   {
+    "id": "hydragrants",
+    "lines": [
+     10,
+     41
+    ]
+   },
+   {
+    "id": "hydrasvc",
+    "lines": [
+     1,
+     25
+    ]
+   },
+   {
+    "id": "hydrasock",
+    "lines": [
+     1,
+     12
+    ]
+   },
+   {
+    "id": "hydraenvsvc",
+    "lines": [
+     1,
+     19
+    ]
+   },
+   {
+    "id": "hydrarunenv",
+    "lines": [
+     1,
+     17
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C82",
+  "status": "source-stated",
+  "text": "Manual pairing publishes a ten-minute single-use invitation under the slot lock; agent-assisted provisioning requires owner approval in Inbox, rechecks the reviewed destination and creates a durable provisioning lease before delivery (passing a handoff profile's script separately from its installation block), never automatically repeats an uncertain dispatch, and checks the resulting peer pin before reporting success.",
+  "sources": [
+   {
+    "id": "hydrareadme",
+    "lines": [
+     21,
+     75
+    ]
+   },
+   {
+    "id": "hydratools",
+    "lines": [
+     27,
+     47
+    ]
+   },
+   {
+    "id": "hydratools",
+    "lines": [
+     74,
+     86
+    ]
+   },
+   {
+    "id": "hydrainvite",
+    "lines": [
+     56,
+     292
+    ]
+   },
+   {
+    "id": "hydraprov",
+    "lines": [
+     48,
+     412
+    ]
+   },
+   {
+    "id": "hydrahoff",
+    "lines": [
+     22,
+     261
+    ]
+   }
+  ]
+ },
+ {
+  "id": "C83",
+  "status": "source-stated",
+  "text": "Non-hexadecimal requests on the parent socket return the current path, enrolment counters or link history without starting pi-env; history readers share queries and discard cached reports when a generation check detects a changed pairing, while owner revocation verifies the observed pairing, durably removes pending invitations, rechecks authority and generation before removing the peer and its history, and then closes worker channels and resets the server connection.",
+  "sources": [
+   {
+    "id": "hydratools",
+    "lines": [
+     82,
+     115
+    ]
+   },
+   {
+    "id": "hydrametrics",
+    "lines": [
+     56,
+     208
+    ]
+   },
+   {
+    "id": "hydragrants",
+    "lines": [
+     89,
+     123
+    ]
+   },
+   {
+    "id": "hydragrants",
+    "lines": [
+     140,
+     176
+    ]
+   },
+   {
+    "id": "hydrasrv",
+    "lines": [
+     63,
+     84
+    ]
+   },
+   {
+    "id": "hydrasrv",
+    "lines": [
+     105,
+     115
+    ]
+   },
+   {
+    "id": "hydrasrv",
+    "lines": [
+     239,
+     263
+    ]
+   },
+   {
+    "id": "hydrasrv",
+    "lines": [
+     292,
+     321
+    ]
+   },
+   {
+    "id": "hydrawrk",
+    "lines": [
+     140,
+     178
+    ]
+   }
+  ]
+ }
+]

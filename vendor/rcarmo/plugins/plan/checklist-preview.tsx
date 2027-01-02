@@ -15,12 +15,21 @@ export type ChecklistPreviewProps = {
 	readonly progress: string;
 	readonly sections: readonly ChecklistSection[];
 	readonly statusLabels: Readonly<Record<ChecklistStatus, string>>;
-	readonly omitted?: string | undefined;
+	readonly omittedBefore?: string | undefined;
+	readonly omittedAfter?: string | undefined;
 	readonly action?: ReactNode;
 };
 
 /** A read-only checklist. The caller supplies the labels, progress, visible steps and optional action. */
-export function ChecklistPreview({ title, progress, sections, statusLabels, omitted, action }: ChecklistPreviewProps) {
+export function ChecklistPreview({
+	title,
+	progress,
+	sections,
+	statusLabels,
+	omittedBefore,
+	omittedAfter,
+	action,
+}: ChecklistPreviewProps) {
 	const titleId = useId();
 	return (
 		<section aria-labelledby={titleId} className={styles.card} data-checklist-preview="">
@@ -31,7 +40,7 @@ export function ChecklistPreview({ title, progress, sections, statusLabels, omit
 				<span className={styles.count}>{progress}</span>
 				{action ? <div className={styles.action}>{action}</div> : null}
 			</header>
-			{omitted ? <p className={styles.count}>{omitted}</p> : null}
+			{omittedBefore ? <p className={styles.count}>{omittedBefore}</p> : null}
 			{sections.map(({ id, heading, steps }) => (
 				<div key={id}>
 					{heading ? <h4 className={styles.heading}>{heading}</h4> : null}
@@ -55,6 +64,7 @@ export function ChecklistPreview({ title, progress, sections, statusLabels, omit
 					</ul>
 				</div>
 			))}
+			{omittedAfter ? <p className={styles.count}>{omittedAfter}</p> : null}
 		</section>
 	);
 }

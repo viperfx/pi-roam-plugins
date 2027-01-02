@@ -20,16 +20,23 @@ import {
 	fetchCodexSubscriptionUsage,
 	fetchDeepSeekUsage,
 	fetchGitHubCopilotSubscriptionUsage,
+	fetchMiniMaxSubscriptionUsage,
 	fetchMistralSubscriptionUsage,
 	fetchMoonshotUsage,
 	fetchOpenCodeGoSubscriptionUsage,
 	fetchOpenRouterUsage,
 	fetchRadiusUsage,
 	fetchXaiSubscriptionUsage,
+	fetchZaiCodingPlanUsage,
 } from "../adapters.ts";
 import { estimatedTimeToHitLimitSeconds, RailPanelPreference, usageWindowTiming } from "../contract.ts";
-import { createSubscriptionService } from "../service.ts";
-import { SubscriptionAccessError, selectSummaryWindow } from "../window-math.ts";
+import { createSubscriptionService, defaultRedact } from "../service.ts";
+import {
+	isExhaustedWindow,
+	SubscriptionAccessError,
+	SubscriptionUsageError,
+	selectSummaryWindow,
+} from "../window-math.ts";
 
 const preferencesStub = defineFacet((host) => {
 	host.serve(Preferences, {
@@ -395,6 +402,32 @@ it("uses inline Codex details without supplementary reads and skips unsafe accou
 	assert.equal(calls, 2);
 });
 
+it("requires a fresh Steward grant for each supplementary billing request", async () => {
+	let queries = 0;
+	let granted = true;
+	const service = createSubscriptionService({
+		billingDetails: true,
+		listAccounts: async () => [
+			{
+				providerId: "fixture" as ProviderId,
+				provider: "openai-codex",
+				accountName: "Fixture",
+				accountId: "account-123",
+				token: "fixture",
+				verifyDelegation: async () => granted,
+			},
+		],
+		fetcher: async () => {
+			queries++;
+			granted = false;
+			return jsonResponse(CODEX_BILLING);
+		},
+	});
+	const result = await service();
+	assert.equal(queries, 1);
+	assert.equal(result.length, 0);
+});
+
 it("discards all optional Codex readings if the credential changes before publication", async () => {
 	let account = "account-123";
 	const started = Promise.withResolvers<void>();
@@ -493,6 +526,358 @@ it("reads Mistral API and Vibe allowances independently on the same key-authenti
 		fetchMistralSubscriptionUsage("fixture-key", async () => jsonResponse({}, 403)),
 		SubscriptionAccessError,
 	);
+});
+
+it("reads the MiniMax M Plan windows by region, and refusals MiniMax sends with HTTP 200", async () => {
+	// The example response of MiniMax's M Plan usage documentation.
+	const general = {
+		model_name: "general",
+		current_interval_used_percent: "8%",
+		current_interval_total_percent: "100%",
+		current_interval_status: 1,
+		end_time: 1796731215319,
+		remains_time: 1553506,
+		current_weekly_used_percent: "19%",
+		current_weekly_total_percent: "100%",
+		current_weekly_status: 1,
+		weekly_end_time: 1797274352477,
+		weekly_remains_time: 544690664,
+	};
+	const read = (plan: object, region?: "global" | "cn") =>
+		fetchMiniMaxSubscriptionUsage(
+			"fixture-key",
+			async (url, init) => {
+				const host = region === "cn" ? "api.minimax.cn" : "api.minimax.io";
+				assert.equal(url, `https://${host}/backend/account/token_plan/remains_percent`);
+				assert.equal(new Headers(init.headers).get("Authorization"), "Bearer fixture-key");
+				return jsonResponse({ model_remains: [{ ...general, ...plan }], base_resp: { status_code: 0 } });
+			},
+			region,
+		);
+	const rounded = await read({ current_interval_used_percent: "100%", current_weekly_used_percent: "100%" });
+	assert.equal(rounded.limitReached, false);
+	assert.deepEqual(
+		rounded.windows.map((window) => [window.usedPercent, window.limitReached]),
+		[
+			[100, false],
+			[100, false],
+		],
+	);
+	assert.ok(rounded.windows.every((window) => !isExhaustedWindow(window, new Date(general.end_time - 1000))));
+
+	for (const region of [undefined, "cn"] as const) {
+		const usage = await read({}, region);
+		assert.equal(usage.limitReached, false);
+		assert.deepEqual(usage.windows, [
+			{
+				limitName: "M Plan",
+				meteredFeature: null,
+				usedPercent: 8,
+				limitReached: false,
+				durationSeconds: 18_000,
+				resetsAt: new Date(general.end_time).toISOString(),
+				kind: "secondary",
+			},
+			{
+				limitName: "M Plan",
+				meteredFeature: null,
+				usedPercent: 19,
+				limitReached: false,
+				durationSeconds: 604_800,
+				resetsAt: new Date(general.weekly_end_time).toISOString(),
+				kind: "primary",
+			},
+		]);
+	}
+
+	const scale = await read({
+		current_interval_status: 3,
+		current_weekly_used_percent: "100%",
+		current_weekly_status: 2,
+	});
+	assert.deepEqual(
+		scale.windows.map((w) => [w.durationSeconds, w.kind, w.limitReached]),
+		[[604_800, "primary", true]],
+		"Scale has a weekly limit only",
+	);
+	assert.equal(scale.limitReached, true);
+
+	const fiveHoursGone = await read({ current_interval_used_percent: "100%", current_interval_status: 2 });
+	assert.equal(fiveHoursGone.windows[0]?.limitReached, true);
+	assert.equal(fiveHoursGone.limitReached, false, "models on the weekly limit still run");
+
+	// M4 counts towards the weekly limit only: the summary must not show the untouched 5-hour window.
+	const end = Date.parse("2027-01-08T00:00:00Z");
+	const m4 = await read({
+		current_interval_used_percent: "0%",
+		current_weekly_used_percent: "20%",
+		weekly_end_time: end,
+	});
+	assert.equal(selectSummaryWindow(m4.windows, new Date(end - 2 * 86_400_000))?.usedPercent, 20);
+
+	const unused = await read({ current_interval_used_percent: "0%", end_time: 0 });
+	assert.equal(unused.windows[0]?.resetsAt, null);
+	for (const invalid of [
+		{ current_weekly_used_percent: null },
+		{ end_time: -1 },
+		{ weekly_end_time: -1 },
+		{ current_interval_total_percent: "0%" },
+		{ current_interval_total_percent: `${"9".repeat(310)}%` },
+		{ current_interval_used_percent: `${"9".repeat(308)}%`, current_interval_total_percent: "1%" },
+	]) {
+		await assert.rejects(read(invalid), /unrecognized/);
+	}
+
+	const answer = (body: object) => fetchMiniMaxSubscriptionUsage("fixture-key", async () => jsonResponse(body));
+	for (const status_code of [1016, 1003]) {
+		await assert.rejects(answer({ base_resp: { status_code } }), SubscriptionAccessError);
+	}
+	for (const status_code of [1000, -1]) {
+		await assert.rejects(answer({ base_resp: { status_code } }), new RegExp(`code ${status_code}`));
+	}
+	await assert.rejects(answer({ base_resp: { status_code: 0 }, model_remains: [] }), /unrecognized/);
+});
+
+// Synthetic quota rows following the shapes documented by the ZCode client.
+const ZAI_FIVE_HOURS = { type: "TOKENS_LIMIT", unit: 3, number: 5, percentage: 15, nextResetTime: 1796731215319 };
+const ZAI_WEEK = { type: "TOKENS_LIMIT", unit: 6, percentage: 53, nextResetTime: 1797274352477 };
+const ZAI_TOOLS = {
+	type: "TIME_LIMIT",
+	unit: 5,
+	number: 1,
+	usage: 1000,
+	currentValue: 128,
+	remaining: 872,
+	usageDetails: [{ modelCode: "fixture-search", usage: 100 }],
+};
+const ZAI_KEY = "  id.secret\n";
+const zaiPayload = (limits: unknown[], level: string | null = "  PRO  ", code = 0) => ({
+	code,
+	msg: "ok",
+	success: true,
+	data: { level, limits },
+});
+const readZai = (limits: unknown[], level?: string | null) =>
+	fetchZaiCodingPlanUsage(ZAI_KEY, async () => jsonResponse(zaiPayload(limits, level)));
+
+it("reads the Z.AI GLM Coding Plan by region using the trimmed raw key", async () => {
+	for (const [region, host, code] of [
+		[undefined, "api.z.ai", 200],
+		["cn", "open.bigmodel.cn", 0],
+	] as const) {
+		const calls: [string, RequestInit][] = [];
+		const usage = await fetchZaiCodingPlanUsage(
+			ZAI_KEY,
+			async (url, init) => {
+				calls.push([url, init]);
+				return jsonResponse(
+					zaiPayload(
+						[
+							null,
+							{ type: "NEW_LIMIT", metadata: "fixture" },
+							ZAI_WEEK,
+							{ ...ZAI_TOOLS, unit: 6, usage: 99 },
+							{ ...ZAI_TOOLS, number: undefined, usage: 99 },
+							ZAI_TOOLS,
+							ZAI_FIVE_HOURS,
+						],
+						undefined,
+						code,
+					),
+				);
+			},
+			region,
+		);
+		assert.equal(calls.length, 1);
+		const [url, init] = calls[0]!;
+		assert.equal(url, `https://${host}/api/monitor/usage/quota/limit`);
+		assert.deepEqual(init.headers, { Authorization: "id.secret", Accept: "application/json" });
+		assert.equal(init.redirect, "error");
+		assert.equal(usage.plan, "GLM Coding Pro");
+		assert.equal(usage.limitReached, null);
+		assert.deepEqual(usage.details, [{ label: "Tool calls this month", value: "128 of 1000" }]);
+		assert.deepEqual(usage.windows, [
+			{
+				limitName: "GLM Coding Plan",
+				meteredFeature: null,
+				usedPercent: 15,
+				limitReached: false,
+				durationSeconds: 18_000,
+				resetsAt: new Date(ZAI_FIVE_HOURS.nextResetTime).toISOString(),
+				kind: "primary",
+			},
+			{
+				limitName: "GLM Coding Plan",
+				meteredFeature: null,
+				usedPercent: 53,
+				limitReached: false,
+				durationSeconds: 604_800,
+				resetsAt: new Date(ZAI_WEEK.nextResetTime).toISOString(),
+				kind: "secondary",
+			},
+		]);
+	}
+	await assert.rejects(
+		fetchZaiCodingPlanUsage("  \n", async () => assert.fail("must not fetch")),
+		SubscriptionAccessError,
+	);
+});
+
+it("treats rounded Z.AI 100% as unconfirmed and promotes the weekly window only for an earlier forecast", async () => {
+	const at = new Date("2026-12-08T08:00:00Z");
+	const afterHours = (hours: number) => +at + hours * 3600_000;
+	const five = { ...ZAI_FIVE_HOURS, percentage: 100, nextResetTime: afterHours(2) };
+	const week = { ...ZAI_WEEK, percentage: 100, nextResetTime: afterHours(24) };
+	const rounded = await readZai([five, week]);
+	assert.equal(rounded.limitReached, null);
+	assert.equal(rounded.windows.length, 2);
+	for (const reported of rounded.windows) {
+		assert.equal(reported.usedPercent, 100);
+		assert.equal(reported.limitReached, false);
+		assert.equal(isExhaustedWindow(reported, at), false);
+		const timing = usageWindowTiming(reported, at);
+		assert.equal(timing.state, "active");
+		assert.equal(estimatedTimeToHitLimitSeconds({ reported, timing }), Infinity);
+	}
+	const retained = await readZai([five, { ...week, percentage: 20 }]);
+	assert.equal(selectSummaryWindow(retained.windows, at), retained.windows[0]);
+	const promoted = await readZai([
+		{ ...five, percentage: 95 },
+		{ ...week, percentage: 99.99 },
+	]);
+	assert.equal(selectSummaryWindow(promoted.windows, at), promoted.windows[1]);
+});
+
+it("accepts individual Z.AI credit windows and leaves invalid optional tool counts out", async () => {
+	const five = { ...ZAI_FIVE_HOURS, type: "CREDIT_LIMIT", nextResetTime: undefined };
+	const lite = await readZai([five], null);
+	assert.equal(lite.plan, null);
+	assert.deepEqual(
+		lite.windows.map((w) => [w.durationSeconds, w.kind, w.limitReached, w.resetsAt]),
+		[[18_000, "primary", false, null]],
+	);
+	const weekly = await readZai([{ ...ZAI_WEEK, number: 1, nextResetTime: 0 }], " GLM Coding Max ");
+	assert.equal(weekly.plan, "GLM Coding Max");
+	assert.deepEqual(
+		weekly.windows.map((w) => [w.durationSeconds, w.kind, w.resetsAt]),
+		[[604_800, "primary", null]],
+	);
+	const fallback = await readZai([five, { ...ZAI_TOOLS, currentValue: undefined }]);
+	assert.deepEqual(fallback.details, [{ label: "Tool calls this month", value: "128 of 1000" }]);
+	for (const invalid of [
+		{ unit: undefined },
+		{ unit: 6 },
+		{ number: 2 },
+		{ usage: "1000" },
+		{ usage: -1 },
+		{ currentValue: -1 },
+		{ currentValue: undefined, remaining: 1001 },
+	]) {
+		const usage = await readZai([five, { ...ZAI_TOOLS, ...invalid }]);
+		assert.equal(usage.details, undefined);
+		assert.equal(usage.windows.length, 1);
+	}
+});
+
+it("rejects malformed matched Z.AI prompt rows and treats a missing plan as refusal", async () => {
+	for (const malformed of [
+		{ percentage: -1 },
+		{ percentage: "15%" },
+		{ nextResetTime: -1 },
+		{ nextResetTime: 9e15 },
+	]) {
+		await assert.rejects(readZai([ZAI_WEEK, { ...ZAI_FIVE_HOURS, ...malformed }]), /unrecognized/);
+	}
+	await assert.rejects(readZai([ZAI_FIVE_HOURS, { ...ZAI_WEEK, percentage: undefined }]), /unrecognized/);
+	await assert.rejects(readZai([ZAI_TOOLS]), SubscriptionAccessError);
+	await assert.rejects(
+		readZai([
+			{ ...ZAI_FIVE_HOURS, number: 4 },
+			{ ...ZAI_WEEK, number: 2 },
+		]),
+		SubscriptionAccessError,
+	);
+});
+
+const ZAI_REFUSALS: { status?: number; body: unknown; error: RegExp }[] = [
+	{ status: 401, body: { message: "Authorization: id.secret" }, error: /rejected the credentials/ },
+	{ status: 403, body: { message: "Authorization: id.secret" }, error: /did not grant/ },
+	...[401, 1001, 1002, 1003, 1004, 1006].map((code) => ({ body: { code }, error: /rejected the credentials/ })),
+	{ body: { code: 403 }, error: /no GLM Coding Plan/ },
+	{ body: { code: 1309, success: false }, error: /no GLM Coding Plan/ },
+	{ body: { code: 500, success: false, msg: "当前用户不存在coding plan" }, error: /no GLM Coding Plan/ },
+	{
+		body: { code: 500, success: false, message: "Coding plan expired: Authorization: id.secret" },
+		error: /no GLM Coding Plan/,
+	},
+	{ body: zaiPayload([]), error: /no GLM Coding Plan/ },
+];
+
+it("classifies Z.AI HTTP and business refusals without exposing vendor error text", async () => {
+	for (const { status, body, error } of ZAI_REFUSALS) {
+		await assert.rejects(
+			fetchZaiCodingPlanUsage(ZAI_KEY, async () => jsonResponse(body, status, { "Retry-After": "20" })),
+			(err) =>
+				err instanceof SubscriptionAccessError &&
+				err.retryAfterSeconds === 20 &&
+				error.test(err.message) &&
+				!err.message.includes("id.secret"),
+		);
+	}
+	for (const [code, success] of [
+		[500, false],
+		[200, false],
+		[0, false],
+	] as const) {
+		await assert.rejects(
+			fetchZaiCodingPlanUsage(ZAI_KEY, async () => jsonResponse({ code, success, msg: "boom id.secret" })),
+			(err) =>
+				err instanceof SubscriptionUsageError &&
+				!(err instanceof SubscriptionAccessError) &&
+				err.message === `Z.AI usage is unavailable (code ${code}). Try again later.`,
+		);
+	}
+});
+
+it("retains readings on transient Z.AI failures but clears them on each confirmed refusal", async () => {
+	let now = 0;
+	let reply = () => jsonResponse(zaiPayload([ZAI_FIVE_HOURS]));
+	const poll = createSubscriptionService({
+		now: () => now,
+		listAccounts: async () => [
+			{ providerId: "fixture" as ProviderId, provider: "zai", accountName: "Fixture", token: ZAI_KEY },
+		],
+		fetcher: async () => reply(),
+	});
+	const refresh = async (next: () => Response) => {
+		reply = next;
+		now += 16_000;
+		const [row] = await poll(undefined, true);
+		assert.ok(row);
+		assert.doesNotMatch(JSON.stringify(row), /id\.secret|Authorization|boom/);
+		return row;
+	};
+	const transient = () => jsonResponse({ code: 500, success: false, message: "boom Authorization: id.secret" });
+	for (const { status, body, error } of ZAI_REFUSALS) {
+		const fresh = await refresh(() => jsonResponse(zaiPayload([ZAI_FIVE_HOURS])));
+		assert.equal(fresh.usage?.windows[0]?.usedPercent, 15);
+		const stale = await refresh(transient);
+		assert.equal(stale.stale, true);
+		assert.deepEqual(stale.usage, fresh.usage);
+		const refused = await refresh(() => jsonResponse(body, status));
+		assert.equal(refused.usage, null);
+		assert.equal(refused.stale, false);
+		assert.match(refused.error ?? "", error);
+		assert.equal((await refresh(transient)).usage, null);
+	}
+});
+
+it("scrubs raw Authorization values and both forms of a padded key in service errors", () => {
+	assert.equal(
+		defaultRedact(`literal ${ZAI_KEY} trimmed id.secret Authorization: raw.key`, ZAI_KEY),
+		"literal [redacted] trimmed [redacted] Authorization: [redacted]",
+	);
+	assert.equal(defaultRedact('{"authorization":"raw.key"}', ""), '{"authorization":"[redacted]"}');
 });
 
 it("selects a confirmed exhausted or sooner forecast window without guessing a reset", () => {

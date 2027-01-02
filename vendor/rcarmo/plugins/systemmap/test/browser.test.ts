@@ -212,12 +212,25 @@ it(
 						focus: { node: "cache" },
 						point: null,
 						highlights: [],
+						cursor: null,
+						viewport: null,
+					},
+					c,
+				);
+				await browser.wait(`document.querySelector('[data-systemmap-present]:disabled')`);
+				await map.look(
+					{
+						tab: "remote",
+						revision: 1,
+						focus: { node: "cache" },
+						point: null,
+						highlights: [],
 						cursor: { x: 130, y: 125 },
 						viewport: { x: 0, y: 0, w: 500, h: 550 },
 					},
 					c,
 				);
-				await browser.click("[data-systemmap-present]");
+				await browser.click("[data-systemmap-present]:enabled");
 				await browser.wait(`document.querySelector('[data-node-id="cache"][aria-pressed="true"]')`);
 				// Verify high-frequency live cursor updates via `point` move the remote cursor in real time.
 				await browser.wait(`document.querySelector('[data-presence-cursor]')`);
@@ -271,6 +284,16 @@ it(
 						`getComputedStyle(document.querySelector('[data-presence-cursor]')).transitionDuration === '0s' && getComputedStyle(document.querySelector('[data-callout]')).animationName === 'none'`,
 					);
 					await browser.call("Emulation.setEmulatedMedia", { features: [] });
+					await browser.click('[data-systemmap-guide-action="show"]');
+					await browser.wait(`document.querySelector('[data-systemmap-guide-action="back"]')`);
+					await map.guide({ revision: 1, clear: true }, c);
+					await browser.wait(`!document.querySelector('[data-callout="worker"]')`);
+					await browser.click('[data-systemmap-guide-action="back"]');
+					await browser.wait(`!document.querySelector('[data-systemmap-guide-action="back"]')`);
+					await map.guide({ revision: 1, focus: { loop: "generate" } }, c);
+					await browser.wait(
+						`document.querySelector('[data-systemmap] footer output').textContent.includes('Resize')`,
+					);
 					await browser.click("[data-systemmap-send]");
 					await browser.wait(`document.querySelector('[aria-label="Note for the agent"]')`);
 					const preview = await browser.evaluate(

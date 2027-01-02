@@ -1,3 +1,35 @@
+## [1.2.4] - 2027-01-01
+
+- Place Refresh before machine settings and show progress on that card during the read.
+
+## [1.2.3] - 2027-01-01
+
+- Put installation and account first in pairing. Optional relay settings show the selected route and discovery state while collapsed.
+
+## [1.2.2] - 2027-01-01
+
+- Read the current Hydra transport and bounded link history from Code Mode with Work on the machine.
+
+## [1.2.1] - 2026-12-31
+
+- Show readable machines that live in descendant sessions on the folder dashboard. Existing machine permissions still apply.
+
+## [1.2.0] - 2026-12-31
+
+- Add a Hydra dashboard Thing with a live, searchable list of readable machines that live in its home folder or below it. The session pane stays scoped to its session. Session-local machines stay in their session.
+
+## [1.1.1] - 2026-12-30
+
+- Fix a false “Another installer is running” error that blocked installation, upgrades and removal on Android.
+
+## [1.1.0] - 2026-12-30
+
+- Pair a rooted Android development device through ADB. The separate Termux installer runs the link and terminals as the app user and starts them at boot without systemd.
+
+## [1.0.0] - 2026-12-29
+
+- Release the plugin and matching Linux x64 and arm64 packages as 1.0. The pairing protocol and upgrade procedure are unchanged.
+
 ## [0.3.5] - 2026-12-27
 
 - Change a paired host’s existing Linux execution account with `rebind --user NAME`. Hydra keeps the pairing, both homes and the retained release for binary rollback, and refuses while Work sessions are running.

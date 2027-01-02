@@ -1,0 +1,286 @@
+{
+  "id": "fig-commit-scene",
+  "title": "Atomic commit pipelines on server and worker",
+  "description": "Side-by-side comparison of ThingsStore commit-time checks and World frame publication on the server with Durable's atomic commits of transcript entries, documents and task checkpoints on the session worker.",
+  "width": 960,
+  "height": 644,
+  "panels": [
+    {
+      "x": 24,
+      "y": 34,
+      "w": 456,
+      "h": 566,
+      "title": "Server · ThingsStore and World"
+    },
+    {
+      "x": 496,
+      "y": 34,
+      "w": 440,
+      "h": 566,
+      "title": "Worker · Durable conversation store"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "wr-t-in",
+      "x": 44,
+      "y": 86,
+      "w": 260,
+      "h": 81,
+      "title": "1 · Guarded write RPC",
+      "lines": [
+        "person, agent:S, or server"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "wr-t-chk",
+      "x": 44,
+      "y": 202,
+      "w": 260,
+      "h": 105,
+      "title": "2 · Commit step check",
+      "lines": [
+        "permission, then tree",
+        "current stored state"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "wr-t-den",
+      "x": 328,
+      "y": 202,
+      "w": 136,
+      "h": 105,
+      "title": "Refused",
+      "lines": [
+        "denied or",
+        "tree error"
+      ],
+      "role": "error"
+    },
+    {
+      "id": "wr-t-tx",
+      "x": 44,
+      "y": 342,
+      "w": 260,
+      "h": 105,
+      "title": "3 · SQLite commit",
+      "lines": [
+        "write changed rows",
+        "persist lifecycle jobs"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "wr-t-job",
+      "x": 328,
+      "y": 342,
+      "w": 136,
+      "h": 105,
+      "title": "Jobs",
+      "lines": [
+        "lifecycle",
+        "retry jobs"
+      ],
+      "role": "effect"
+    },
+    {
+      "id": "wr-t-pub",
+      "x": 44,
+      "y": 482,
+      "w": 260,
+      "h": 105,
+      "title": "4 · Publish frames",
+      "lines": [
+        "notify server holds",
+        "state before reply"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "wr-d-in",
+      "x": 516,
+      "y": 86,
+      "w": 400,
+      "h": 81,
+      "title": "1 · Input or task step",
+      "lines": [
+        "validate submission or phase"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "wr-d-tx",
+      "x": 516,
+      "y": 202,
+      "w": 400,
+      "h": 105,
+      "title": "2 · Commit atomically",
+      "lines": [
+        "entries, docs & checkpoints",
+        "visible only after commit"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "wr-d-vm",
+      "x": 516,
+      "y": 342,
+      "w": 400,
+      "h": 105,
+      "title": "3 · Publish state",
+      "lines": [
+        "update active watchers",
+        "schedule eligible tasks"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "wr-d-rc",
+      "x": 516,
+      "y": 482,
+      "w": 400,
+      "h": 105,
+      "title": "4 · Continue or wait",
+      "lines": [
+        "resume from checkpoint",
+        "after sleep or restart"
+      ],
+      "role": "effect"
+    }
+  ],
+  "edges": [
+    {
+      "id": "wr-tl1",
+      "points": [
+        [
+          174,
+          167
+        ],
+        [
+          174,
+          202
+        ]
+      ],
+      "kind": "flow",
+      "from": "wr-t-in",
+      "to": "wr-t-chk"
+    },
+    {
+      "id": "wr-tl2",
+      "points": [
+        [
+          174,
+          307
+        ],
+        [
+          174,
+          342
+        ]
+      ],
+      "kind": "flow",
+      "from": "wr-t-chk",
+      "to": "wr-t-tx"
+    },
+    {
+      "id": "wr-tl3",
+      "points": [
+        [
+          304,
+          254
+        ],
+        [
+          328,
+          254
+        ]
+      ],
+      "kind": "error",
+      "from": "wr-t-chk",
+      "to": "wr-t-den"
+    },
+    {
+      "id": "wr-tl4",
+      "points": [
+        [
+          304,
+          394
+        ],
+        [
+          328,
+          394
+        ]
+      ],
+      "kind": "flow",
+      "from": "wr-t-tx",
+      "to": "wr-t-job"
+    },
+    {
+      "id": "wr-tl5",
+      "points": [
+        [
+          174,
+          447
+        ],
+        [
+          174,
+          482
+        ]
+      ],
+      "kind": "flow",
+      "from": "wr-t-tx",
+      "to": "wr-t-pub"
+    },
+    {
+      "id": "wr-dr1",
+      "points": [
+        [
+          716,
+          167
+        ],
+        [
+          716,
+          202
+        ]
+      ],
+      "kind": "flow",
+      "from": "wr-d-in",
+      "to": "wr-d-tx"
+    },
+    {
+      "id": "wr-dr2",
+      "points": [
+        [
+          716,
+          307
+        ],
+        [
+          716,
+          342
+        ]
+      ],
+      "kind": "flow",
+      "from": "wr-d-tx",
+      "to": "wr-d-vm"
+    },
+    {
+      "id": "wr-dr3",
+      "points": [
+        [
+          716,
+          447
+        ],
+        [
+          716,
+          482
+        ]
+      ],
+      "kind": "flow",
+      "from": "wr-d-vm",
+      "to": "wr-d-rc"
+    }
+  ],
+  "notes": [
+    "Server and worker stores commit along separate write lines; neither exposes uncommitted state."
+  ]
+}

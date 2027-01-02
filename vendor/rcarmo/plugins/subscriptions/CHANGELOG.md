@@ -1,5 +1,26 @@
 # Changelog
 
+## [1.3.1] - 2027-01-01
+
+- Keep the title in the rail, omit it in the session pane, and show refresh progress in place.
+
+## [1.3.0] - 2027-01-01
+
+- Show the five-hour and weekly GLM Coding Plan allowances, the plan level and the monthly tool calls for Z.AI and Z.AI Coding CN accounts.
+
+## [1.2.0] - 2027-01-01
+
+- Show the five-hour and weekly M Plan allowances for MiniMax and MiniMax CN accounts.
+
+## [1.1.0] - 2026-12-30
+
+- Show the upstream account behind a Steward you can use, even when the upstream itself is hidden in that place. The account is labelled by counts only — for example "Via Steward Careful Steward · 1 exposed · 2 masked" — in the sidebar, footer popover and session pane, and in the agent status tool. Masked model names never leave the server. An upstream that is also directly visible still appears once, with the Steward label attached. A Steward exposing no models, or whose upstream is missing, adds no account.
+- Check the current delegation with Steward 0.2.2 or later. Refresh labels before returning a reading, even when requests share a provider response. All authorised Stewards can select the account, including those beyond the 32 displayed labels.
+
+## [1.0.0] - 2026-12-29
+
+- Mark the workspace-scoped allowance and credit meters as the 1.0 release.
+
 ## [0.1.22] - 2026-12-29
 
 - Limit the sidebar and footer gauge to providers available in the active session or the New Session composer’s **Where** workspace.

@@ -2,7 +2,7 @@
 // and Snapshots view via `thingPage`. Credentials are staged through `ResticDraft` and sealed
 // server-side; the password field is cleared as soon as staging succeeds.
 
-import { Button, Collapsible, Field, Input, Stack, Text, TextArea } from "@earendil-works/elanor-react";
+import { Button, Checkbox, Collapsible, Field, Input, Stack, Text, TextArea } from "@earendil-works/elanor-react";
 import { defineFacet, Translations, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import {
@@ -43,6 +43,7 @@ import { messages } from "./messages.ts";
 import styles from "./restic.module.css";
 import { SnapshotBrowser, SnapshotComparison } from "./snapshot-inspector.tsx";
 import {
+	effectiveBackupPaths,
 	parseCredentialEnv,
 	retentionKeepsSomething,
 	validateBackupOptions,
@@ -830,6 +831,9 @@ function BackupScheduleAudit({
 		interrupted: t("scheduleInterrupted"),
 		missed: t("scheduleMissed"),
 		succeeded: t("scheduleSucceeded"),
+		rotated: t("scheduleRotated"),
+		"rotation-failed": t("scheduleRotationFailed"),
+		"rotation-uncertain": t("scheduleRotationUncertain"),
 	};
 	return (
 		<>
@@ -840,7 +844,7 @@ function BackupScheduleAudit({
 					<ValueRow
 						key={`${attempt.at}-${index}`}
 						label={`${labels[attempt.outcome]} · ${formatDate(attempt.at)}`}
-						value={attempt.authorizer ?? t("scheduleUnknownAuthorizer")}
+						value={attempt.detail ?? attempt.authorizer ?? t("scheduleUnknownAuthorizer")}
 					/>
 				))}
 			</RowList>
@@ -851,7 +855,10 @@ function BackupScheduleAudit({
 function BackupSchedule({
 	held,
 	readOnly,
-}: Pick<ThingSettingsProps<typeof RepositoryKind, typeof SETTINGS_READ>, "held" | "readOnly">) {
+	workspace,
+}: Pick<ThingSettingsProps<typeof RepositoryKind, typeof SETTINGS_READ>, "held" | "readOnly"> & {
+	readonly workspace: WorkspaceId;
+}) {
 	const { t } = useMessages(messages);
 	const action = useAction(held);
 	const { summary, schedule } = held.data;
@@ -862,7 +869,21 @@ function BackupSchedule({
 	);
 	// Use the schedule this form was opened on, so a stale draft cannot overwrite another editor's changes.
 	const [expected, setExpected] = useState(schedule?.revision ?? null);
+	const [autoRotate, setAutoRotate] = useState(schedule?.autoRotate ?? false);
+	const [rotationHost, setRotationHost] = useState(schedule?.rotationHost ?? "");
+	const machines = useMachines(workspace);
+	const machineName =
+		machines.kind === "ready"
+			? (machines.rows.find((row) => row.machine === summary.machine)?.name ?? String(summary.machine))
+			: String(summary.machine);
 	const [configRevision] = useState(summary.configRevision);
+	const effectivePaths = useMemo(() => {
+		try {
+			return effectiveBackupPaths(summary.paths);
+		} catch {
+			return [];
+		}
+	}, [summary.paths]);
 	const staleDraft = expected !== schedule?.revision && !(expected === null && schedule === null);
 	const changed = summary.configRevision !== configRevision;
 	const needsReview = schedule !== null && schedule.configRevision !== summary.configRevision;
@@ -881,11 +902,15 @@ function BackupSchedule({
 		interrupted: t("scheduleInterrupted"),
 		missed: t("scheduleMissed"),
 		succeeded: t("scheduleSucceeded"),
+		rotated: t("scheduleRotated"),
+		"rotation-failed": t("scheduleRotationFailed"),
+		"rotation-uncertain": t("scheduleRotationUncertain"),
 	};
 	return (
 		<Stack gap="small">
 			<RowHeading>{t("scheduleHeading")}</RowHeading>
 			<RowNote>{t("scheduleNote")}</RowNote>
+			{schedule?.rotationDisarmed && <ErrorLine text={schedule.rotationDisarmed} />}
 			<RowList>
 				<ValueRow
 					label={t("scheduleNext")}
@@ -909,6 +934,40 @@ function BackupSchedule({
 						<Field.Label>{t("scheduleTimezone")}</Field.Label>
 						<Input value={timezone} onValueChange={setTimezone} maxLength={100} />
 					</Field.Root>
+					<Field.Root>
+						<Field.Label>{t("scheduleAutoRotate")}</Field.Label>
+						<Checkbox.Root
+							aria-label={t("scheduleAutoRotate")}
+							checked={autoRotate}
+							onCheckedChange={(checked) => setAutoRotate(checked === true)}
+						>
+							<Checkbox.Indicator />
+						</Checkbox.Root>
+						<RowNote>{t("scheduleAutoRotateNote")}</RowNote>
+					</Field.Root>
+					{autoRotate && (
+						<Stack gap="xSmall" data-restic-rotation-review="">
+							<Field.Root>
+								<Field.Label>{t("scheduleRotationHost")}</Field.Label>
+								<Input value={rotationHost} onValueChange={setRotationHost} maxLength={256} />
+							</Field.Root>
+							<RowList>
+								<ValueRow label={t("repositoryLabel")} value={summary.repository} />
+								<ValueRow label={t("machineLabel")} value={machineName} />
+								<ValueRow label={t("scheduleRotationPaths")} value={effectivePaths.join("\n")} />
+								<ValueRow
+									label={t("scheduleRotationTags")}
+									value={summary.tags.length ? summary.tags.join("\n") : t("scheduleRotationUntagged")}
+								/>
+								<ValueRow
+									label={t("retentionHeading")}
+									value={t("scheduleRotationRetention", summary.retention)}
+								/>
+								<ValueRow label={t("scheduleRotationCap")} value="32" />
+							</RowList>
+							<RowNote>{t("scheduleAutoRotateConsequence")}</RowNote>
+						</Stack>
+					)}
 					{(staleDraft || changed) && <RowNote>{t("scheduleReload")}</RowNote>}
 					<div className={styles.actions}>
 						<Button
@@ -919,13 +978,23 @@ function BackupSchedule({
 								!cron.trim() ||
 								!timezone.trim() ||
 								!summary.credentialConfigured ||
+								(autoRotate &&
+									(!rotationHost.trim() ||
+										effectivePaths.length === 0 ||
+										!retentionKeepsSomething(summary.retention))) ||
 								summary.running !== null
 							}
 							pending={action.pending}
 							onClick={() =>
 								void action.run(async (ctx) => {
 									const saved = await edit.setSchedule(
-										{ expectedRevision: configRevision, expectedSchedule: expected, cron, timezone },
+										{
+											expectedRevision: configRevision,
+											expectedSchedule: expected,
+											cron,
+											timezone,
+											...(autoRotate ? { rotation: { host: rotationHost, maxDeletes: 32 } } : {}),
+										},
 										ctx,
 									);
 									setExpected(saved);
@@ -988,7 +1057,7 @@ export function RepositorySettings({
 			<Stack data-restic-settings="" gap="small">
 				<Text>{summary.repository}</Text>
 				<RowNote>{t("readOnlyNote")}</RowNote>
-				<BackupSchedule held={held} readOnly />
+				<BackupSchedule held={held} readOnly workspace={workspace} />
 			</Stack>
 		);
 	}
@@ -1102,7 +1171,7 @@ export function RepositorySettings({
 				{t("clearCredential")}
 			</Button>
 			<RowNote>{t("retargetNote")}</RowNote>
-			<BackupSchedule held={held} readOnly={false} />
+			<BackupSchedule held={held} readOnly={false} workspace={workspace} />
 			<BackupScheduleAudit thing={thing} workspace={workspace} />
 			<div className={styles.actions}>
 				<Button

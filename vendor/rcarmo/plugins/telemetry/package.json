@@ -1,7 +1,7 @@
 {
 	"name": "@rcarmo/pi-roam-plugin-telemetry",
-	"version": "0.3.7",
-	"description": "Remote Carbon TCP and VictoriaMetrics/Graphite exporter and multi-instance query backend for rcarmo.usage.",
+	"version": "0.4.0",
+	"description": "Demand-driven hardware meters pane and remote Carbon/VictoriaMetrics usage exporter for rcarmo.usage.",
 	"type": "module",
 	"license": "MIT",
 	"keywords": [
@@ -9,7 +9,8 @@
 	],
 	"homepage": "https://rcarmo.github.io/pi-roam-plugins/plugins/telemetry/",
 	"exports": {
-		"./contract": "./contract.ts"
+		"./contract": "./contract.ts",
+		"./contract.web": "./contract.web.ts"
 	},
 	"engines": {
 		"node": ">=26.15.1"
@@ -27,6 +28,7 @@
 			"carbon",
 			"finops",
 			"graphite",
+			"hardware",
 			"metrics",
 			"telemetry",
 			"victoriametrics"

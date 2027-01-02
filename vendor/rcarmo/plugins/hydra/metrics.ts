@@ -32,7 +32,7 @@ const Sample = obj({
 	window: num(),
 });
 export type Sample = Static<typeof Sample>;
-const Report = obj({
+export const Report = obj({
 	path: oneOf("loading", "unavailable", "unpaired", "offline", "connecting", "direct", "relay"),
 	samples: arr(Sample, { max: 168 }),
 });

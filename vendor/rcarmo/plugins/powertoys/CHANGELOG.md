@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.4.1] - 2027-01-02
+
+- System meters switch to two columns at 210 pixels of panel width with the default text size. The breakpoint grows with the text size. In the compact two-column layout, charts sit below their labels and values. Wider panels put the charts inline and add more columns as space allows.
+- Lead with the live summary in Timing and show progress on its Refresh button without moving keyboard focus.
+- Use singular and plural labels for turn, call, tool and subagent counts in Timing.
+
+## [1.4.0] - 2027-01-02
+
+- Add an optional **Draft handoff request** action to the main compose box in Coding. It appends editable text without sending and leaves compaction unchanged.
+
+## [1.3.0] - 2026-12-31
+
+- Add primary network interface traffic (receive and transmit) to the System meters on Linux, and make the meters more compact, with two charts per row when the sidebar is wide enough.
+
+## [1.2.1] - 2026-12-30
+
+- Keep the latest 400 nested tool observations per parent. Wait for saved preferences before enabling controls, and show the solo invite only when presence and access are known.
+
+## [1.2.0] - 2026-12-30
+
+- Fix the compose box location icon. **Show the machine icon in the compose box** now uses the icon for each supported machine type. It keeps your previous Hydra setting.
+
+## [1.1.0] - 2026-12-29
+
+- Add an optional **Remind me of questions waiting in this chat** setting in **Your preferences → PowerToys**. It is off by default. When on, one page-wide read of your Pi Inbox follows its revision and shows a note under the message box when an agent in that exact chat has a Question waiting for you. The note links to the existing form when Pi has a committed transcript entry. The reminder does not copy the draft or submit an answer. A page that hits the read cap says “at least” instead of giving a count. It shows nothing when the Inbox, the connection or your access to the conversation is lost.
+
+## [1.0.0] - 2026-12-29
+
+- Mark the preferences, session diagnostics and system meters as the 1.0 release.
+
 ## [0.7.34] - 2026-12-29
 
 - Fix falsely high macOS RAM readings in the System meter by counting reclaimable pages. The `vm_stat` probe runs asynchronously and falls back to the OS counters if it fails.

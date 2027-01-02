@@ -1,0 +1,35 @@
+{
+	"description": "Expose a folder-scoped whitelist and a separate Auto routing pool from an existing chat model provider.",
+	"devDependencies": {
+		"@earendil-works/pi-roam": "^1.11.0"
+	},
+	"engines": {
+		"node": ">=26.15.1"
+	},
+	"exports": {
+		"./contract": "./contract.ts"
+	},
+	"homepage": "https://rcarmo.github.io/pi-roam-plugins/plugins/steward/",
+	"keywords": [
+		"pi-roam-plugin"
+	],
+	"license": "MIT",
+	"name": "@rcarmo/pi-roam-plugin-steward",
+	"peerDependencies": {
+		"@earendil-works/pi-roam": "^1.10.0"
+	},
+	"roam": {
+		"contributors": [],
+		"owner": "rcarmo",
+		"tags": [
+			"experimental",
+			"models",
+			"provider",
+			"whitelist",
+			"masking",
+			"usage"
+		]
+	},
+	"type": "module",
+	"version": "0.2.2"
+}

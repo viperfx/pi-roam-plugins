@@ -298,6 +298,8 @@ function ResourceName({ action, name, status }: { action?: ReactNode; name: stri
 
 const guestKey = (guest: ProxmoxGuestSummary) => `${guest.type}-${guest.vmid}`;
 
+export type RenderGuestCard = (associationAction?: ReactNode, associationPanel?: ReactNode) => ReactNode;
+
 export function Resources({
 	reference,
 	layout,
@@ -306,6 +308,7 @@ export function Resources({
 	refresh,
 	busy,
 	machineLink,
+	guestControls,
 }: {
 	reference: ResourceReference;
 	layout: DashboardLayout<"nodes" | "guests" | "storage">;
@@ -313,7 +316,8 @@ export function Resources({
 	access: ClusterUse;
 	refresh: number;
 	busy: boolean;
-	machineLink?: ((guest: ProxmoxGuestSummary) => ReactNode) | undefined;
+	machineLink?: ((guest: ProxmoxGuestSummary, render: RenderGuestCard) => ReactNode) | undefined;
+	guestControls?: ((guest: ProxmoxGuestSummary) => ReactNode) | undefined;
 }) {
 	const { t } = useMessages(messages);
 	const [prefTimeframe, setPrefTimeframe] = usePreference(ProxmoxDefaultTimeframePreference);
@@ -459,12 +463,13 @@ export function Resources({
 				render={(g, pin) => {
 					const key = guestKey(g);
 					const open = expanded === key;
-					return (
+					const render: RenderGuestCard = (associationAction, associationPanel) => (
 						<ResourceCard key={key} data-proxmox-guest={g.vmid}>
 							<ResourceName
 								action={
 									<>
 										{pin}
+										{associationAction}
 										{reference(t("sendGuest", g.type === "qemu" ? "QEMU" : "LXC", g.vmid, g.name, g.node))}
 									</>
 								}
@@ -498,6 +503,7 @@ export function Resources({
 									{t(open ? "hideDetails" : "guestDetails")}
 								</Button>
 							</div>
+							{associationPanel}
 							{open ? (
 								<>
 									<div className={styles.itemMeta}>
@@ -507,12 +513,13 @@ export function Resources({
 										</span>
 										{windowPicker}
 									</div>
-									{!g.template ? machineLink?.(g) : null}
+									{!g.template ? guestControls?.(g) : null}
 									{history(g.node, g)}
 								</>
 							) : null}
 						</ResourceCard>
 					);
+					return !g.template && machineLink ? machineLink(g, render) : render();
 				}}
 			/>
 			<ResourceSection

@@ -1,0 +1,349 @@
+{
+  "id": "fig-dispatch-scene",
+  "title": "Revision-bound model authorisation and split-store backup",
+  "description": "For configurable providers, session workers send model and revision to Provider auth, receive in-memory RequestAuth (retrying once on stale definitions while route edits clear saved keys) and dispatch directly to the provider endpoint; below, server and worker stores upload increments independently while restore combines backup data with sealed new-Pi setup.",
+  "width": 960,
+  "height": 736,
+  "panels": [
+    {
+      "x": 24,
+      "y": 34,
+      "w": 912,
+      "h": 328,
+      "title": "Model dispatch · configurable-provider request authorisation"
+    },
+    {
+      "x": 24,
+      "y": 382,
+      "w": 912,
+      "h": 306,
+      "title": "Split-store backup & restore · independent uploads and new-Pi restore"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "dp-sec",
+      "x": 44,
+      "y": 100,
+      "w": 196,
+      "h": 108,
+      "title": "Secrets & shell",
+      "lines": [
+        "vault or shell value",
+        "command ≤ 10 s"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "dp-auth",
+      "x": 268,
+      "y": 100,
+      "w": 204,
+      "h": 108,
+      "title": "Provider auth",
+      "lines": [
+        "Use · rev check",
+        "returns RequestAuth"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "dp-wrk",
+      "x": 500,
+      "y": 100,
+      "w": 204,
+      "h": 108,
+      "title": "Session worker",
+      "lines": [
+        "model definitions",
+        "optional cache warm"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "dp-end",
+      "x": 732,
+      "y": 100,
+      "w": 184,
+      "h": 108,
+      "title": "Model API",
+      "lines": [
+        "provider endpoint",
+        "direct worker call"
+      ],
+      "role": "effect"
+    },
+    {
+      "id": "dp-clr",
+      "x": 44,
+      "y": 238,
+      "w": 196,
+      "h": 106,
+      "title": "Route change",
+      "lines": [
+        "new URL or API",
+        "clears saved key"
+      ],
+      "role": "error"
+    },
+    {
+      "id": "dp-out",
+      "x": 44,
+      "y": 448,
+      "w": 196,
+      "h": 108,
+      "title": "Store outboxes",
+      "lines": [
+        "server + workers",
+        "2-worker catch-up"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "dp-tgt",
+      "x": 268,
+      "y": 448,
+      "w": 204,
+      "h": 108,
+      "title": "Backup target",
+      "lines": [
+        "folder or Radius",
+        "no vault keys"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "dp-res",
+      "x": 500,
+      "y": 448,
+      "w": 204,
+      "h": 108,
+      "title": "New Pi restore",
+      "lines": [
+        "no sessions · File",
+        "reapplies setup"
+      ],
+      "role": "effect"
+    },
+    {
+      "id": "dp-div",
+      "x": 732,
+      "y": 448,
+      "w": 184,
+      "h": 108,
+      "title": "Upload stopped",
+      "lines": [
+        "needs attention",
+        "owner review"
+      ],
+      "role": "error"
+    },
+    {
+      "id": "dp-new",
+      "x": 268,
+      "y": 584,
+      "w": 204,
+      "h": 96,
+      "title": "New Pi setup",
+      "lines": [
+        "sealed setup"
+      ],
+      "role": "value"
+    }
+  ],
+  "edges": [
+    {
+      "id": "dp-e1",
+      "points": [
+        [
+          240,
+          154
+        ],
+        [
+          268,
+          154
+        ]
+      ],
+      "kind": "flow",
+      "from": "dp-sec",
+      "to": "dp-auth"
+    },
+    {
+      "id": "dp-e2a",
+      "points": [
+        [
+          500,
+          134
+        ],
+        [
+          472,
+          134
+        ]
+      ],
+      "kind": "flow",
+      "from": "dp-wrk",
+      "to": "dp-auth",
+      "label": {
+        "x": 486,
+        "y": 92,
+        "text": "model + rev"
+      }
+    },
+    {
+      "id": "dp-e2b",
+      "points": [
+        [
+          472,
+          174
+        ],
+        [
+          500,
+          174
+        ]
+      ],
+      "kind": "flow",
+      "from": "dp-auth",
+      "to": "dp-wrk"
+    },
+    {
+      "id": "dp-e3",
+      "points": [
+        [
+          704,
+          154
+        ],
+        [
+          732,
+          154
+        ]
+      ],
+      "kind": "flow",
+      "from": "dp-wrk",
+      "to": "dp-end"
+    },
+    {
+      "id": "dp-e4",
+      "points": [
+        [
+          142,
+          238
+        ],
+        [
+          142,
+          208
+        ]
+      ],
+      "kind": "error",
+      "from": "dp-clr",
+      "to": "dp-sec"
+    },
+    {
+      "id": "dp-e5",
+      "points": [
+        [
+          370,
+          208
+        ],
+        [
+          370,
+          291
+        ],
+        [
+          602,
+          291
+        ],
+        [
+          602,
+          208
+        ]
+      ],
+      "kind": "optional",
+      "from": "dp-auth",
+      "to": "dp-wrk",
+      "label": {
+        "x": 486,
+        "y": 287,
+        "text": "stale → refetch & retry once"
+      }
+    },
+    {
+      "id": "dp-e6",
+      "points": [
+        [
+          240,
+          502
+        ],
+        [
+          268,
+          502
+        ]
+      ],
+      "kind": "flow",
+      "from": "dp-out",
+      "to": "dp-tgt"
+    },
+    {
+      "id": "dp-e7",
+      "points": [
+        [
+          472,
+          502
+        ],
+        [
+          500,
+          502
+        ]
+      ],
+      "kind": "optional",
+      "from": "dp-tgt",
+      "to": "dp-res"
+    },
+    {
+      "id": "dp-e7b",
+      "points": [
+        [
+          472,
+          632
+        ],
+        [
+          602,
+          632
+        ],
+        [
+          602,
+          556
+        ]
+      ],
+      "kind": "flow",
+      "from": "dp-new",
+      "to": "dp-res"
+    },
+    {
+      "id": "dp-e8",
+      "points": [
+        [
+          142,
+          448
+        ],
+        [
+          142,
+          424
+        ],
+        [
+          824,
+          424
+        ],
+        [
+          824,
+          448
+        ]
+      ],
+      "kind": "error",
+      "from": "dp-out",
+      "to": "dp-div"
+    }
+  ],
+  "notes": [
+    "Worker calls authorize({ model, revision }) for RequestAuth; restore merges backup data with sealed new-Pi setup."
+  ]
+}

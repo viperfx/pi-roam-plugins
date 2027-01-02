@@ -1,0 +1,10 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "rcarmo.decisions",
+	"version": "0.1.0",
+	"title": "Decision requests",
+	"description": "Agents ask for a decision in chat and Inbox, with private drafts and replies in the original conversation.",
+	"icon": "how_to_vote",
+	"requires": ["pi.harness", "pi.sessions", "pi.things", "pi.transcript"],
+	"default": "off"
+}

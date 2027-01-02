@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.13] - 2027-01-01
+
+- Place Refresh before settings and let the toolbar controls wrap at narrow pane widths.
+
+## [0.2.12] - 2027-01-01
+
+- Document how agents ask the owner to rebuild a stale index and verify a fresh citation.
+
 ## [0.2.11] - 2026-12-28
 
 - Dream panes share status reads and combine simultaneous searches for the same query.

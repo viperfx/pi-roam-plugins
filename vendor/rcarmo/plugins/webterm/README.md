@@ -1,12 +1,15 @@
 # Webterm
 
-Open **Ghostty** from a session’s **+** menu to run a shell below the conversation. Programs that use the Kitty graphics protocol can display charts, images and animations alongside their text output.
+Keep shells running beside the conversation and come back to them later, even after closing the pane. Webterm adds a pane named **Ghostty**, where programs that use the Kitty graphics protocol can display charts, images and animations alongside their text output.
 
 [![Ghostty showing an inline chart of median and 95th-percentile latency during a one-minute load test, with three terminal windows listed on the right.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/webterm-pane.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/webterm-pane.png)
 
 ## Start a shell or return to one
 
-To open the pane from the command palette, choose **Open Ghostty pane**. In the pane, choose **New…** or run **New Ghostty terminal…** from the palette. Pick the conversation’s working folder or the home folder of a machine you can **Use** in this session. The choice applies to the new shell only; it leaves the conversation’s location and existing windows unchanged. An unavailable machine cannot be picked.
+Choose **Ghostty** from a session’s **+** menu to run a shell below the conversation. To open the pane from the command palette, choose **Open Ghostty pane**. In the pane, choose **New…** or run **New Ghostty terminal…** from the palette. Pick the conversation’s working folder or the home folder of a machine you can **Use** in this session. The choice applies to the new shell only; it leaves the conversation’s location and existing windows unchanged. An unavailable machine cannot be picked.
+
+In Daisy, the terminal icon beside **Rescan** (**Open in Ghostty**) starts a Ghostty shell at the inspected folder on its machine. Daisy offers the action only while Webterm is enabled; the same session and machine admission checks apply. No command is typed.
+
 
 Ghostty and Pi Roam’s built-in **Terminals** pane keep separate lists of shells. A session can have up to 12 active Ghostty windows, including windows still opening or whose shell has not been confirmed to exit. Select a window from the list. In narrow panes, use the dropdown to switch windows. If a link names a window that is no longer available, the pane waits for you to select another one. It sends no input or files to another shell. Turn on **Use horizontal terminal tabs** in **Your preferences → PowerToys** to put the list above the terminal.
 

@@ -115,8 +115,12 @@ describe("sync-catalog", () => {
 		expect(() => assertPureCommonMark("# Sample counter\n\n<picture><img src=\"./icon.svg\"/></picture>\n", "bad.md")).toThrow(/raw HTML/);
 	});
 
-	test("treats comments and custom tags as raw HTML, but accepts autolinks and code blocks", () => {
-		expect(() => assertPureCommonMark("<!-- note -->", "bad.md")).toThrow(/raw HTML/);
+	test("allows HTML comments, rejects custom tags, accepts autolinks and code blocks", () => {
+		expect(() => assertPureCommonMark("<!-- note -->", "ok.md")).not.toThrow();
+		expect(() => assertPureCommonMark("Keep <!-- note\nsecond line -->this.\n\n<!-- note --> Also this.", "ok.md")).not.toThrow();
+		expect(() => assertPureCommonMark("<!-- unfinished", "bad.md")).toThrow(/raw HTML/);
+		expect(() => assertPureCommonMark("<!-- first --> <img src=x> <!-- last -->", "bad.md")).toThrow(/raw HTML/);
+		expect(() => assertPureCommonMark("<!-- note --><script>alert(1)</script>", "bad.md")).toThrow(/raw HTML/);
 		expect(() => assertPureCommonMark("Inline <example-card>text</example-card> markup.", "bad.md")).toThrow(/raw HTML/);
 		expect(() => assertPureCommonMark("<https://example.test/>\n\n    <example-card>\n", "ok.md")).not.toThrow();
 	});
@@ -155,14 +159,16 @@ describe("sync-catalog", () => {
 	});
 });
 
-test("the pane matrix covers every implemented plugin exactly once, including settings-only plugins", async () => {
+test("the pane matrix records every implemented plugin exactly once, including native request exceptions", async () => {
 	const matrix = await Bun.file(join(import.meta.dir, "PANE-CAPABILITIES.md")).text();
 	const rows = Array.from(matrix.matchAll(/^\| \[[^\]]+\]\(plugins\/(\w+)\/\) \|/gm), ([, slug]) => slug);
+	const native = matrix.split("## Native request surfaces\n")[1]?.split("\n## ")[0] ?? "";
+	const exceptions = Array.from(native.matchAll(/^- \[[^\]]+\]\(plugins\/(\w+)\/\) uses the native .*\. It has no pane or workspace Thing of its own\.$/gm), ([, slug]) => slug);
 	const shipped = Array.from(
 		new Bun.Glob("plugins/*/plugin.json").scanSync({ cwd: import.meta.dir }),
 		(file) => file.split("/")[1],
 	);
-	expect(rows.sort()).toEqual(shipped.sort());
+	expect([...rows, ...exceptions].sort()).toEqual(shipped.sort());
 });
 
 test("the root README links every shipped plugin once with its manifest title and ID", async () => {

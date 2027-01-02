@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, defineFacet, type SessionId, until } from "@earendil-works/pi-roam/v1";
 import { MachineConnections } from "@earendil-works/pi-roam/v1/server/environments";
 import { type KindServer, kindServer, within } from "@earendil-works/pi-roam/v1/testing";
-import { RepositoryKind } from "../contract.ts";
+import { RepositoryKind, SnapshotInspectorRole } from "../contract.ts";
 import { RepositoryGate } from "../gate.ts";
 import { resticPlugin } from "../plugin.ts";
 import { PruneReviews } from "../prune-reviews.ts";
@@ -150,6 +150,41 @@ it("exposes Run but no review, restore, init or edits to an Editor agent", async
 		assert.equal(ref.setRepository, undefined);
 		assert.equal(ref.setCredential, undefined);
 		assert.equal(ref.clearCredential, undefined);
+	});
+});
+
+it("admits agent browsing only with its separate role, without granting restore or machine access", async () => {
+	const session = "restic-inspector" as SessionId;
+	const workspace = await k.workspace(session);
+	const thing = await k.thingIn(workspace, "Backups", INPUT);
+	const operator = await k.person("Operator", workspace);
+	const worker = { kind: "worker", session } as const;
+	const grant = (on: boolean) =>
+		k.things.setRole(
+			{
+				workspace,
+				thing,
+				party: { kind: "agent", session },
+				role: "viewer",
+				by: { kind: "person", person: operator.person },
+				source: { kind: "manual" },
+				extras: on ? [SnapshotInspectorRole.name] : [],
+			},
+			context,
+		);
+	await grant(true);
+	await k.holding(worker, workspace, thing, async (ref, ctx) => {
+		assert.ok(ref.browseSnapshot && ref.diffSnapshots);
+		assert.equal(ref.backup, undefined);
+		assert.equal(ref.previewRestore, undefined);
+		assert.equal(ref.forgetPrune, undefined);
+		const snapshotId = "f".repeat(64);
+		await assert.rejects(ref.browseSnapshot({ snapshotId, directory: "/", expectedRevision: 0 }, ctx), /machine/i);
+	});
+	await grant(false);
+	await k.holding(worker, workspace, thing, async (ref) => {
+		assert.equal(ref.browseSnapshot, undefined);
+		assert.equal(ref.diffSnapshots, undefined);
 	});
 });
 

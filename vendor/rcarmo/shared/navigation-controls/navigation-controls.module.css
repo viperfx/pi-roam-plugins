@@ -1,0 +1,122 @@
+.strip {
+	display: inline-flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-x-small, 0.25rem);
+}
+
+.value {
+	min-inline-size: 4ch;
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+}
+
+.overview {
+	display: block;
+	padding: 0;
+	inline-size: min(100%, 11.75rem);
+	max-inline-size: 100%;
+	aspect-ratio: 188 / 116;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-medium, 0.5rem);
+	box-shadow: inset 0 0 0 1px var(--semantic-color-border-secondary, GrayText);
+	background: var(--semantic-color-background-canvas, Canvas);
+	color: var(--semantic-color-text-primary, CanvasText);
+	color-scheme: light dark;
+	cursor: crosshair;
+	touch-action: none;
+}
+
+.overview:focus-visible {
+	outline: 2px solid var(--semantic-color-border-focus, Highlight);
+	outline-offset: 2px;
+}
+
+.overview svg {
+	display: block;
+	inline-size: 100%;
+	block-size: 100%;
+	border-radius: inherit;
+	overflow: hidden;
+}
+
+.mark {
+	fill: color-mix(in srgb, currentColor 32%, transparent);
+}
+
+.mark[data-selected] {
+	fill: currentColor;
+}
+
+.peer,
+.visible {
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.5;
+	vector-effect: non-scaling-stroke;
+}
+
+.peer {
+	stroke-dasharray: 2 3;
+}
+
+.peer[data-following] {
+	stroke-width: 2;
+	stroke-dasharray: 5 2;
+}
+
+.keys {
+	margin-inline-start: 10px;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+.grid {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+}
+.step,
+.percent {
+	min-inline-size: 28px;
+	padding: 4px 6px;
+	border: 0;
+	border-radius: 7px;
+	background: none;
+	color: inherit;
+	cursor: pointer;
+	font: var(--semantic-typography-ui-secondary);
+	font-variant-numeric: tabular-nums;
+}
+.percent {
+	min-inline-size: 44px;
+	color: var(--semantic-color-text-secondary);
+}
+.step:hover,
+.percent:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+.step:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+@media (pointer: coarse) {
+	.grid button {
+		min-inline-size: 44px;
+		min-block-size: 44px;
+	}
+}
+.overview[data-grid] {
+	inline-size: 188px;
+	block-size: auto;
+	border-radius: 8px;
+	background: color-mix(in srgb, var(--semantic-color-text-secondary) 7%, transparent);
+	box-shadow: none;
+	color: var(--semantic-color-text-information);
+}
+.overview[data-grid] .mark:not([data-selected]) {
+	fill: color-mix(in srgb, var(--semantic-color-text-secondary) 50%, transparent);
+}
+.overview[data-grid] .visible {
+	fill: color-mix(in srgb, currentColor 8%, transparent);
+}

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.4.14] - 2027-01-01
+
+- Place Refresh before settings and let the toolbar controls wrap at narrow pane widths.
+
+## [0.4.13] - 2027-01-01
+
+- Alert once when a run ends. A model error that Pi Roam retries no longer sends a failure alert. Internal run failures use fixed safe summaries, and automatic hooks remain best effort across process stops.
+
 ## [0.4.12] - 2026-12-28
 
 - Notify panes share delivery log reads for the same scope and revision.

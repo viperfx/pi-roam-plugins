@@ -44,6 +44,7 @@ import {
 	type ProxmoxWorkflowResult,
 	type ProxmoxWorkflowTarget,
 } from "./contract.ts";
+import { lifecycleGuest } from "./guest-lifecycle.ts";
 
 export const DEFAULT_PROXMOX_POLL_MS = 1_500;
 export const DEFAULT_PROXMOX_TIMEOUT_MS = 120_000;
@@ -80,6 +81,7 @@ export interface ProxmoxAuthConfig {
 	readonly allowDestructive?: boolean;
 	/** Approve and start transport in the same saved connection queue turn. */
 	readonly dispatch?: SavedConnectionDispatch;
+	readonly beforeGuestLifecycle?: (vmid: number, signal: AbortSignal | undefined) => Promise<void>;
 }
 
 export interface ProxmoxLowLevelRequest extends OutboundHttpRequest {
@@ -109,6 +111,7 @@ export function assertPublicProxmoxHost(baseUrl: string): void {
 interface RequestOptions {
 	readonly signal?: AbortSignal;
 	readonly transport?: ProxmoxHttpTransport;
+	readonly maxResponseBytes?: number;
 	readonly requirePublicAddress?: boolean;
 	readonly draftPin?: DraftAddressPin;
 	readonly resolveDraftDns?: DraftDnsLookup;
@@ -130,10 +133,13 @@ export function assertProxmoxJsonBounds(value: unknown, label: string, maxBytes:
 	}
 }
 
-async function nodeHttpTransport(req: ProxmoxLowLevelRequest): Promise<ProxmoxLowLevelResponse> {
+async function nodeHttpTransport(
+	req: ProxmoxLowLevelRequest,
+	maxBytes = MAX_PROXMOX_RESPONSE_BYTES,
+): Promise<ProxmoxLowLevelResponse> {
 	const { status, bytes } = await sendNodeHttp(req, {
 		accepts: (status) => status >= 200 && status < 300,
-		maxBytes: MAX_PROXMOX_RESPONSE_BYTES,
+		maxBytes,
 		tooLarge: () => new ProxmoxRequestError(`Proxmox response exceeded ${MAX_PROXMOX_RESPONSE_BYTES} bytes.`, false),
 		timedOut: () => new ProxmoxRequestError(`Proxmox request timed out after ${req.timeoutMs}ms.`, true),
 	});
@@ -244,6 +250,7 @@ export interface ProxmoxApiRequestInput {
 }
 
 interface PreparedRequest {
+	readonly vmid?: number;
 	readonly path: string;
 	readonly request: ProxmoxLowLevelRequest;
 }
@@ -294,12 +301,13 @@ function prepareRequest(config: ProxmoxAuthConfig, request: ProxmoxApiRequestInp
 	}
 	return {
 		path: path,
+		vmid: config.beforeGuestLifecycle ? lifecycleGuest(request.method, path, request.body, request.query) : undefined,
 		request: {
 			method: request.method,
 			url: url.href,
 			headers,
 			...(encodedBody !== undefined ? { body: encodedBody } : {}),
-			allowInsecureTls: config.allowInsecureTls,
+			allowInsecureTls: url.protocol === "https:" && config.allowInsecureTls === true,
 			timeoutMs,
 		},
 	};
@@ -313,7 +321,10 @@ async function dispatchRequest(
 	options?.check?.();
 	options?.signal?.throwIfAborted();
 	const { request } = prepared;
-	const transport = options?.transport ?? customTransport ?? nodeHttpTransport;
+	const transport =
+		options?.transport ??
+		customTransport ??
+		((req) => nodeHttpTransport(req, Math.min(options?.maxResponseBytes ?? Infinity, MAX_PROXMOX_RESPONSE_BYTES)));
 	// Probes supply one pin shared by all reads. A standalone guarded call owns its own pin.
 	const scope =
 		options?.requirePublicAddress && !options.draftPin
@@ -334,7 +345,11 @@ async function dispatchRequest(
 			options?.onDispatch?.();
 			return sendPreparedRequest(config, prepared, transport, signal, draftPin);
 		};
-		const response = await untilAborted(signal, () => (config.dispatch ? config.dispatch(start) : start()));
+		const before =
+			prepared.vmid === undefined || !config.beforeGuestLifecycle
+				? undefined
+				: () => config.beforeGuestLifecycle!(prepared.vmid!, signal);
+		const response = await untilAborted(signal, () => (config.dispatch ? config.dispatch(start, before) : start()));
 		scope?.check();
 		options?.check?.();
 		signal?.throwIfAborted();

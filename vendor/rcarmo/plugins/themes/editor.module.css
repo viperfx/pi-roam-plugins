@@ -1,0 +1,235 @@
+/* Theme editor pane: semantic tokens only, so the editor follows the applied theme. */
+
+.editor {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	padding: var(--semantic-dimension-space-padding-medium);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+	max-inline-size: 72rem;
+	min-inline-size: 0;
+	min-block-size: 0;
+	inline-size: 100%;
+	box-sizing: border-box;
+	overflow: auto;
+	overflow-wrap: anywhere;
+}
+
+.lead {
+	margin: 0;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.status {
+	margin: 0;
+	font-weight: var(--semantic-font-weight-ui-emphasis);
+}
+
+.notice {
+	min-block-size: 1.2em;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.banner {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding: var(--semantic-dimension-space-padding-small);
+	border: 1px solid var(--semantic-color-border-warning);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-fill-secondary-warning);
+	color: var(--semantic-color-text-on-secondary-fill-warning);
+}
+
+.toolbar,
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.templateTrigger {
+	max-inline-size: 100%;
+}
+
+.groupLabel,
+.heading {
+	font: var(--semantic-typography-ui-primary);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
+}
+
+.heading {
+	margin: 0;
+}
+
+.preview {
+	border: 1px solid var(--semantic-color-border-primary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-primary);
+	padding: var(--semantic-dimension-space-padding-medium);
+}
+
+.previewCard {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	background: var(--semantic-color-background-surface);
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	padding: var(--semantic-dimension-space-padding-medium);
+}
+
+.previewSecondary {
+	color: var(--semantic-color-text-secondary);
+}
+
+.previewAccent {
+	color: var(--semantic-color-text-link);
+}
+
+.previewCode,
+.previewTerminal {
+	display: block;
+	background: var(--semantic-color-background-fill-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	padding: var(--semantic-dimension-space-padding-small);
+	font: var(--semantic-typography-code-primary);
+	overflow-x: auto;
+	white-space: nowrap;
+}
+
+.group {
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	padding: var(--semantic-dimension-space-padding-small);
+}
+
+.groupSummary {
+	cursor: pointer;
+	font-weight: var(--semantic-font-weight-ui-emphasis);
+}
+
+.groupSummary:focus-visible,
+.colourInput:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+	outline-offset: 1px;
+}
+
+.tokenGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+	gap: var(--semantic-dimension-space-gap-x-small) var(--semantic-dimension-space-gap-medium);
+	padding-block-start: var(--semantic-dimension-space-padding-small);
+}
+
+.tokenRow {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.colourInput {
+	inline-size: 2.25rem;
+	block-size: 2rem;
+	padding: 0;
+	border: 1px solid var(--semantic-color-border-primary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-surface);
+	cursor: pointer;
+	flex: none;
+}
+
+.tokenLabel {
+	flex: 1 1 auto;
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.diffDot {
+	color: var(--semantic-color-text-warning);
+	margin-inline-start: 0.35em;
+	font-size: 0.7em;
+	vertical-align: super;
+}
+
+.tokenRow .hexInput {
+	inline-size: 7rem;
+	font: var(--semantic-typography-code-secondary);
+	flex: none;
+}
+
+.contrast,
+.exportBox {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.contrastTable {
+	border-collapse: collapse;
+	inline-size: 100%;
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.contrastTable th,
+.contrastTable td {
+	text-align: start;
+	padding: var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-small)
+		var(--semantic-dimension-space-padding-small) 0;
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+}
+
+.contrastTable :is(td, th):not(:first-child) {
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+	text-align: end;
+}
+
+.contrastTable tr[data-contrast-warn="true"] td {
+	color: var(--semantic-color-text-warning);
+}
+
+.swatch {
+	display: inline-block;
+	padding: 0 0.35em;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
+}
+
+/* These are colour samples, not text or controls. Keep the chosen colours visible. */
+.previewTerminal,
+.swatch {
+	forced-color-adjust: none;
+}
+
+.editorHeader,
+.transfer,
+.options {
+	display: flex;
+	flex-direction: column;
+	align-items: start;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+}
+
+.transfer > *,
+.options > * {
+	max-inline-size: 100%;
+}
+
+.options {
+	padding: var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+}
+
+.contrast details {
+	overflow-x: auto;
+}

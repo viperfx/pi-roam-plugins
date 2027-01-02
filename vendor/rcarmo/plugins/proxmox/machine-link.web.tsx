@@ -5,6 +5,7 @@ import { SshHost } from "@earendil-works/pi-roam/v1/ssh";
 import {
 	type Access,
 	AddThing,
+	ComputerIcon,
 	ConfirmPopover,
 	ErrorLine,
 	RowNote,
@@ -17,9 +18,12 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { LoadingStatus } from "../../shared/loading-status/loading-status.tsx";
+import { DashboardAction } from "../../shared/resource-dashboard/dashboard-action.tsx";
 import { TargetPicker } from "../../shared/target-picker/target-picker.tsx";
 import { type ClusterKind, type GuestMachineSelection, messages } from "./contract.ts";
+import { GuestReadinessReview } from "./guest-readiness.web.tsx";
 import styles from "./proxmox.module.css";
+import type { RenderGuestCard } from "./resources.tsx";
 
 type Edit = Access<typeof ClusterKind.contract, "edit">;
 
@@ -27,31 +31,45 @@ type Props = { workspace: WorkspaceId; guest: GuestMachineSelection; access: Edi
 const NO_READ = [] as const;
 const SSH_HOST_START = { kind: SshHost.name } as const;
 
-export function GuestMachineLink(props: Props) {
+export function GuestMachineLink({
+	busy,
+	refresh,
+	readiness,
+	render,
+	...props
+}: Props & {
+	busy: boolean;
+	refresh: number;
+	readiness: string | null | undefined;
+	render: RenderGuestCard;
+}) {
 	const { t } = useMessages(messages);
-	const [open, setOpen] = useState(false);
+	const [openedAt, setOpenedAt] = useState<number>();
 	const disclosure = useRef<HTMLButtonElement>(null);
 	const id = useId();
-	return (
-		<Stack gap="small">
-			<div>
-				<Button
-					ref={disclosure}
-					density="compact"
-					hierarchy="tertiary"
-					aria-controls={open ? id : undefined}
-					aria-expanded={open}
-					onClick={() => setOpen(!open)}
-				>
-					{t("machineLinkHeading")}
-				</Button>
+	const open = openedAt !== undefined;
+	return render(
+		<DashboardAction
+			ref={disclosure}
+			label={t("machineLinkHeading", `${props.guest.name} #${props.guest.vmid}`)}
+			aria-controls={open ? id : undefined}
+			aria-expanded={open}
+			disabled={busy}
+			focusableWhenDisabled
+			onClick={() => {
+				if (!busy) setOpenedAt(open ? undefined : refresh);
+			}}
+		>
+			<ComputerIcon />
+		</DashboardAction>,
+		open ? (
+			<div id={id}>
+				{readiness !== undefined && openedAt === refresh && (
+					<GuestReadinessReview access={props.access} sourceRevision={readiness} guest={props.guest} />
+				)}
+				<MachineLinkControls {...props} onForget={() => disclosure.current?.focus()} />
 			</div>
-			{open ? (
-				<div id={id}>
-					<MachineLinkControls {...props} onForget={() => disclosure.current?.focus()} />
-				</div>
-			) : null}
-		</Stack>
+		) : null,
 	);
 }
 
@@ -73,7 +91,7 @@ function IndependentSshActions({
 	const [adding, setAdding] = useState(false);
 	return (
 		<Stack gap="small">
-			<RowNote>{t("machineLinkIndependentNote")}</RowNote>
+			{canAdd && <RowNote>{t("machineLinkIndependentNote")}</RowNote>}
 			<div className={styles.itemMeta}>
 				{canAdd && (
 					<Button density="compact" hierarchy="secondary" disabled={disabled} onClick={() => setAdding(true)}>

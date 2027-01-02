@@ -20,6 +20,7 @@
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
+	flex-wrap: wrap;
 	gap: var(--daisy-gap);
 	padding: var(--daisy-gap);
 	border-block-end: var(--daisy-rule);
@@ -32,28 +33,58 @@
 
 .barTools,
 .detailHeader,
-.actions,
-.setupActions {
+.pathRow {
 	display: flex;
 	align-items: center;
 	gap: var(--semantic-dimension-space-gap-x-small, 4px);
 }
 
 .barTools {
-	flex: none;
-}
-
-.actions,
-.setupActions {
 	flex-wrap: wrap;
+	justify-content: flex-end;
+	margin-inline-start: auto;
 }
 
-.setupActions,
+.scanStatus {
+	display: flex;
+	flex: 1 0 100%;
+	flex-wrap: wrap;
+	align-items: center;
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.chartColumn {
+	display: grid;
+	gap: var(--daisy-gap);
+	min-inline-size: 0;
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.pathTools {
+	/* Anchor the optional terminal action’s error to this row, as in the sticky toolbar. */
+	position: relative;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--daisy-gap);
+	inline-size: 100%;
+}
+
+.pathRow {
+	max-inline-size: 100%;
+	min-inline-size: 0;
+}
+
+.selection {
+	min-inline-size: 0;
+	white-space: pre-wrap;
+}
+
 .detailHeader {
 	justify-content: space-between;
-}
-
-.detailHeader {
 	inline-size: 100%;
 }
 
@@ -66,6 +97,21 @@
 	max-block-size: var(--available-height);
 	overflow: auto;
 	padding: var(--semantic-dimension-space-padding-medium, 12px);
+}
+
+/* Reserve a full page while paging and filtering. Otherwise a short page can
+   flip the popover across its trigger between pointer movement and a press. */
+.setup[data-paged] {
+	block-size: 32rem;
+	grid-auto-rows: max-content;
+	align-content: start;
+}
+
+/* Keep the matches inside the popover without covering the scan options. */
+.setup [data-workspace-finder-list] {
+	position: static;
+	margin-inline: var(--semantic-dimension-space-padding-small);
+	box-shadow: none;
 }
 
 .setupTrigger {
@@ -82,13 +128,6 @@
 	border-radius: 50%;
 	background: var(--semantic-color-background-fill-primary-information);
 	pointer-events: none;
-}
-
-.scanGroup {
-	min-inline-size: 0;
-	margin: 0;
-	padding: 0;
-	border: 0;
 }
 
 .advancedTrigger[data-panel-open] svg {
@@ -129,23 +168,15 @@
 }
 
 .detailGroup,
-.capacity,
-.people {
+.capacity {
 	inline-size: 100%;
-}
-
-.detailGroup + .detailGroup,
-.detailGroup + .people {
-	border-block-start: var(--daisy-rule);
-	padding-block-start: var(--daisy-gap);
 }
 
 .heading,
 .selection,
 .meta,
 .hoverDetail,
-.warnings,
-.people ul {
+.warnings {
 	margin: 0;
 	overflow-wrap: anywhere;
 	font-variant-numeric: tabular-nums;
@@ -159,8 +190,7 @@
 
 .meta,
 .hoverDetail,
-.warnings,
-.people ul {
+.warnings {
 	font: var(--semantic-typography-ui-secondary);
 	color: var(--semantic-color-text-secondary);
 }
@@ -171,20 +201,6 @@
 	white-space: nowrap;
 	text-overflow: ellipsis;
 	overflow: hidden;
-}
-
-.people ul {
-	padding: 0;
-	list-style: none;
-}
-
-.personDot {
-	display: inline-block;
-	inline-size: 0.45em;
-	block-size: 0.45em;
-	border-radius: 50%;
-	margin-inline-end: 0.5em;
-	vertical-align: 0.1em;
 }
 
 .warnings {
@@ -222,4 +238,26 @@
 		border-inline-start: var(--daisy-rule);
 		padding-inline-start: var(--semantic-dimension-space-padding-medium, 12px);
 	}
+}
+
+.entry,
+.entry > button,
+.entryRow {
+	min-inline-size: 0;
+	inline-size: 100%;
+}
+
+.entryRow {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small, 8px);
+	font-variant-numeric: tabular-nums;
+	text-align: start;
+}
+
+.entryRow bdi {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: pre;
 }

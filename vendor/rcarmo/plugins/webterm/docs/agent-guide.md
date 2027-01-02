@@ -2,6 +2,8 @@
 
 When someone asks to see Ghostty, show the pane without starting a shell. Only use terminal tools when the request involves a running process or a new interactive session.
 
+With Webterm enabled, Daisy’s person-only **Open in Ghostty** toolbar icon opens the inspected folder using the same machine and session admission as Webterm’s **New…**. It does not take a command.
+
 ## Show or hide the pane
 
 Inspect `api("rcarmo__webterm")` in Code Mode. `rcarmo__webterm__pane__open({})` shows the session pane. `rcarmo__webterm__pane__close({})` requests that viewers hide it. Shells survive pane closure and browser reloads. A person can choose a target with **New…** in the pane or **New Ghostty terminal…** in the command palette without moving the conversation. Pi Roam’s built-in Terminals has a separate window list.

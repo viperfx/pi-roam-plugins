@@ -739,6 +739,11 @@ it("exposes rcarmo__office__doc__* tools in Code Mode and registers Office FileT
 									overwriteRefused = true;
 								}
 								const readSheet = await tools.rcarmo__office__doc__read({ path: "reports/budget.xlsx" });
+								const exported = await tools.rcarmo__office__doc__export_sheet({ path: xlsx.path, format: "json" });
+								const csv = await tools.rcarmo__office__doc__export_sheet({ path: xlsx.path, sheet: "Q1 Budget", format: "csv" });
+								let missingSheetRefused = false;
+								try { await tools.rcarmo__office__doc__export_sheet({ path: xlsx.path, sheet: "Absent", format: "csv" }); }
+								catch { missingSheetRefused = true; }
 								const readMemo = await tools.rcarmo__office__doc__read({ path: "reports/memo.docx" });
 								await tools.rcarmo__office__doc__write_docx({ ...replacement, overwrite: true });
 								const updated = await tools.rcarmo__office__doc__read({ path: replacement.path });
@@ -754,7 +759,7 @@ it("exposes rcarmo__office__doc__* tools in Code Mode and registers Office FileT
 								const closed = await tools.rcarmo__office__doc__close({
 									path: xlsx.path
 								});
-								return { xlsx, docx, defaultRefusals, overwriteRefused, readSheet, readMemo, updated, readAlias, sizeRefused, opened, closed };
+								return { xlsx, docx, defaultRefusals, overwriteRefused, readSheet, readMemo, updated, readAlias, sizeRefused, opened, closed, exported, csv, missingSheetRefused };
 							`,
 						}),
 						{ stopReason: "toolUse" },
@@ -775,6 +780,9 @@ it("exposes rcarmo__office__doc__* tools in Code Mode and registers Office FileT
 				sizeRefused: boolean;
 				defaultRefusals: number;
 				overwriteRefused: boolean;
+				exported: { sheet: string; content: string };
+				csv: { content: string };
+				missingSheetRefused: boolean;
 				readSheet: { markdown: string; sheetNames: string[] };
 				readMemo: { markdown: string; metadata?: { title?: string } };
 				opened: { opened: boolean };
@@ -787,6 +795,13 @@ it("exposes rcarmo__office__doc__* tools in Code Mode and registers Office FileT
 			assert.equal(scriptJson.overwriteRefused, true);
 			assert.deepEqual(scriptJson.readSheet.sheetNames, ["Q1 Budget"]);
 			assert.match(scriptJson.readSheet.markdown, /4200/);
+			assert.equal(scriptJson.exported.sheet, "Q1 Budget");
+			assert.deepEqual(JSON.parse(scriptJson.exported.content), [
+				["Team", "Spend"],
+				["Platform", 4200],
+			]);
+			assert.match(scriptJson.csv.content, /Team,Spend\nPlatform,4200/);
+			assert.equal(scriptJson.missingSheetRefused, true);
 			assert.equal(scriptJson.readMemo.metadata?.title, "Platform Memo");
 			assert.match(scriptJson.readMemo.markdown, /Approved \*\*budget\*\* for Q1\./);
 			assert.equal(scriptJson.opened.opened, true);

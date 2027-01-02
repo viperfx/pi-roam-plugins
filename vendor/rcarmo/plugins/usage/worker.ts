@@ -47,9 +47,12 @@ import {
 import {
 	type CacheRebillEvent,
 	type ConsecutiveAssistantSample,
+	DEFAULT_WINDOW_DAYS,
 	detectPromptCacheRebills,
+	FleetUsageReport,
 	normalizeUsageSlug,
 	type TokenUsage,
+	UsageFleet,
 	UsageReportSchema,
 	UsageWindowDaysSchema,
 } from "./contract.ts";
@@ -289,6 +292,17 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 				),
 		});
 
+		const fleetTool = defineTool({
+			name: `${USAGE_NAMESPACE}__ledger__fleet`,
+			description:
+				"Read daily and total usage across the configured fleet for 7 or 30 UTC days. Needs session Read and a configured exporter. No instance names, model routes or individual events.",
+			parameters: obj({ windowDays: opt(UsageWindowDaysSchema) }),
+			structuredOutputSchema: FleetUsageReport,
+			replay: "safe",
+			execute: async ({ windowDays = DEFAULT_WINDOW_DAYS }, _api, context) =>
+				answered(await chord(async (ctx) => (await ctx.get(UsageFleet, {})).report({ windowDays }, ctx), context)),
+		});
+
 		const openPaneTool = defineTool({
 			name: `${USAGE_NAMESPACE}__pane__open`,
 			description:
@@ -324,7 +338,7 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 				description:
 					"Token usage & FinOps ledger: inspect 7-day or 30-day token burn, cache hit rates, prompt-cache re-bills, and open or close the Usage pane.",
 			},
-			tools: [ledgerReadTool, openPaneTool, closePaneTool],
+			tools: [ledgerReadTool, fleetTool, openPaneTool, closePaneTool],
 			hooks: [
 				hook(ToolTask, {
 					afterTool(call, result, api) {

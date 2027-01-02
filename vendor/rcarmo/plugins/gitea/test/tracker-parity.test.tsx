@@ -6,13 +6,14 @@
 // matched-scale screenshots and a measurement report; the assertions run either way.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { allow, constant, BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { DESKTOP, ids } from "@earendil-works/pi-roam/v1/testing";
 import { waitFor } from "@testing-library/dom";
 import { type CSSProperties, useState } from "react";
 import { sendStandIn } from "../../../shared/send-to-agent/test/stand-in.ts";
 import { fixturePage } from "../../../shared/test/component.ts";
 import githubWeb, { Dashboard as GithubDashboard } from "../../github/web.tsx";
+import { CommentReviews } from "../comments-contract.ts";
 import { DAY, type Snapshot } from "../contract.ts";
 import web, { Dashboard as GiteaDashboard } from "../web.tsx";
 import { saveParityReport, saveParityShot } from "./parity.node.ts";
@@ -38,6 +39,7 @@ const ready = { status: "ready" as const, at: now };
 const state: Snapshot = {
 	settings: { repos: ["team/activity", "team/private"], enabled: true, start: 0, end: 0 },
 	settingsRevision: 0,
+	selectionRevision: 0,
 	zone: "UTC",
 	last: now - 4 * minute,
 	busy: false,
@@ -265,7 +267,22 @@ it("lays out GitHub and Gitea Tracker panes alike at the same pane widths", asyn
 				{ name: "rcarmo.github", facet: githubWeb },
 				{ name: "rcarmo.gitea", facet: web },
 			],
-			serve: [sendStandIn(session, undefined, true)],
+			serve: [
+				sendStandIn(session, undefined, true),
+				{
+					serve: (host) =>
+						host.serve(
+							CommentReviews,
+							() => ({
+								pending: constant([]),
+								preview: async () => null,
+								cancel: async () => false,
+								approve: async () => "refused",
+							}),
+							{ admit: () => constant(allow({})) },
+						),
+				},
+			],
 			viewport: DESKTOP,
 			colorScheme: "light",
 		},

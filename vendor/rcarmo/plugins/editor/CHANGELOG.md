@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.2.2] - 2027-01-02
+
+- Keep Copilot and file actions within narrow toolbars. Native Markdown documents omit the file picker.
+
+## [1.2.1] - 2027-01-01
+
+- Save editable UTF-8 files up to 2 MiB without closing the Pi Roam connection. If an upload part is missing, Editor leaves the file and draft unchanged.
+
+## [1.2.0] - 2027-01-01
+
+- Open or create a live Markdown document in the session pane. Edit with collaborators, update YAML properties and tables, and send anchored comments.
+- Choose the Markdown document view in personal preferences.
+- Choose an admitted machine in the file picker. Agent open accepts a machine ID or unique name and keeps paths on the selected machine.
+
+## [1.1.2] - 2027-01-01
+
+- Keep hidden frontmatter and whole-body selections out of **Send to Agent** excerpts in **Live preview**. When editing a table cell, share only the selected cell text with its file line number.
+
+## [1.1.1] - 2027-01-01
+
+- Include the selected Markdown range in the **Send to Agent** preview from **Live preview**, with the same privacy checks as Source.
+
+## [1.1.0] - 2026-12-30
+
+- Add optional GitHub Copilot inline suggestions to writable source files in **Files → Edit** and the **Editor** pane. Use GitHub’s own sign-in on the file’s machine. Suggestions are off by default.
+
+## [1.0.0] - 2026-12-29
+
+- Mark the workspace file editor and its revision-checked local and remote saves as the 1.0 release.
+
 ## [0.6.5] - 2026-12-29
 
 - Refresh the read-only state from the filesystem when opening a file. Removing or restoring write permission no longer leaves Editor stuck in the previous state.

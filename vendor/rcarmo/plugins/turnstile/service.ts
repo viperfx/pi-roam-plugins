@@ -28,6 +28,8 @@ const MAX_ACCOUNTS = 128;
 const MAX_SESSIONS = 128;
 const encode = new TextEncoder();
 const decode = new TextDecoder();
+// Stored contract (issued[].factor in state.ts): changing either format revokes every session
+// issued under the old one when sign-ins reconcile. Do not change without a migration story.
 const totpFactor = (revision: string) => `totp:${revision}`;
 const passkeyFactor = (id: string) => `key:${id}`;
 const userHandle = (subject: string) => Buffer.from(subject, "base64url");
@@ -145,13 +147,58 @@ export class LocalAuth {
 	#rpId(key: Passkey) {
 		return key.rpId ?? this.#config.legacyRpId;
 	}
+	// Only a key with a stored, currently admitted RP ID counts as a usable factor. A legacy
+	// `rpId: null` key may still sign in at the PI_TURNSTILE_ORIGIN host and adopt that RP ID on
+	// first use (#usedKey), but until it has proved itself there it must not satisfy a last-factor
+	// guard: a wrong PI_TURNSTILE_ORIGIN would otherwise let the other methods be removed and lock
+	// the person out.
 	#usableKeys(account: Account | undefined) {
+		if (!account?.keys.length) return [];
+		const admitted = this.#config.admittedRpIds();
+		return account.keys.filter((key) => key.rpId !== null && admitted.has(key.rpId));
+	}
+	// Keys that can sign in at a registered address now, including a legacy key at the
+	// PI_TURNSTILE_ORIGIN host. Enrolment authority uses this wider set: a person who still holds a
+	// working passkey must sign in with it, not with a code, before adding another.
+	#signInKeys(account: Account | undefined) {
 		if (!account?.keys.length) return [];
 		const admitted = this.#config.admittedRpIds();
 		return account.keys.filter((key) => {
 			const rpId = this.#rpId(key);
 			return rpId !== null && admitted.has(rpId);
 		});
+	}
+	// Run every step that must follow a committed credential change, even when an earlier one fails,
+	// then report the failures together.
+	async #afterCommit(...steps: (() => Promise<void>)[]) {
+		const failures: string[] = [];
+		for (const step of steps) {
+			try {
+				await step();
+			} catch (error) {
+				failures.push(error instanceof Error ? error.message : String(error));
+			}
+		}
+		if (failures.length > 0) throw new Error(failures.join(" "));
+	}
+	// Remove every named vault secret, even when some removals fail, then report the failures
+	// together. Stopping at the first failure would leave the remaining secrets behind even when the
+	// vault could have removed them. Removal is safe to repeat.
+	async #removeSecrets(tokens: readonly string[], ctx: Context) {
+		if (tokens.length === 0) return;
+		const thing = this.#anchor();
+		let failures = 0;
+		for (const token of tokens) {
+			try {
+				await this.#bridge.remove(thing, token, ctx);
+			} catch {
+				failures++;
+			}
+		}
+		if (failures > 0)
+			throw new Error(
+				`Could not remove ${failures} authenticator secret${failures === 1 ? "" : "s"} from the vault`,
+			);
 	}
 	#account(person: PersonId) {
 		return this.#bridge.read().accounts.find((a) => a.person === person);
@@ -179,7 +226,7 @@ export class LocalAuth {
 		const account = state.accounts.find((row) => row.person === actor.person);
 		const issued = state.issued.find((row) => row.id === actor.signIn && row.person === actor.person);
 		const proof = issued && this.#freshAt(issued.at) ? issued.factor : undefined;
-		const keys = proof ? this.#usableKeys(account) : [];
+		const keys = proof ? this.#signInKeys(account) : [];
 		const approved = native || grant;
 		const manage = approved || keys.some((key) => passkeyFactor(key.id) === proof);
 		const offer =
@@ -347,10 +394,11 @@ export class LocalAuth {
 				await this.#bridge.remove(thing, token, BACKGROUND_CONTEXT);
 				throw error;
 			}
-			if (previous) {
-				await this.#revokeFactor(account, totpFactor(previous.revision), BACKGROUND_CONTEXT);
-				await this.#bridge.remove(thing, previous.secretToken, BACKGROUND_CONTEXT);
-			}
+			if (previous)
+				await this.#afterCommit(
+					() => this.#revokeFactor(account, totpFactor(previous.revision), BACKGROUND_CONTEXT),
+					() => this.#removeSecrets([previous.secretToken], BACKGROUND_CONTEXT),
+				);
 			return this.read(actor, BACKGROUND_CONTEXT);
 		});
 	}
@@ -491,10 +539,15 @@ export class LocalAuth {
 			if (this.#usableKeys(account).length === 0)
 				reject("Add a passkey at a registered direct address before turning off codes.");
 			if (account.totp) {
-				const thing = this.#anchor();
+				// Refuse before committing when the vault anchor is not ready, so the secret can still be
+				// removed once the document no longer names it.
+				this.#anchor();
+				const { revision, secretToken } = account.totp;
 				await this.#update({ ...account, totp: null }, BACKGROUND_CONTEXT, account);
-				await this.#revokeFactor(account, totpFactor(account.totp.revision), BACKGROUND_CONTEXT);
-				await this.#bridge.remove(thing, account.totp.secretToken, BACKGROUND_CONTEXT);
+				await this.#afterCommit(
+					() => this.#revokeFactor(account, totpFactor(revision), BACKGROUND_CONTEXT),
+					() => this.#removeSecrets([secretToken], BACKGROUND_CONTEXT),
+				);
 			}
 			return this.read(actor, BACKGROUND_CONTEXT);
 		});
@@ -575,6 +628,23 @@ export class LocalAuth {
 	deletePeople(persons: readonly PersonId[], ctx: Context) {
 		return this.#queue.run(async () => {
 			const gone = new Set(persons);
+			this.#approvals.deleteWhere((p) => gone.has(p));
+			this.#grants.deleteWhere((a) => gone.has(a.person));
+			this.#setups.deleteWhere((a) => gone.has(a.actor.person));
+			// Do not sweep the entire vault at boot or apply; remove only known secrets belonging to
+			// deleted accounts. Remove them before the document forgets their tokens: this step runs in
+			// the host's sign-out job, which retries the whole step until it succeeds, so a vault that is
+			// not ready or a failed removal leaves the accounts in place for the retry instead of
+			// orphaning the secrets. The removed people can no longer sign in, and removal is safe to
+			// repeat.
+			await this.#removeSecrets(
+				this.#bridge
+					.read()
+					.accounts.flatMap((account) =>
+						gone.has(account.person) && account.totp ? [account.totp.secretToken] : [],
+					),
+				ctx,
+			);
 			const old = this.#bridge.read();
 			await this.#bridge.save(
 				{
@@ -584,15 +654,6 @@ export class LocalAuth {
 				},
 				ctx,
 			);
-			this.#approvals.deleteWhere((p) => gone.has(p));
-			this.#grants.deleteWhere((a) => gone.has(a.person));
-			this.#setups.deleteWhere((a) => gone.has(a.actor.person));
-			const thing = this.#bridge.anchor();
-			// Do not sweep the entire vault at boot or apply; remove only known secrets belonging to deleted accounts.
-			if (thing)
-				for (const account of old.accounts)
-					if (gone.has(account.person) && account.totp)
-						await this.#bridge.remove(thing, account.totp.secretToken, ctx);
 		});
 	}
 	#rate(browser: Browser, phase: string, label?: string) {

@@ -2,15 +2,27 @@
 
 `ResourceSection` owns an independent SearchField, match count, collapse and pagination. Give it translated labels, the current list, a function that exposes searchable terms, and a renderer using `ResourceCard`. Pass `loading` for an initial load and `unavailable` for a refused or offline source; neither should look like a valid empty inventory. The parent owns permissions, data reads and actions and can reset the page when an extra filter changes.
 
+For a paginated popover, pass `stablePaging` to keep the search field on its own row and the pager buttons in place as counts change. A disabled page button retains keyboard focus. The caller must also reserve space for a full page so a shorter page does not move the popover. Daisy uses this option for **Files and folders**. Inline dashboards keep their usual layout and disabled buttons by default.
+
 `Freshness` shows a server-supplied timestamp as a relative age, with an exact local time on hover or keyboard focus. The consumer supplies the words and optionally a stale threshold. Keep snapshot age separate from live readings or chart samples.
 
-`DashboardAction` uses one translated `label` for the Elanor icon button’s accessible name and tooltip. Supply the icon, click handler and any disabled or expanded state. Keep permission checks in the consumer.
+`DashboardAction` uses a translated `label` as its accessible name and default tooltip. Pass `tooltip` for a longer hint. Supply the icon, click handler and any disabled or expanded state. Keep permission checks in the consumer.
 
 `useDashboardRefresh` schedules one read after the previous load settles and defers a due read while the pane is hidden. Consumers own the read, cancellation and pending state. `RefreshMinutesField` uses Elanor’s native number control; `refreshInterval` scales the saved minutes per hour to Hour, Day or Week.
 
-Used by the Proxmox and Portainer cluster/endpoint pages and session panes. The components are web-only; `refresh.ts` can also be used in preference schemas. Stage the catalog root with `shared/` in tests.
+Proxmox and Portainer use the dashboard controls in cluster and endpoint views. Daisy uses `DashboardAction`, `Freshness` and the binary byte formatter. Hydra uses the cards, freshness and shared time scales. Webterm uses `DashboardAction` for its folder terminal control. The components are web-only; `refresh.ts` can also be used in preference schemas. Stage the catalog root with `shared/` in tests.
 
 Use the stylesheet’s `compact` class on session dashboards for 11.5 px labels and 12.5 px headings at the default browser text size. It also sets the metric grid’s type scale, without changing host controls or full-page dashboards.
+
+## Refresh a reading
+
+Import [`RefreshAction`](refresh-action.tsx) for a manual refresh. Pass `busy` while the read is pending; the button keeps focus, disables activation and replaces only its icon with Pi Roam’s working mark. Use `disabled` for access or other guards. `showProgress` overrides the icon without changing those guards. The label stays the same throughout a refresh, and `tooltip` defaults to that label.
+
+```tsx
+<RefreshAction label={t("refresh")} busy={refreshing} disabled={!canRead} onClick={refresh} />
+```
+
+Declare `pi.transcript` in the consumer’s manifest. The consumer owns the read, its error display and access checks. Usage, Timing, Subscriptions, Dream, Notify, Scheduler, GitHub Tracker, Gitea Tracker, Hydra, Syncthing, Daisy, Portainer and Proxmox use this action. `bun run test:shared` checks the button’s identity, focus and disabled state in Chromium; the Usage suite checks the report and button during a real pane refresh.
 
 ## Save a person’s layout
 

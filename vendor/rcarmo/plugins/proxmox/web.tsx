@@ -31,14 +31,20 @@ import {
 	useLinks,
 	useMe,
 	useMessages,
+	useThing,
 	useThings,
+	useWatch,
 	useWorkspace,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
 import { MeModalRoute } from "@earendil-works/pi-roam/v1/web/chrome";
 import { useSessionTabs } from "@earendil-works/pi-roam/v1/web/coding";
 import { openModalRoute } from "@earendil-works/pi-roam/v1/web/kit";
-import { preferenceSection, usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
+import {
+	type PreferenceSectionProps,
+	preferenceSection,
+	usePreference,
+} from "@earendil-works/pi-roam/v1/web/preferences";
 import {
 	type SessionPart,
 	SessionParts,
@@ -46,9 +52,16 @@ import {
 	sidePart,
 } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useLayoutEffect } from "react";
+import { LoadingStatus } from "../../shared/loading-status/loading-status.tsx";
 import { closableSidePaneIds } from "../../shared/pane-close/pane-close.ts";
 import { RefreshMinutesField } from "../../shared/resource-dashboard/refresh-field.tsx";
 import {
+	ConnectionSelector,
+	localizeConnectionLabels,
+	SavedConnectionControls,
+} from "../../shared/saved-connection/preferences.web.tsx";
+import {
+	type ClusterId,
 	ClusterKind,
 	ClusterView,
 	ProxmoxAutoRefreshPreference,
@@ -59,6 +72,8 @@ import {
 	type ProxmoxTimeframe,
 } from "./contract.ts";
 import { ProxmoxPane, proxmoxPaneRoute } from "./contract.web.ts";
+import { ProxmoxGuestMachineMake, ProxmoxGuestMachineSettings } from "./guest-machine.web.tsx";
+import { GuestMachine } from "./guest-machine-contract.ts";
 import { ProxmoxIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import { proxmoxPlugin } from "./plugin.ts";
@@ -155,6 +170,14 @@ export default defineFacet((host, self) => {
 		status: { component: ProxmoxClusterStatus, read: SUMMARY_READ },
 	});
 
+	thingPage(self, GuestMachine, {
+		title: messages.message("guestMachineTitle"),
+		icon: ProxmoxIcon,
+		views: [],
+		make: { component: ProxmoxGuestMachineMake },
+		settings: { component: ProxmoxGuestMachineSettings },
+	});
+
 	let setMenuVisible: ((inMenu: boolean) => void) | undefined;
 	contribute(host, proxmoxPlugin.id("session-parts"), (contribSelf) => {
 		const partsCell = contribSelf.writable<readonly SessionPart[]>(MENU_PARTS);
@@ -240,7 +263,39 @@ function GlobalClustersList({ piWorkspace }: { readonly piWorkspace: WorkspaceId
 	);
 }
 
-export function ProxmoxPreferenceSection() {
+function ProxmoxSavedConnection({ scope, home, thing }: { scope: WorkspaceId; home: WorkspaceId; thing: ClusterId }) {
+	const { t } = useMessages(messages);
+	const labels = localizeConnectionLabels(t);
+	const held = useThing(ClusterKind, home, thing, CLOSE_READ);
+	const edit = held.kind === "ready" ? held.held.can.edit : undefined;
+	const config = useWatch(edit?.config);
+	if (held.kind === "loading" || (edit && !config)) return <LoadingStatus label={labels.connections} />;
+	if (!edit || !config?.baseUrl || config.connectionStamp === undefined)
+		return <RowNote>{labels.connectionUnavailable}</RowNote>;
+	return (
+		<SavedConnectionControls
+			baseUrl={config.baseUrl}
+			stamp={config.connectionStamp}
+			skipVerification={config.allowInsecureTls}
+			credentialConfigured={config.tokenConfigured}
+			scope={scope}
+			labels={labels}
+			testLabel={t("testConnectionButton")}
+			save={(next, match, ctx) => edit.setConnection({ allowInsecureTls: next, match }, ctx)}
+			probe={async (match, ctx) => {
+				const result = await edit.testConnection({ match }, ctx);
+				return {
+					ok: result.ok,
+					text: result.ok
+						? t("connectionReady", result.latencyMs, result.pveVersion, result.nodeCount, result.guestCount)
+						: t("connectionFailure", result.error ?? t("connectionUnreachable")),
+				};
+			}}
+		/>
+	);
+}
+
+export function ProxmoxPreferenceSection(props: PreferenceSectionProps) {
 	const { t } = useMessages(messages);
 	const [refreshMinutes, setRefreshMinutes] = usePreference(ProxmoxRefreshMinutesPreference);
 	const minutesAction = useAction();
@@ -267,6 +322,15 @@ export function ProxmoxPreferenceSection() {
 			style={{ paddingBlockStart: "var(--semantic-dimension-space-padding-medium)" }}
 		>
 			<RowNote>{t("sectionLead")}</RowNote>
+			{piInfo && (
+				<ConnectionSelector
+					root={piInfo.workspace}
+					kind={ClusterKind}
+					{...props}
+					labels={localizeConnectionLabels(t)}
+					render={(target) => <ProxmoxSavedConnection {...target} thing={target.thing as ClusterId} />}
+				/>
+			)}
 			<RowList>
 				<CheckRow
 					checked={paneEnabled}

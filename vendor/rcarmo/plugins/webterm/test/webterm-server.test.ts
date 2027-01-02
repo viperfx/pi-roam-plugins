@@ -215,7 +215,7 @@ it("publishes agent-opened Webterms to current and late authorized viewers", asy
 		const other = await create("other-machine", true);
 		const noPty = await create("no-pty-machine", false);
 		const folder = join(source.home, "session-folder") as FolderPath;
-		const selected = join(other.home, "selected-folder") as FolderPath;
+		const selected = join(other.home, "selected-folder ") as FolderPath;
 		await Promise.all([mkdir(folder), mkdir(selected)]);
 		const location = { machine: source.machine, folder };
 		const harness = await testHarness(server, { plugins: [stagedPlugin, TEST_PLACES], location }, context);

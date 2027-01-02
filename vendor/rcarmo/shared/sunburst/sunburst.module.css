@@ -86,9 +86,20 @@
 	stroke-width: 2.5;
 }
 
-.segment:hover {
-	stroke: var(--semantic-color-border-primary, CanvasText);
-	stroke-width: 2;
+/* Draw the pointed arc above its neighbours, without adding a hit target. */
+.pointerOutline {
+	pointer-events: none;
+	fill: none;
+}
+
+.pointerHalo {
+	stroke: var(--semantic-color-background-surface, Canvas);
+	stroke-width: 5;
+}
+
+.pointerInk {
+	stroke: var(--semantic-color-text-primary, CanvasText);
+	stroke-width: 2.5;
 }
 
 .segment[data-sunburst-selected] {
@@ -187,7 +198,14 @@
 		stroke: CanvasText;
 	}
 
-	.segment:hover,
+	.pointerHalo {
+		stroke: Canvas;
+	}
+
+	.pointerInk {
+		stroke: Highlight;
+	}
+
 	.segment:focus-visible,
 	.segment[data-sunburst-selected] {
 		stroke: Highlight;

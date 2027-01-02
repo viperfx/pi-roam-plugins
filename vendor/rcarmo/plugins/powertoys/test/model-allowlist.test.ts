@@ -4,7 +4,6 @@ import { checkValue } from "@earendil-works/pi-roam/v1";
 import { readPreferenceValue } from "@earendil-works/pi-roam/v1/preferences";
 import { ProviderRows } from "@earendil-works/pi-roam/v1/providers";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
-import { ModelAllowlistPreference } from "../contract.ts";
 import {
 	addModelsToAllowlist,
 	filterProviderRowsForAllowlist,
@@ -17,7 +16,8 @@ import {
 	partitionAllowlistProviderRows,
 	rankedModels,
 	removeModelsFromAllowlist,
-} from "../model-allowlist.ts";
+} from "../../../shared/model-allowlist/model-allowlist.ts";
+import { ModelAllowlistPreference } from "../contract.ts";
 import {
 	anthropic,
 	anthropicRow,

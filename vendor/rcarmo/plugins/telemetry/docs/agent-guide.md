@@ -10,6 +10,6 @@ A successful TCP write does not prove ingestion. Verify the period in **Usage �
 
 ## Escalate to the owner
 
-The tool is read-only. There is no Telemetry pane. A Pi owner can test the destination under **Your preferences → Telemetry**. Carbon TCP and HTTP queries use unauthenticated clear text. Confirm a trusted destination and who may see the results before enabling export.
+The tool is read-only. `rcarmo__telemetry__pane__open` opens the owner-only Hardware meters pane and `rcarmo__telemetry__pane__close` requests closing matching tabs in the current session. A close acknowledgement does not confirm that a tab closed. Hardware sampling runs only while an owner has the pane visible in a foreground browser tab. Agents cannot read hardware samples. A Pi owner can test the destination under **Your preferences → Telemetry**. Hardware readings are pane-only and never exported. Carbon TCP and HTTP queries use unauthenticated clear text. Confirm a trusted destination and who may see the results before enabling export.
 
 Before changing destinations, ask the owner to resolve the queue. **Flush now** sends it to the saved host. **Discard pending exports** permanently drops unsent metrics after confirmation and leaves the local ledger intact.

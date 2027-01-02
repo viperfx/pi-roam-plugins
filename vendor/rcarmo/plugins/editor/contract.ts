@@ -11,7 +11,6 @@ import {
 	obj,
 	oneOf,
 	opt,
-	pathSegments,
 	Server,
 	Session,
 	SessionId,
@@ -22,6 +21,8 @@ import {
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { DocumentId } from "@earendil-works/pi-roam/v1/markdown-documents";
+import { type DocumentViewPreference, documentViewPreference } from "../../shared/document-editor/preference.ts";
 import {
 	FindFilesInputSchema,
 	FindFilesResultSchema,
@@ -29,6 +30,19 @@ import {
 } from "../../shared/workspace-finder/schema.ts";
 import { editorPlugin } from "./plugin.ts";
 
+export {
+	type FrontmatterEntry,
+	type FrontmatterFieldKind,
+	type FrontmatterTokenRole,
+	type FrontmatterTokenSpan,
+	formatFrontmatterDate,
+	inferFrontmatterFieldKind,
+	isMarkdownLanguage,
+	normalizeEditorLanguage,
+	type ParsedFrontmatter,
+	parseMarkdownFrontmatter,
+	tokenizeFrontmatterSpans,
+} from "../../shared/markdown-properties/frontmatter.ts";
 export {
 	type FuzzyMatchResult,
 	type HighlightSegment,
@@ -42,19 +56,6 @@ export {
 	TYPEAHEAD_LIMIT_DEFAULT,
 	type TypeaheadCandidate,
 } from "../../shared/workspace-finder/typeahead.ts";
-export {
-	type FrontmatterEntry,
-	type FrontmatterFieldKind,
-	type FrontmatterTokenRole,
-	type FrontmatterTokenSpan,
-	formatFrontmatterDate,
-	inferFrontmatterFieldKind,
-	isMarkdownLanguage,
-	normalizeEditorLanguage,
-	type ParsedFrontmatter,
-	parseMarkdownFrontmatter,
-	tokenizeFrontmatterSpans,
-} from "./frontmatter.ts";
 export {
 	classifyLivePreviewLinkHref,
 	decodeSentinelImagePath,
@@ -72,6 +73,25 @@ export { messages } from "./messages.ts";
 
 /** Maximum UTF-8 file size editable in-browser (2 MiB). */
 export const EDITOR_MAX_BYTES = 2 * 1024 * 1024;
+/**
+ * The most text one call of a save carries, in characters. Pi Roam closes the connection on a message over 1 MiB, and
+ * a character can take six bytes as JSON.
+ */
+export const EDITOR_SAVE_PART_CHARS = 128 * 1024;
+const MAX_STAGED_PARTS = Math.ceil(EDITOR_MAX_BYTES / (EDITOR_SAVE_PART_CHARS - 1)) - 1;
+const SaveUploadSchema = obj({
+	id: str({ min: 16, max: 64 }),
+	parts: int({ min: 1, max: MAX_STAGED_PARTS }),
+});
+export type EditorSaveUpload = Static<typeof SaveUploadSchema>;
+const saveTarget = {
+	workspace: WorkspaceId,
+	machine: MachineId,
+	path: str({ min: 1, max: 4096 }),
+	expectedSha256: str({ min: 16, max: 64 }),
+};
+const SaveTargetSchema = obj(saveTarget);
+export type EditorSaveTarget = Static<typeof SaveTargetSchema>;
 
 /** Maximum relative Markdown image size read into a Blob URL (16 MiB). */
 export const EDITOR_MAX_IMAGE_BYTES = 16 * 1024 * 1024;
@@ -188,6 +208,12 @@ export const EditorPanePreference = editorPlugin.preference<boolean>("pane", {
 	version: 1,
 	schema: bool(),
 	default: true,
+});
+
+export const EditorCopilotPreference = editorPlugin.preference<boolean>("copilot", {
+	version: 1,
+	schema: bool(),
+	default: false,
 });
 
 /** Personal preference enabling `@replit/codemirror-vim` modal editing (`:w` to save). */
@@ -334,13 +360,22 @@ export const EditorService = editorPlugin.remote("service", {
 			}),
 			EditorMarkdownAssetSchema,
 		),
+		// The first part checks admission and path reach. Finalization rechecks both and writes the file.
+		savePart: method(
+			obj({
+				...saveTarget,
+				upload: SaveUploadSchema,
+				index: int({ min: 0, max: MAX_STAGED_PARTS - 1 }),
+				text: str({ min: 1, max: EDITOR_SAVE_PART_CHARS }),
+			}),
+			obj({ received: lit(true) }),
+		),
 		saveFile: method(
 			obj({
-				workspace: WorkspaceId,
-				machine: MachineId,
-				path: str({ min: 1, max: 4096 }),
+				...saveTarget,
+				/** The whole text, or its bounded tail when earlier parts were staged. */
 				content: str({ max: EDITOR_MAX_BYTES }),
-				expectedSha256: str({ min: 16, max: 64 }),
+				upload: opt(SaveUploadSchema),
 				expectedMtimeMs: opt(num()),
 				// Legacy callers may send force; a save still checks expectedSha256.
 				force: opt(bool()),
@@ -351,7 +386,14 @@ export const EditorService = editorPlugin.remote("service", {
 });
 
 // A live request, not saved layout state. Reopening later cannot replay a close.
-export const EditorPaneCloseEvent = obj({ id: int({ min: 1 }), target: opt(str({ min: 1, max: 2048 })) });
+export const EditorDocumentViewPreference = editorPlugin.preference<DocumentViewPreference>(
+	"document-view",
+	documentViewPreference,
+);
+
+const closeTarget = { target: opt(str({ min: 1, max: 2048 })), document: opt(DocumentId) };
+export const EditorPaneCloseTarget = obj(closeTarget);
+export const EditorPaneCloseEvent = obj({ id: int({ min: 1 }), ...closeTarget });
 
 export const EditorPaneClose = editorPlugin.remote("pane-close", {
 	version: 1,
@@ -378,31 +420,18 @@ export function encodeShowPartSpot(spot: EditorSpot): string {
  * or `rcarmo.editor.pane/<machine>/<path…>` matching `targetPath` (if provided).
  */
 export function extractMachineFromAddress(address: string, targetPath?: string): MachineId | undefined {
-	const decodedParts = address.split(/[/?#&~]+/).filter((s) => s.length > 0);
-
-	for (let i = 0; i < decodedParts.length - 1; i += 1) {
-		const token = decodedParts[i];
-		if (token !== "pi.files.file" && token !== "rcarmo.editor.pane") continue;
-		const candidateMachine = decodedParts[i + 1];
-		if (!candidateMachine || checkValue(MachineId, candidateMachine) !== undefined) continue;
-		if (!targetPath) return candidateMachine as MachineId;
-
-		// Try matching the path segments following `<machine>` against `targetPath`.
-		const targetSegs = pathSegments(targetPath);
-		if (targetSegs.length > 0) {
-			const slice = decodedParts.slice(i + 2, i + 2 + targetSegs.length).map((s) => {
-				try {
-					return decodeURIComponent(s);
-				} catch {
-					return s;
-				}
-			});
-			const rebuilt = segmentsPath(slice);
-			if (rebuilt === targetPath) {
-				return candidateMachine as MachineId;
-			}
+	// Compatibility helper only. A page URL is not the identity of a mounted viewer.
+	const matches = new Set<MachineId>();
+	for (const piece of address.split(/[?#&~]/)) {
+		const match = /(?:^|\/)(?:pi\.files\.file|rcarmo\.editor\.pane)\/(.+)$/.exec(piece);
+		if (!match) continue;
+		try {
+			const [machine, ...names] = match[1]!.split("/").map(decodeURIComponent);
+			if (!machine || checkValue(MachineId, machine) !== undefined) continue;
+			if (!targetPath || segmentsPath(names) === targetPath) matches.add(machine as MachineId);
+		} catch {
+			return undefined;
 		}
-		return candidateMachine as MachineId;
 	}
-	return undefined;
+	return matches.size === 1 ? [...matches][0] : undefined;
 }

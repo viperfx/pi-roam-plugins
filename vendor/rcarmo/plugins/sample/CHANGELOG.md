@@ -1,3 +1,7 @@
+## [0.1.8] - 2027-01-01
+
+- Add permission-checked agent tools to read a saved count and increment it once.
+
 ## [0.1.7] - 2026-12-26
 
 - Add an agent guide for `rcarmo.sample:agent-guide` in Pi Roam’s built-in Docs.

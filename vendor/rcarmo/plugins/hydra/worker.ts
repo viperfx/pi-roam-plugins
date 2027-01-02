@@ -3,7 +3,11 @@ import {
 	type Context,
 	contribute,
 	defineFacet,
+	obj,
+	oneOf,
+	opt,
 	type Reference,
+	str,
 	until,
 	type WorkspaceId,
 	withAbortSignal,
@@ -11,15 +15,19 @@ import {
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import {
 	Connection,
+	chord,
 	connectionFetch,
+	defineExtension,
 	openProcess,
 	RemoteExecutionEnv,
 	remoteUploadsDir,
 	WorkerRuntime,
 } from "@earendil-works/pi-roam/v1/worker";
 import { MachineEnvs } from "@earendil-works/pi-roam/v1/worker/environments";
-import { thingHarness } from "@earendil-works/pi-roam/v1/worker/harness";
+import { answered, defineTool, HarnessPlugins, thingHarness } from "@earendil-works/pi-roam/v1/worker/harness";
+import { REFRESH_SCALES } from "../../shared/resource-dashboard/refresh.ts";
 import { Hydra, type HydraId } from "./contract.ts";
+import { LinkMetrics, Report } from "./metrics.ts";
 import { Targets } from "./own.ts";
 import { serveHydraPane } from "./pane-worker.ts";
 import { hydraPlugin } from "./plugin.ts";
@@ -129,6 +137,49 @@ export default defineFacet((host, self) => {
 	serveHydraPane(host);
 	contributeProvisionTools(host);
 	thingHarness(self, Hydra);
+	contribute(host, hydraPlugin.id("link-tools"), (part) => {
+		const runtime = part.registry(WorkerRuntime);
+		part.contribute(HarnessPlugins, [
+			defineExtension({
+				name: hydraPlugin.id("link-tools"),
+				namespace: {
+					name: "rcarmo__hydra__link",
+					description: "Read link status and bounded history for a Hydra machine.",
+				},
+				tools: [
+					defineTool({
+						name: "rcarmo__hydra__link__read",
+						description:
+							"Read the current Hydra transport and its rolling window of link averages. Requires Work on the named Hydra machine. Does not run commands or establish a work channel.",
+						parameters: obj({
+							machine: str<HydraId>({ min: 1, max: 128 }),
+							scale: opt(oneOf(...REFRESH_SCALES)),
+						}),
+						structuredOutputSchema: Report,
+						replay: "safe",
+						execute: async ({ machine, scale = "hour" }, _api, context) =>
+							answered(
+								await chord(
+									async (ctx) => {
+										const ref = await ctx.get(LinkMetrics, {
+											workspace: runtime.value.session,
+											machine,
+											scale,
+										});
+										try {
+											return await until(ref.report, (report) => report.path !== "loading", ctx);
+										} finally {
+											ref.release();
+										}
+									},
+									withAbortSignal(AbortSignal.timeout(AUTHORITY_MS), context),
+								),
+							),
+					}),
+				],
+			}),
+		]);
+	});
 	contribute(host, hydraPlugin.id("envs"), (part) => {
 		const runtime = part.registry(WorkerRuntime);
 		const pool = part.open(

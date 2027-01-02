@@ -9,6 +9,8 @@ export const messages = resticPlugin.messages({
 		tickRead: "Read",
 		tickRun: "Run backups",
 		tickInspect: "Inspect snapshots",
+		tickAgentInspect: "Inspect snapshots as an agent",
+		roleSnapshotInspector: "Snapshot inspector",
 		tickDestructive: "Prune and restore",
 		tickEdit: "Edit",
 		repositoryLabel: "Repository",
@@ -48,7 +50,25 @@ export const messages = resticPlugin.messages({
 			"Each attempt records the person ID that authorized it. Only repository editors can see these IDs.",
 		scheduleUnknownAuthorizer: "Authorizer not recorded",
 		scheduleHeading: "Scheduled backup",
-		scheduleNote: "Runs the saved backup paths only. Pruning always requires a separate review.",
+		scheduleNote:
+			"Runs the saved backup paths only. Pruning requires a separate review unless automated rotation is enabled below.",
+		scheduleAutoRotate: "Automated rotation after scheduled backups",
+		scheduleAutoRotateNote:
+			"Off by default. To enable it, review the exact repository, machine, host, paths, tags and retention below. Set a retention policy first.",
+		scheduleAutoRotateConsequence:
+			"Approval covers all snapshots with this exact host, paths and tags in this repository. It does not prove which Thing created them. At most 32 snapshots may be deleted in one firing.",
+		scheduleRotationHost: "Exact snapshot host",
+		scheduleRotationPaths: "Exact backup paths",
+		scheduleRotationTags: "Exact backup tags",
+		scheduleRotationUntagged: "Untagged",
+		scheduleRotationCap: "Maximum deletions per firing",
+		scheduleRotationRetention: (retention: {
+			keepLast: number;
+			keepDaily: number;
+			keepWeekly: number;
+			keepMonthly: number;
+		}) =>
+			`last ${retention.keepLast} · daily ${retention.keepDaily} · weekly ${retention.keepWeekly} · monthly ${retention.keepMonthly}`,
 		scheduleNext: "Next backup",
 		scheduleLast: "Scheduled backup status",
 		scheduleCron: "Cron expression (five fields)",
@@ -63,6 +83,9 @@ export const messages = resticPlugin.messages({
 		scheduleInterrupted: "Interrupted; not retried",
 		scheduleMissed: "Missed; not replayed",
 		scheduleSucceeded: "Succeeded",
+		scheduleRotated: "Automated rotation",
+		scheduleRotationFailed: "Automated rotation disarmed",
+		scheduleRotationUncertain: "Automated rotation result uncertain; review again",
 		scheduleEnable: "Enable backup schedule",
 		schedulePause: "Pause backup schedule",
 		runCheck: "Check repository",

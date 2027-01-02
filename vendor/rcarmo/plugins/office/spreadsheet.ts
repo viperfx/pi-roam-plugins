@@ -72,3 +72,25 @@ export function readOfficeWorkbook(
 	checkWorkbookGrid(workbook);
 	return { workbook, entries: pkg.entries };
 }
+
+/** Export stored cell values; never calculate formulae or resolve workbook links. */
+export function exportOfficeSheet(
+	workbook: XLSX.WorkBook,
+	name: string | undefined,
+	format: "csv" | "json",
+	maxChars: number,
+) {
+	const sheet = name ?? workbook.SheetNames[0];
+	const ws =
+		sheet !== undefined && workbook.SheetNames.includes(sheet) && Object.hasOwn(workbook.Sheets, sheet)
+			? workbook.Sheets[sheet]
+			: undefined;
+	if (sheet === undefined || !ws) throw new Error("Worksheet was not found. Use doc__read for sheet names.");
+	const content =
+		format === "csv"
+			? XLSX.utils.sheet_to_csv(ws)
+			: JSON.stringify(XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null }));
+	if (content.length > maxChars)
+		throw new Error(`Worksheet export exceeds ${maxChars} characters; no partial export returned.`);
+	return { sheet, format, content };
+}

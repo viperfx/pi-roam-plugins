@@ -1,8 +1,7 @@
-import { Button, IconButton, SegmentedControl } from "@earendil-works/elanor-react";
+import { Button, SegmentedControl } from "@earendil-works/elanor-react";
 import {
 	type KeyboardEvent,
 	type MouseEvent,
-	type PointerEvent,
 	type ReactNode,
 	type Ref,
 	useCallback,
@@ -12,8 +11,16 @@ import {
 	useMemo,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from "react";
+import { attachGestures } from "../canvas-gestures/gestures.ts";
+import { useGuidedNavigation } from "../guided-navigation/guide-bar.tsx";
+import { OverviewMap, type PeerOutline } from "../navigation-controls/overview-map.tsx";
+import { ZoomStrip } from "../navigation-controls/zoom-strip.tsx";
 import { PresenceCursor } from "../presence-cursor/presence-cursor.tsx";
+import { CameraStore } from "../viewport/camera.ts";
+import { NO_INSETS } from "../viewport/framing.ts";
+import { type Box, type Camera, fitted, toGrid, viewOf } from "../viewport/geometry.ts";
 import { placeNote } from "./callouts.ts";
 import {
 	applySystemMapFocus,
@@ -68,7 +75,34 @@ export interface SystemMapProps {
 	readonly follow?: SystemMapRect | null;
 	/** Local camera gestures let a viewer leave follow mode. */
 	readonly onNavigate?: () => void;
-	readonly labels?: Partial<Record<"fit" | "zoomIn" | "zoomOut" | "all" | "agent" | "zoom" | "map", string>>;
+	readonly labels?: Partial<
+		Record<
+			| "fit"
+			| "zoomIn"
+			| "zoomOut"
+			| "all"
+			| "agent"
+			| "zoom"
+			| "map"
+			| "fitSelection"
+			| "overview"
+			| "overviewKeys"
+			| "showGuide"
+			| "back",
+			string
+		>
+	>;
+	readonly peers?: readonly PeerOutline[];
+	/** Resource identity stays stable when an offer is withdrawn. */
+	readonly navigationContext?: { readonly scope: string; readonly revision?: string };
+	readonly guidance?:
+		| {
+				readonly id: string;
+				readonly name: string;
+				readonly actor: string;
+				readonly nodes: readonly string[];
+		  }
+		| undefined;
 	readonly spec: SystemMapSpec;
 	readonly focus?: SystemMapFocus | null;
 	readonly onFocusChange?: (next: SystemMapFocus | null) => void;
@@ -85,7 +119,9 @@ export interface ViewportTransform {
 const MIN_SCALE = 0.04;
 const MAX_SCALE = 4;
 const FIT_MAX_SCALE = 1.8;
-const DRAG_THRESHOLD_PX = 4;
+const CAMERA_LIMITS = { min: MIN_SCALE, max: MAX_SCALE };
+const asTransform = ({ x, y, zoom }: Camera): ViewportTransform => ({ x: -x * zoom, y: -y * zoom, scale: zoom });
+const asCamera = ({ x, y, scale }: ViewportTransform): Camera => ({ x: -x / scale, y: -y / scale, zoom: scale });
 
 interface AnimBurst {
 	readonly seq: number;
@@ -137,10 +173,26 @@ export function SystemMap({
 	follow,
 	onNavigate,
 	labels = {},
+	peers: peerOutlines,
+	navigationContext,
+	guidance,
 }: SystemMapProps) {
 	const [uncontrolledFocus, setUncontrolledFocus] = useState<SystemMapFocus | null>(() => spec.defaultFocus ?? null);
 	const [hoverNodeId, setHoverNodeId] = useState<string | null>(null);
-	const [transform, setTransform] = useState<ViewportTransform>({ x: 0, y: 0, scale: 1 });
+	const [camera] = useState(() => new CameraStore({ x: 0, y: 0, zoom: 1 }, CAMERA_LIMITS));
+	const subscribe = useCallback((listener: () => void) => camera.subscribe(listener), [camera]);
+	const world = useSyncExternalStore(
+		subscribe,
+		() => camera.value,
+		() => camera.value,
+	);
+	const transform = useMemo(() => asTransform(world), [world]);
+	const setTransform = useCallback(
+		(next: ViewportTransform | ((prev: ViewportTransform) => ViewportTransform)) => {
+			camera.set(asCamera(typeof next === "function" ? next(asTransform(camera.value)) : next), "auto-fit");
+		},
+		[camera],
+	);
 	const [dragging, setDragging] = useState(false);
 
 	const [bounds, setBounds] = useState({ width: 0, height: 0 });
@@ -156,16 +208,6 @@ export function SystemMap({
 	const prevLayoutRef = useRef<{ specId: string | undefined; layout: SystemMapLayout } | null>(null);
 	const burstSeqRef = useRef(0);
 	const [animBurst, setAnimBurst] = useState<AnimBurst>(EMPTY_BURST);
-	const dragOriginRef = useRef<{
-		pointerId: number;
-		startX: number;
-		startY: number;
-		origX: number;
-		origY: number;
-		moved: boolean;
-		captured: boolean;
-		onNode: boolean;
-	} | null>(null);
 
 	// Reset uncontrolled focus when switching to a different spec, and re-enable auto-fit for a new map id.
 	const prevSpecRef = useRef(spec);
@@ -246,10 +288,16 @@ export function SystemMap({
 			const pad = Math.min(24, Math.max(10, Math.min(w, h) * 0.04));
 			// Make space for a pinned note without shrinking a map that already has room below it.
 			const footer = bottomNotes ? Math.min(h * 0.32, bottomNotes + 22) : pad;
-			const scale = Math.max(
+			const camera = fitted(
+				[{ x: box.x, y: box.y, w: box.width, h: box.height }],
+				{ width: w, height: h },
+				{ left: pad, right: pad, top: pad, bottom: footer },
+				FIT_MAX_SCALE,
 				MIN_SCALE,
-				Math.min(FIT_MAX_SCALE, (w - pad * 2) / box.width, (h - pad - footer) / box.height),
+				MAX_SCALE,
 			);
+			if (!camera) return null;
+			const scale = camera.zoom;
 			return {
 				x: w / 2 - (box.x + box.width / 2) * scale,
 				y: Math.min(h / 2 - (box.y + box.height / 2) * scale, h - footer - (box.y + box.height) * scale),
@@ -265,12 +313,13 @@ export function SystemMap({
 		if (!el) return;
 		const { width: w, height: h } = el.getBoundingClientRect();
 		boundsRef.current = { width: w, height: h };
+		camera.resize(w, h);
 		setBounds((prev) =>
 			Math.abs(prev.width - w) < 0.5 && Math.abs(prev.height - h) < 0.5 ? prev : { width: w, height: h },
 		);
 		const next = computeFit(w, h);
 		if (next) setTransform(next);
-	}, [computeFit]);
+	}, [camera, computeFit, setTransform]);
 
 	useLayoutEffect(() => {
 		const el = viewportRef.current;
@@ -279,6 +328,7 @@ export function SystemMap({
 			const { width: w, height: h } = el.getBoundingClientRect();
 			const prev = boundsRef.current;
 			boundsRef.current = { width: w, height: h };
+			camera.resize(w, h);
 			setBounds((cur) =>
 				Math.abs(cur.width - w) < 0.5 && Math.abs(cur.height - h) < 0.5 ? cur : { width: w, height: h },
 			);
@@ -314,7 +364,7 @@ export function SystemMap({
 			cancelled = true;
 			ro.disconnect();
 		};
-	}, [computeFit]);
+	}, [camera, computeFit, setTransform]);
 
 	// Detect in-place live edits before browser paint so added/updated/removed items animate smoothly.
 	useLayoutEffect(() => {
@@ -434,65 +484,138 @@ export function SystemMap({
 		const { width: w, height: h } = el.getBoundingClientRect();
 		const next = computeFit(w, h);
 		if (next) setTransform(next);
-	}, [spec.zones.length, baseLayout.width, baseLayout.height, computeFit]);
+	}, [spec.zones.length, baseLayout.width, baseLayout.height, computeFit, setTransform]);
 
 	// Keep the entire remote viewport visible, including when the panes have different aspect ratios.
 	const { x, y, w, h } = follow ?? {};
 	useLayoutEffect(() => {
 		if (x === undefined || y === undefined || !w || !h || !bounds.width || !bounds.height) return;
-		const scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, bounds.width / w, bounds.height / h));
-		setTransform({ x: bounds.width / 2 - (x + w / 2) * scale, y: bounds.height / 2 - (y + h / 2) * scale, scale });
-	}, [x, y, w, h, bounds]);
+		const next = fitted([{ x, y, w, h }], bounds, NO_INSETS, MAX_SCALE, MIN_SCALE, MAX_SCALE);
+		if (next) camera.set(next, "remote");
+	}, [x, y, w, h, bounds, camera]);
 	useEffect(() => {
 		onViewChange?.(transform);
 	}, [transform, onViewChange]);
 	useEffect(() => {
-		const { x, y, scale } = transform;
-		onViewportChange?.(
-			bounds.width >= 20 && bounds.height >= 20
-				? { x: -x / scale, y: -y / scale, w: bounds.width / scale, h: bounds.height / scale }
-				: null,
-		);
-	}, [bounds, transform, onViewportChange]);
-	const zoomBy = useCallback((factor: number, clientX?: number, clientY?: number) => {
-		autoFitRef.current = false;
-		const el = viewportRef.current;
-		setTransform((prev) => {
-			const nextScale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, prev.scale * factor));
-			if (!el) return { ...prev, scale: nextScale };
-			const rect = el.getBoundingClientRect();
-			const anchorX = clientX !== undefined ? clientX - rect.left : rect.width / 2;
-			const anchorY = clientY !== undefined ? clientY - rect.top : rect.height / 2;
-			const worldX = (anchorX - prev.x) / prev.scale;
-			const worldY = (anchorY - prev.y) / prev.scale;
-			return {
-				scale: nextScale,
-				x: anchorX - worldX * nextScale,
-				y: anchorY - worldY * nextScale,
-			};
-		});
-	}, []);
+		onViewportChange?.(bounds.width >= 20 && bounds.height >= 20 ? viewOf(world, bounds) : null);
+	}, [bounds, world, onViewportChange]);
 
+	const fitBoxes = useCallback(
+		(boxes: readonly Box[]) =>
+			fitted(
+				boxes,
+				camera.size,
+				{ ...NO_INSETS, top: 18, right: 18, bottom: 18, left: 18 },
+				FIT_MAX_SCALE,
+				MIN_SCALE,
+				MAX_SCALE,
+			),
+		[camera],
+	);
+	const guideId = guidance?.id;
+	const guideScope = navigationContext?.scope ?? spec.id ?? "map";
+	const guideRevision = navigationContext?.revision;
+	const guideSequence = useRef(0);
+	const lastGuide = useRef<string | undefined>(undefined);
+	const guideInput = useRef(guidance);
+	guideInput.current = guidance;
+	const { navigation, state: guideState } = useGuidedNavigation<readonly string[], Camera, Camera>({
+		scope: () => guideScope,
+		revision: () => guideRevision,
+		resolve: (ids) => fitBoxes(ids.flatMap((id) => layout.nodeById.get(id) ?? [])),
+		capture: () => camera.value,
+		reveal: (next) => {
+			autoFitRef.current = false;
+			onNavigate?.();
+			camera.set(next, "reveal");
+		},
+		restore: (previous) => {
+			autoFitRef.current = false;
+			onNavigate?.();
+			camera.set(previous, "restore");
+			return true;
+		},
+	});
+	useEffect(() => {
+		navigation.sync();
+		if (lastGuide.current && lastGuide.current !== guideId) navigation.revoke(lastGuide.current);
+		lastGuide.current = guideId;
+		const guide = guideInput.current;
+		if (!guide) return;
+		const seq = ++guideSequence.current;
+		void navigation.receive({
+			id: guide.id,
+			scope: guideScope,
+			revision: guideRevision,
+			anchor: guide.nodes,
+			by: { key: guide.actor, kind: "agent", name: guide.name },
+			seq,
+			at: seq,
+		});
+	}, [navigation, guideId, guideScope, guideRevision]);
+
+	const showGuide = guideId !== undefined && guideState.offer?.guide.id === guideId;
+	const backFromGuide = () => {
+		navigation.back();
+		rootRef.current?.querySelector<HTMLElement>("[data-canvas-navigation] button")?.focus();
+	};
+
+	const startNavigation = useCallback(() => {
+		autoFitRef.current = false;
+		navigation.navigated();
+		onNavigate?.();
+	}, [navigation, onNavigate]);
+	const zoomBy = useCallback(
+		(factor: number) => {
+			autoFitRef.current = false;
+			camera.zoomBy(factor);
+		},
+		[camera],
+	);
 	useEffect(() => {
 		const el = viewportRef.current;
-		function wheel(e: WheelEvent) {
-			e.preventDefault();
-			onNavigate?.();
-			zoomBy(Math.exp(-Math.max(-200, Math.min(200, e.deltaY)) * 0.002), e.clientX, e.clientY);
-		}
+		if (!el) return;
+		let clickTimer: ReturnType<typeof setTimeout> | undefined;
+		const detach = attachGestures(el, {
+			allowCtrlWheel: true,
+			camera: {
+				panBy: (dx, dy) => camera.panBy(dx, dy),
+				zoomBy: (factor, at) => {
+					startNavigation();
+					// Preserve the original System Map clamp for unusually large wheel deltas.
+					camera.zoomBy(Math.min(Math.exp(0.4), Math.max(Math.exp(-0.4), factor)), at);
+				},
+			},
+			onStart: () => {
+				startNavigation();
+				setDragging(true);
+			},
+			onEnd: (cancelled) => {
+				if (cancelled) {
+					setDragging(false);
+					return;
+				}
+				setDragging(false);
+				suppressClickRef.current = true;
+				clearTimeout(clickTimer);
+				clickTimer = setTimeout(() => {
+					suppressClickRef.current = false;
+				}, 0);
+			},
+		});
 		function dblclick(e: globalThis.MouseEvent) {
-			if ((e.target as Element | null)?.closest("[data-node-interactive='true']")) return;
-			onNavigate?.();
+			if ((e.target as Element | null)?.closest("[data-node-interactive='true'], [data-canvas-navigation]")) return;
+			startNavigation();
 			fitToViewport();
 		}
-		el?.addEventListener("wheel", wheel, { passive: false });
-		el?.addEventListener("dblclick", dblclick);
+		el.addEventListener("dblclick", dblclick);
 		return () => {
-			el?.removeEventListener("wheel", wheel);
-			el?.removeEventListener("dblclick", dblclick);
+			detach();
+			clearTimeout(clickTimer);
+			suppressClickRef.current = false;
+			el.removeEventListener("dblclick", dblclick);
 		};
-	}, [zoomBy, onNavigate, fitToViewport]);
-
+	}, [camera, startNavigation, fitToViewport]);
 	useEffect(() => {
 		const el = rootRef.current;
 		function keydown(event: globalThis.KeyboardEvent) {
@@ -502,15 +625,15 @@ export function SystemMap({
 				return;
 			if (event.key === "+" || event.key === "=") {
 				event.preventDefault();
-				onNavigate?.();
+				startNavigation();
 				zoomBy(1.25);
 			} else if (event.key === "-" || event.key === "_") {
 				event.preventDefault();
-				onNavigate?.();
+				startNavigation();
 				zoomBy(1 / 1.25);
 			} else if (event.key === "0") {
 				event.preventDefault();
-				onNavigate?.();
+				startNavigation();
 				fitToViewport();
 			} else if (event.key === "Escape" && lockedFocus) {
 				event.preventDefault();
@@ -519,7 +642,7 @@ export function SystemMap({
 		}
 		el?.addEventListener("keydown", keydown);
 		return () => el?.removeEventListener("keydown", keydown);
-	}, [onNavigate, zoomBy, fitToViewport, lockedFocus, setFocus]);
+	}, [startNavigation, zoomBy, fitToViewport, lockedFocus, setFocus]);
 	useImperativeHandle(
 		ref,
 		() => ({
@@ -530,7 +653,7 @@ export function SystemMap({
 				const node = layout.nodeById.get(id),
 					el = viewportRef.current;
 				if (!node || !el) return;
-				autoFitRef.current = false;
+				startNavigation();
 				const { clientWidth: w, clientHeight: h } = el;
 				const scale = Math.min(Math.max(1, transform.scale), (w - 36) / node.w, (h - 36) / node.h);
 				if (scale > 0)
@@ -541,77 +664,8 @@ export function SystemMap({
 					});
 			},
 		}),
-		[fitToViewport, zoomBy, transform, layout],
+		[fitToViewport, zoomBy, transform, layout, setTransform, startNavigation],
 	);
-	const handlePointerDown = useCallback(
-		(event: PointerEvent<HTMLDivElement>) => {
-			if (event.button !== 0 || !event.isPrimary) return;
-			const target = event.target as Element | null;
-			const onNode = Boolean(target?.closest("[data-node-interactive='true']"));
-			dragOriginRef.current = {
-				pointerId: event.pointerId,
-				startX: event.clientX,
-				startY: event.clientY,
-				origX: transform.x,
-				origY: transform.y,
-				moved: false,
-				captured: false,
-				onNode,
-			};
-		},
-		[transform.x, transform.y],
-	);
-
-	const handlePointerMove = useCallback(
-		(event: PointerEvent<HTMLDivElement>) => {
-			const drag = dragOriginRef.current;
-			if (!drag || drag.pointerId !== event.pointerId) return;
-			const dx = event.clientX - drag.startX;
-			const dy = event.clientY - drag.startY;
-			if (!drag.moved) {
-				if (Math.abs(dx) <= DRAG_THRESHOLD_PX && Math.abs(dy) <= DRAG_THRESHOLD_PX) return;
-				drag.moved = true;
-				autoFitRef.current = false;
-				onNavigate?.();
-				if (!drag.captured) {
-					drag.captured = true;
-					try {
-						event.currentTarget.setPointerCapture(event.pointerId);
-					} catch {
-						// Ignore capture failures on synthetic pointers.
-					}
-				}
-				setDragging(true);
-			}
-			setTransform((prev) => ({
-				...prev,
-				x: drag.origX + dx,
-				y: drag.origY + dy,
-			}));
-		},
-		[onNavigate],
-	);
-
-	const handlePointerUp = useCallback(
-		(event: PointerEvent<HTMLDivElement>) => {
-			const drag = dragOriginRef.current;
-			if (!drag || drag.pointerId !== event.pointerId) return;
-			dragOriginRef.current = null;
-			if (drag.moved) {
-				setDragging(false);
-				suppressClickRef.current = true;
-				setTimeout(() => {
-					suppressClickRef.current = false;
-				}, 0);
-				return;
-			}
-			if (!drag.onNode && lockedFocus && event.type === "pointerup") {
-				setFocus(null);
-			}
-		},
-		[lockedFocus, setFocus],
-	);
-
 	const toggleNodeFocus = useCallback(
 		(nodeId: string) => {
 			if (suppressClickRef.current) return;
@@ -691,6 +745,20 @@ export function SystemMap({
 		});
 	}, [callouts, layout, transform, bounds, noteSizes]);
 
+	const overviewMarks = useMemo(
+		() => layout.nodes.map((node) => ({ ...node, selected: node.selected || (Boolean(lockedFocus) && node.active) })),
+		[layout.nodes, lockedFocus],
+	);
+	const pathBoxes = useMemo(
+		() => [
+			...layout.nodes.filter((node) => node.active),
+			...layout.edges
+				.filter((edge) => edge.active)
+				.flatMap((edge) => edge.points.map(({ x, y }) => ({ x, y, w: 1, h: 1 }))),
+		],
+		[layout.nodes, layout.edges],
+	);
+
 	return (
 		<div ref={rootRef} className={rootClass} data-color-scheme={theme === "auto" ? undefined : theme}>
 			{(heading || actions || layout.headline || layout.alert || layout.loops.length > 0) && (
@@ -733,22 +801,26 @@ export function SystemMap({
 			<div
 				ref={viewportRef}
 				className={[styles.viewport, dragging ? styles.viewportDragging : ""].filter(Boolean).join(" ")}
-				onPointerCancel={handlePointerUp}
-				onLostPointerCapture={handlePointerUp}
 				onPointerLeave={() => onPointer?.(null)}
-				onPointerDown={handlePointerDown}
 				onPointerMove={(e) => {
-					handlePointerMove(e);
 					if (onPointer) {
 						const r = e.currentTarget.getBoundingClientRect();
 						onPointer({
-							x: (e.clientX - r.left - transform.x) / transform.scale,
-							y: (e.clientY - r.top - transform.y) / transform.scale,
+							...toGrid(camera.value, { x: e.clientX - r.left, y: e.clientY - r.top }),
 							node: (e.target as Element).closest("[data-node-id]")?.getAttribute("data-node-id") ?? null,
 						});
 					}
 				}}
-				onPointerUp={handlePointerUp}
+				onPointerUp={(e) => {
+					if (
+						!suppressClickRef.current &&
+						!dragging &&
+						e.button === 0 &&
+						lockedFocus &&
+						!(e.target as Element).closest("[data-node-interactive='true'], button, a")
+					)
+						setFocus(null);
+				}}
 			>
 				<svg className={styles.canvasSvg} aria-label={layout.headline ?? spec.title ?? labels.map ?? "System Map"}>
 					<title>{layout.headline ?? spec.title ?? labels.map ?? "System Map"}</title>
@@ -958,38 +1030,72 @@ export function SystemMap({
 						</span>
 					))}
 				</div>
-				<div className={styles.zoomPill} role="toolbar" aria-label={labels.zoom ?? "Canvas zoom controls"}>
-					<IconButton
-						aria-label={labels.zoomOut ?? "Zoom out"}
-						title={labels.zoomOut ?? "Zoom out"}
-						onClick={() => {
-							onNavigate?.();
-							zoomBy(1 / 1.25);
+				<div className={styles.zoomPill}>
+					<div className={styles.overview}>
+						<OverviewMap
+							marks={overviewMarks}
+							peers={peerOutlines}
+							visible={viewOf(world, bounds)}
+							label={labels.overview ?? "Map overview"}
+							instructions={labels.overviewKeys ?? "Use arrow keys to pan. Enter centres the view."}
+							onCentre={({ x, y }) => {
+								startNavigation();
+								const { zoom } = camera.value;
+								camera.set({ x: x - bounds.width / 2 / zoom, y: y - bounds.height / 2 / zoom, zoom }, "manual");
+							}}
+						/>
+					</div>
+					<ZoomStrip
+						value={`${Math.round(transform.scale * 100)}%`}
+						labels={{
+							group: labels.zoom ?? "Canvas zoom controls",
+							zoomIn: labels.zoomIn ?? "Zoom in",
+							zoomOut: labels.zoomOut ?? "Zoom out",
+							fit: labels.fit ?? "Fit",
+							fitSelection: lockedFocus?.loop ? (labels.fitSelection ?? "Fit path") : undefined,
 						}}
-					>
-						<span aria-hidden="true">−</span>
-					</IconButton>
-					<IconButton
-						aria-label={labels.zoomIn ?? "Zoom in"}
-						title={labels.zoomIn ?? "Zoom in"}
-						onClick={() => {
-							onNavigate?.();
-							zoomBy(1.25);
+						canZoomOut={transform.scale > MIN_SCALE}
+						canZoomIn={transform.scale < MAX_SCALE}
+						onStep={(dir) => {
+							startNavigation();
+							zoomBy(dir === 1 ? 1.25 : 1 / 1.25);
 						}}
-					>
-						<span aria-hidden="true">+</span>
-					</IconButton>
-					<Button
-						hierarchy="tertiary"
-						density="compact"
-						title={`${labels.fit ?? "Fit"} (${Math.round(transform.scale * 100)}%)`}
-						onClick={() => {
-							onNavigate?.();
+						onFit={() => {
+							startNavigation();
 							fitToViewport();
 						}}
-					>
-						{labels.fit ?? "Fit"}
-					</Button>
+						onFitSelection={
+							lockedFocus?.loop
+								? () => {
+										const next = fitBoxes(pathBoxes);
+										if (next) {
+											startNavigation();
+											camera.set(next, "manual");
+										}
+									}
+								: undefined
+						}
+					/>
+					{(showGuide || guideState.back) && (
+						<Button
+							density="compact"
+							hierarchy="tertiary"
+							data-systemmap-guide-action={showGuide ? "show" : "back"}
+							onClick={showGuide ? () => void navigation.show() : backFromGuide}
+						>
+							{showGuide ? (labels.showGuide ?? "Show guide") : (labels.back ?? "Back to previous view")}
+						</Button>
+					)}
+					{showGuide && guideState.back && (
+						<Button
+							density="compact"
+							hierarchy="tertiary"
+							data-systemmap-guide-action="back"
+							onClick={backFromGuide}
+						>
+							{labels.back ?? "Back to previous view"}
+						</Button>
+					)}
 				</div>
 			</div>
 		</div>

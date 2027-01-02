@@ -19,7 +19,7 @@ const note = render(
 export default {
 	group: "collaborate",
 	summary: "Review a bounded pane snapshot and optional note before sending to the agent or posting to main chat.",
-	entry: "Web: [`SendToAgent` and `usePaneSend`](send-to-agent.tsx). Catalogue: [`sendLabels`](messages.ts). Tests: [`sendStandIn`](test/stand-in.ts).",
+	entry: "Web: [`SendToAgent`, `SendToChosenAgent`, `usePaneSend`](send-to-agent.tsx), [`RecipientPicker`](recipient-picker.tsx), [`usePaneSendDeadline`](use-deadline.ts). Catalogue: [translated labels](messages.ts). Tests: [`sendStandIn`](test/stand-in.ts).",
 	caption: "Review one reference. This example has no conversation and cannot send.",
 	html: `<div class="demo-row"><strong>Breakwater · Harbour</strong>${trigger}</div>
 		<div id="review-sample" class="${s.popup}" hidden><strong>Proxmox</strong><div class="${s.preview}">Proxmox cluster: Breakwater<br>Node: Harbour</div>

@@ -22,6 +22,8 @@ export const messages = powertoysPlugin.messages({
 		commandShowSubscriptionsDock: "Show subscriptions sidebar dock",
 		commandHideSubscriptionsDock: "Hide subscriptions sidebar dock",
 		timingPaneTitle: "Timing",
+		timingSummary: (turns: number, calls: number, tools: number, subagents: number) =>
+			`${turns} ${turns === 1 ? "turn" : "turns"} · ${calls} ${calls === 1 ? "call" : "calls"} · ${tools} ${tools === 1 ? "tool" : "tools"}${subagents > 0 ? ` · ${subagents} ${subagents === 1 ? "subagent" : "subagents"}` : ""}`,
 		linkPreviewsLabel: "Preview remote links in the timeline",
 		linkPreviewsDescription:
 			"The Pi server fetches public pages and images without cookies. Sites can see the URL and the server’s IP address.",
@@ -41,6 +43,22 @@ export const messages = powertoysPlugin.messages({
 			"Show the number of agents working in chats you can read. Select the count to open a chat.",
 		activeAgentsTitle: "Active agents",
 		activeAgentsCount: (count: number) => (count === 1 ? "1 active agent" : `${count} active agents`),
+		questionReminderLabel: "Remind me of questions waiting in this chat",
+		questionReminderDescription:
+			"Show a note under the message box when an agent in the chat you are in asks you a Question. It points to the question in the conversation: answer it there. Uses Pi's request Inbox and needs permission to read the conversation.",
+		handoffRequestLabel: "Show a handoff request in the compose box",
+		handoffRequestDescription:
+			"Add a request for the agent to continue in a fresh context. Review and send it yourself. Automatic compaction stays on.",
+		handoffRequestAction: "Draft handoff request",
+		handoffRequestText:
+			"Please hand off this conversation to a fresh context now. Preserve the objective, current state, decisions, open items and relevant file paths. Omit credentials and private details. Continue the existing task after the handoff.",
+		questionReminderRegion: "Questions waiting",
+		questionReminderOne: "A question is waiting for your answer in this chat.",
+		questionReminderCount: (count: number) => `${count} questions are waiting for your answer in this chat.`,
+		questionReminderAtLeast: (count: number) =>
+			`At least ${count} questions are waiting for your answer in this chat.`,
+		questionReminderShow: "Show the question",
+		questionReminderShowNewest: "Show the newest question",
 		activeAgentInSession: (agent: string, session: string) => `${agent} in ${session}`,
 		activeAgentLocation: (folder: string, machine: string) => `${folder} on ${machine}`,
 		activeAgentLocationFor: (agent: string) => `Working location for ${agent}`,
@@ -112,9 +130,9 @@ export const messages = powertoysPlugin.messages({
 		paneMoveRightLabel: "Move pane right",
 		paneMoveUpLabel: "Move pane up",
 		paneMoveDownLabel: "Move pane down",
-		hydraLocationIconLabel: "Use the Hydra icon in the compose box",
-		hydraLocationIconDescription:
-			"When the conversation works on a Hydra machine, change the location icon. The button and its tooltip still work as before.",
+		machineLocationIconLabel: "Show the machine icon in the compose box",
+		machineLocationIconDescription:
+			"Use the icon for the conversation’s machine type. Keep the computer icon if no other icon is available.",
 		handleLabel: "Resize compose box",
 		handleHint: "Drag vertically to resize compose box; double-click to reset height",
 		defaultPaneTitle: "Chat",

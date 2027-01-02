@@ -1,0 +1,210 @@
+{
+  "id": "fig-pienv-scene",
+  "title": "pi-env-backed execution path, detached holders and Machine registries",
+  "description": "Top: for pi-env-backed machine kinds, MachineKeeper maintains one shared server connection per machine while each session worker obtains per-machine environments requiring live Work, connecting directly over SSH with server-prepared targets or routing Radius channels through the server relay without receiving stored SSH credentials or the Radius bearer. Bottom: a pi-env Connection multiplexes requests by ID, spawns nested child HTTP helpers over openProcess and attaches to detached PTY holders.",
+  "width": 960,
+  "height": 830,
+  "panels": [
+    {
+      "x": 24,
+      "y": 34,
+      "w": 912,
+      "h": 340,
+      "title": "pi-env-backed Machine split · server MachineKeeper vs worker MachineEnvs"
+    },
+    {
+      "x": 24,
+      "y": 394,
+      "w": 912,
+      "h": 390,
+      "title": "pi-env v1 connection · request multiplexing, nested HTTP and PTY holders"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "pe-srv",
+      "x": 36,
+      "y": 98,
+      "w": 272,
+      "h": 112,
+      "title": "Server MachineKeeper",
+      "lines": [
+        "one shared connection",
+        "Files, terminals, fetch"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "pe-brk",
+      "x": 348,
+      "y": 244,
+      "w": 268,
+      "h": 112,
+      "title": "Server targets & relay",
+      "lines": [
+        "SSH credentials",
+        "Radius bearer"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "pe-wrk",
+      "x": 36,
+      "y": 244,
+      "w": 272,
+      "h": 112,
+      "title": "Worker MachineEnvs",
+      "lines": [
+        "per-machine environment",
+        "requires live Work"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "pe-rem",
+      "x": 652,
+      "y": 132,
+      "w": 268,
+      "h": 136,
+      "title": "Target machine",
+      "lines": [
+        "SSH daemon or",
+        "Radius channel",
+        "(or plugin transport)"
+      ],
+      "role": "effect"
+    },
+    {
+      "id": "pe-cli",
+      "x": 36,
+      "y": 514,
+      "w": 204,
+      "h": 112,
+      "title": "Node Connection",
+      "lines": [
+        "remote path rules",
+        "no automatic retry"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "pe-dmn",
+      "x": 280,
+      "y": 514,
+      "w": 216,
+      "h": 112,
+      "title": "pi-env serve / agent",
+      "lines": [
+        "sync PI-ENV <token>",
+        "request IDs + events"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "pe-fs",
+      "x": 524,
+      "y": 482,
+      "w": 184,
+      "h": 112,
+      "title": "Files & exec",
+      "lines": [
+        "stagedWrite",
+        "4 MiB output pause"
+      ],
+      "role": "effect"
+    },
+    {
+      "id": "pe-http",
+      "x": 724,
+      "y": 482,
+      "w": 200,
+      "h": 112,
+      "title": "pi-env http",
+      "lines": [
+        "nested stdio",
+        "1 MiB credit window"
+      ],
+      "role": "value"
+    },
+    {
+      "id": "pe-hld",
+      "x": 544,
+      "y": 642,
+      "w": 376,
+      "h": 116,
+      "title": "Detached pi-env hold (keptPty)",
+      "lines": [
+        "private socket or pipe",
+        "last 4 MiB retained on disconnect"
+      ],
+      "role": "storage"
+    }
+  ],
+  "edges": [
+    {
+      "id": "pe-e1",
+      "points": [[308, 154], [652, 154]],
+      "kind": "flow",
+      "from": "pe-srv",
+      "to": "pe-rem",
+      "label": { "x": 480, "y": 148, "text": "shared connection" }
+    },
+    {
+      "id": "pe-e2",
+      "points": [[308, 300], [348, 300]],
+      "kind": "flow",
+      "from": "pe-wrk",
+      "to": "pe-brk",
+      "label": { "x": 328, "y": 294, "text": "Work" }
+    },
+    {
+      "id": "pe-e2b",
+      "points": [[616, 300], [786, 300], [786, 268]],
+      "kind": "flow",
+      "from": "pe-brk",
+      "to": "pe-rem",
+      "label": { "x": 701, "y": 294, "text": "Radius relay" }
+    },
+    {
+      "id": "pe-e3",
+      "points": [[172, 244], [172, 224], [652, 224]],
+      "kind": "flow",
+      "from": "pe-wrk",
+      "to": "pe-rem",
+      "label": { "x": 460, "y": 218, "text": "direct SSH (prepared target)" }
+    },
+    {
+      "id": "pe-e4",
+      "points": [[240, 570], [280, 570]],
+      "kind": "flow",
+      "from": "pe-cli",
+      "to": "pe-dmn"
+    },
+    {
+      "id": "pe-e5",
+      "points": [[496, 542], [524, 542]],
+      "kind": "flow",
+      "from": "pe-dmn",
+      "to": "pe-fs"
+    },
+    {
+      "id": "pe-e6",
+      "points": [[388, 514], [388, 458], [824, 458], [824, 482]],
+      "kind": "flow",
+      "from": "pe-dmn",
+      "to": "pe-http",
+      "label": { "x": 606, "y": 454, "text": "child process (openProcess)" }
+    },
+    {
+      "id": "pe-e7",
+      "points": [[388, 626], [388, 700], [544, 700]],
+      "kind": "optional",
+      "from": "pe-dmn",
+      "to": "pe-hld",
+      "label": { "x": 466, "y": 696, "text": "attach / detach" }
+    }
+  ],
+  "notes": [
+    "Workers exchange pi-env frames without receiving stored SSH keys, passwords or the Radius bearer."
+  ]
+}

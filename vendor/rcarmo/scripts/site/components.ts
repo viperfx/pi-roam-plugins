@@ -1,7 +1,10 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { marked, type Tokens } from "marked";
+import { isExportDeclaration, isImportDeclaration, isStringLiteral } from "typescript/ast/is";
+import { API } from "typescript/async";
 import type { Catalog } from "../sync-catalog.ts";
+import { isComponentDirectory } from "./component-directories.ts";
 
 const root = resolve(import.meta.dir, "../..");
 const shared = join(root, "shared");
@@ -13,37 +16,91 @@ const tasks = {
 };
 export type Example = { group: keyof typeof tasks; summary: string; entry: string; caption: string; html: string };
 
-// Follow relative imports across shared helpers, without importing or executing a plugin.
-function consumers(plugins: Catalog["plugins"]) {
+// Deliberate exceptions to the component-folder rule. Each guide may link to its own contract only.
+const contracts = new Map([
+	["folder-terminal", "folder-terminal.web.ts"],
+	["plan-contract", "plan-contract.ts"],
+	["steward-contract", "steward-contract.ts"],
+	["usage-contract", "usage-contract.ts"],
+]);
+const contractNames = new Map([...contracts].map(([name, file]) => [file, name]));
+
+// TypeScript source can use emitted JavaScript extensions in relative specifiers.
+function resolveSource(file: string, specifier: string) {
+	const target = resolve(dirname(file), specifier);
+	const suffixes = target.endsWith(".jsx") ? [".tsx"] : target.endsWith(".js") ? [".ts", ".tsx"] : [];
+	const stem = target.replace(/\.jsx?$/, "");
+	return suffixes.map((suffix) => stem + suffix).find(existsSync) ?? target;
+}
+
+/** Follow facet imports and re-exports without evaluating plugin source. Count type dependencies too. */
+export async function componentConsumers(cwd: string, plugins: readonly { slug: string; path: string }[]) {
 	const usage = new Map<string, Set<string>>();
+	const found = new Map<string, readonly string[]>();
 	const scan = { ts: new Bun.Transpiler({ loader: "ts" }), tsx: new Bun.Transpiler({ loader: "tsx" }) };
-	for (const plugin of plugins) {
-		const seen = new Set<string>();
-		function visit(file: string) {
-			if (seen.has(file) || (!file.endsWith(".ts") && !file.endsWith(".tsx"))) return;
-			seen.add(file);
-			const path = relative(root, file);
-			if (path.startsWith("shared/")) {
-				const [, name, folder] = path.split("/");
-				if (folder === "preview") throw new Error(`Plugin ${plugin.slug} imports site-only ${path}`);
-				if (name === "test") throw new Error(`Plugin ${plugin.slug} imports test-only ${path}`);
-				if (!usage.has(name!)) usage.set(name!, new Set());
-				usage.get(name!)!.add(plugin.slug);
-			}
+	const api = new API();
+	try {
+		async function references(file: string) {
+			const cached = found.get(file);
+			if (cached) return cached;
+			const source = readFileSync(file, "utf8");
 			const parser = file.endsWith(".tsx") ? scan.tsx : scan.ts;
-			for (const ref of parser.scanImports(readFileSync(file, "utf8"))) {
-				if (ref.path.startsWith(".")) visit(resolve(dirname(file), ref.path));
+			// Bun’s standalone scanner rejects a shebang even though it is valid source.
+			const scanSource = source.replace(/^#![^\r\n]*/, "");
+			const refs = new Set(parser.scanImports(scanSource).map(({ path }) => path));
+			// Bun does not report imports that vanish at emit (including type-only re-exports).
+			const lease = await api.createSourceFile(file, source);
+			try {
+				for (const statement of lease.sourceFile.statements) {
+					if (!isImportDeclaration(statement) && !isExportDeclaration(statement)) continue;
+					const specifier = statement.moduleSpecifier;
+					if (specifier && isStringLiteral(specifier)) refs.add(specifier.text);
+				}
+			} finally {
+				await lease.dispose();
+			}
+			const local = [...refs].filter((path) => /^\.\.?\//.test(path));
+			found.set(file, local);
+			return local;
+		}
+		for (const plugin of plugins) {
+			const seen = new Set<string>();
+			async function visit(file: string) {
+				if (seen.has(file) || !/\.tsx?$/.test(file)) return;
+				seen.add(file);
+				const path = relative(cwd, file);
+				if (!/^(plugins|shared)\//.test(path)) return;
+				if (path.startsWith("shared/")) {
+					const [, name, folder] = path.split("/");
+					if (folder === "preview") throw new Error(`Plugin ${plugin.slug} imports site-only ${path}`);
+					if (name === "test" || folder === "test")
+						throw new Error(`Plugin ${plugin.slug} imports test-only ${path}`);
+					const key = folder ? name : contractNames.get(name!);
+					if (key) {
+						const users = usage.get(key) ?? new Set<string>();
+						users.add(plugin.slug);
+						usage.set(key, users);
+					}
+				}
+				for (const ref of await references(file)) await visit(resolveSource(file, ref));
+			}
+			for (const facet of ["web.tsx", "server.ts", "worker.ts"]) {
+				const file = join(cwd, plugin.path, facet);
+				if (existsSync(file)) await visit(file);
 			}
 		}
-		for (const facet of ["web.tsx", "server.ts", "worker.ts"]) {
-			const file = join(root, plugin.path, facet);
-			if (existsSync(file)) visit(file);
-		}
+		return usage;
+	} finally {
+		await api.close();
 	}
-	return usage;
+}
+
+function validateName(name: string) {
+	if (!/^[a-z][a-z0-9-]*$/.test(name)) throw new Error(`Invalid shared folder: ${name}`);
 }
 
 export function validateExample(name: string, example: Example) {
+	validateName(name);
 	for (const key of ["group", "summary", "entry", "caption", "html"] as const) {
 		if (typeof example?.[key] !== "string" || !example[key].trim())
 			throw new Error(`shared/${name}/preview/index.ts needs ${key}`);
@@ -56,22 +113,34 @@ export function validateExample(name: string, example: Example) {
 		if (token.type !== "link") return;
 		links++;
 		const parent = join(shared, name);
-		const file = resolve(parent, token.href.split("#")[0]!);
-		if (!file.startsWith(`${parent}/`) || !existsSync(file))
+		const [target, fragment, extra] = token.href.split("#");
+		const normal =
+			/^[\w.-]+(?:\/[\w.-]+)*$/.test(target!) &&
+			!target!.split("/").some((segment) => segment === "." || segment === "..");
+		const ownContract = contracts.get(name);
+		const file = resolve(parent, target!);
+		if (
+			(!normal && (!ownContract || target !== `../${ownContract}`)) ||
+			extra !== undefined ||
+			(fragment !== undefined && !/^[\w.-]+$/.test(fragment)) ||
+			!existsSync(file) ||
+			!lstatSync(file).isFile() ||
+			realpathSync(file) !== file
+		)
 			throw new Error(`Broken entry point for ${name}: ${token.href}`);
 	});
 	if (!links) throw new Error(`Missing entry link for ${name}`);
 }
 
 export async function collectComponents(plugins: Catalog["plugins"]) {
-	const usage = consumers(plugins);
+	const usage = await componentConsumers(root, plugins);
 	const names = readdirSync(shared, { withFileTypes: true })
-		.filter((item) => item.isDirectory() && !item.name.startsWith(".") && item.name !== "node_modules" && item.name !== "test")
+		.filter((item) => item.isDirectory() && isComponentDirectory(item.name))
 		.map((item) => item.name)
 		.sort();
 	const entries = await Promise.all(
 		names.map(async (name) => {
-			if (!/^[a-z][a-z0-9-]*$/.test(name)) throw new Error(`Invalid shared folder: ${name}`);
+			validateName(name);
 			const path = `shared/${name}/README.md`;
 			const tokens = marked.lexer(readFileSync(join(root, path), "utf8"));
 			const header = tokens.find((token): token is Tokens.Heading => token.type === "heading" && token.depth === 1);
@@ -126,6 +195,7 @@ export async function publishExamples(gallery: Gallery, out: string) {
 		},
 		target: "browser",
 		format: "iife",
+		banner: `/*!\n${readFileSync(join(shared, "kurowire-MIT.txt"), "utf8")}*/`,
 		minify: true,
 		naming: "examples-[hash].[ext]",
 		outdir: join(out, "assets"),

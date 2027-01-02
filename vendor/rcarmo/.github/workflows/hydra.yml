@@ -2,10 +2,28 @@ name: Hydra Linux packages
 on:
   # The provisioning skill is part of the native archive, unlike ordinary docs.
   pull_request:
-    paths: ['shared/**', 'scripts/lib/stage-plugin.ts', 'tools/hydra/**', 'plugins/hydra/**', '.github/workflows/hydra.yml', '.github/actions/setup-pinned-bun/**', 'package.json', 'bun.lock', 'BUN_VERSION', 'NODE_VERSION', 'LICENSE', '!**/*.md', 'plugins/hydra/skills/hydra-provision/SKILL.md']
+    paths: &native-inputs
+      - 'shared/resource-dashboard/refresh.ts'
+      - 'tools/hydra/**'
+      - 'plugins/hydra/**'
+      - '.github/workflows/hydra.yml'
+      - '.github/actions/setup-pinned-bun/**'
+      - 'scripts/route-hydra-checks.ts'
+      - 'scripts/lib/hydra-lock-impact.ts'
+      - 'scripts/lib/bun-lock-closure.ts'
+      - '.github/actions/install-frozen-bun/**'
+      - 'bunfig.toml'
+      - 'scripts/lib/main-push-baseline.ts'
+      - 'package.json'
+      - 'bun.lock'
+      - 'BUN_VERSION'
+      - 'NODE_VERSION'
+      - 'LICENSE'
+      - '!**/*.md'
+      - 'plugins/hydra/skills/hydra-provision/SKILL.md'
   push:
     branches: [main]
-    paths: ['shared/**', 'scripts/lib/stage-plugin.ts', 'tools/hydra/**', 'plugins/hydra/**', '.github/workflows/hydra.yml', '.github/actions/setup-pinned-bun/**', 'package.json', 'bun.lock', 'BUN_VERSION', 'NODE_VERSION', 'LICENSE', '!**/*.md', 'plugins/hydra/skills/hydra-provision/SKILL.md']
+    paths: *native-inputs
   workflow_dispatch:
     inputs:
       publish:
@@ -21,7 +39,32 @@ concurrency:
 
 permissions: {}
 
+env:
+  SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
 jobs:
+  routes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      native: ${{ steps.route.outputs.native }}
+      tooling: ${{ steps.route.outputs.tooling }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pinned-bun
+      - name: Route Hydra native package checks
+        id: route
+        run: bun scripts/route-hydra-checks.ts
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ env.SOURCE_SHA }}
+
   gate:
     # This workflow releases only from main; tag pushes are not a trigger.
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'rcarmo/pi-roam-plugins' && inputs.publish
@@ -34,6 +77,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
       - uses: ./.github/actions/setup-pinned-bun
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -46,11 +90,14 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           version=$(bun tools/hydra/release.mjs version)
           printf 'tag=pi-roam-hydra-v%s\n' "$version" >> "$GITHUB_OUTPUT"
-      - run: bun install --ignore-scripts --frozen-lockfile
-      - run: bun run check
+      - uses: ./.github/actions/install-frozen-bun
+      - run: bun run check:repo
+      - run: SELECTED_PLUGINS=hydra bun scripts/check-plugins.ts --plugin
       - run: SELECTED_PLUGINS=hydra bun run test:plugins
 
   installer:
+    needs: routes
+    if: needs.routes.outputs.tooling == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -58,7 +105,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
+      - name: Exercise the Termux installer and socket without root or a device
+        run: python3 tools/hydra/test-android.py
       - name: Exercise upgrades, rollback and identity recovery without root
         run: python3 tools/hydra/test-install.py
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -66,8 +116,14 @@ jobs:
           node-version-file: NODE_VERSION
       - name: Exercise private delivery helpers without live hosts
         run: node --test tools/hydra/handoff.test.ts
+      - uses: ./.github/actions/setup-pinned-bun
+      - uses: ./.github/actions/install-frozen-bun
+      - name: Test release checks without Rust
+        run: bun test tools/hydra/release.test.mjs
 
   build:
+    needs: routes
+    if: needs.routes.outputs.native == 'true'
     permissions:
       contents: read
     strategy:
@@ -84,14 +140,22 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
       - uses: ./.github/actions/setup-pinned-bun
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: NODE_VERSION
-      - run: bun install --ignore-scripts --frozen-lockfile
-      - name: Test release checks
-        run: bun test tools/hydra/release.test.mjs
+      - uses: ./.github/actions/install-frozen-bun
+      - name: Restore Cargo download cache
+        id: cargo-cache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: hydra-cargo-downloads-v1-${{ matrix.runner }}-${{ matrix.arch }}-${{ env.RUSTUP_TOOLCHAIN }}-release-${{ hashFiles('tools/hydra/Cargo.toml', 'tools/hydra/Cargo.lock') }}
       - name: Verify the selected user's login environment under systemd
         run: |
           set -euo pipefail
@@ -103,8 +167,10 @@ jobs:
       - name: Build and verify the native archive
         env:
           ARCH: ${{ matrix.arch }}
+          CACHE_HIT: ${{ steps.cargo-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
+          start=$SECONDS
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           cargo test --locked --release --manifest-path tools/hydra/Cargo.toml
           cargo build --locked --release --manifest-path tools/hydra/Cargo.toml --example fixture-relay
@@ -112,11 +178,25 @@ jobs:
           archive="pi-roam-hydra-linux-$ARCH.tar.gz"
           tools/hydra/pack.sh packages "$ARCH" tools/hydra/target/release/pi-roam-hydra
           tar -xOzf "packages/$archive" SKILL.md | cmp - plugins/hydra/skills/hydra-provision/SKILL.md
+          for member in install-android.sh install-android.py pi-hydra-boot.sh termux_hydra.py; do
+            tar -xOzf "packages/$archive" "$member" | cmp - "tools/hydra/android/$member"
+          done
           (cd packages && sha256sum "$archive" > smoke.sha256)
           node tools/hydra/smoke.mjs "packages/$archive"
           node tools/hydra/smoke.mjs "packages/$archive" tools/hydra/target/release/examples/fixture-relay
           (cd packages && sha256sum --strict -c smoke.sha256)
+          printf 'Cargo download cache hit: %s; native build and smoke (%s): %ss\n' "${CACHE_HIT:-false}" "$ARCH" "$((SECONDS - start))" >> "$GITHUB_STEP_SUMMARY"
+      - name: Save Cargo downloads from trusted main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'rcarmo/pi-roam-plugins' && steps.cargo-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
       - name: Stage binaries and dependency metadata for the SBOM
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'rcarmo/pi-roam-plugins' && inputs.publish
         env:
           ARCH: ${{ matrix.arch }}
         run: |
@@ -126,6 +206,7 @@ jobs:
           cp tools/hydra/Cargo.lock sbom-input/
           install -Dm644 node_modules/@earendil-works/pi-env/package.json sbom-input/node_modules/@earendil-works/pi-env/package.json
       - name: Generate SPDX SBOM
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'rcarmo/pi-roam-plugins' && inputs.publish
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
         env:
           SYFT_SELECT_CATALOGERS: "+javascript-package-cataloger"
@@ -136,6 +217,7 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'rcarmo/pi-roam-plugins' && inputs.publish
         with:
           name: hydra-linux-${{ matrix.arch }}-attempt-${{ github.run_attempt }}
           path: |

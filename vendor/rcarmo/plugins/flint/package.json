@@ -1,0 +1,50 @@
+{
+	"dependencies": {
+		"@codemirror/autocomplete": "^6.20.4",
+		"@codemirror/commands": "^6.11.2",
+		"@codemirror/lang-markdown": "^6.5.3",
+		"@codemirror/language": "^6.13.1",
+		"@codemirror/search": "^6.6.0",
+		"@codemirror/state": "^6.7.6",
+		"@codemirror/view": "^6.44.3",
+		"@lezer/highlight": "^1.2.5",
+		"@lezer/markdown": "^1.8.3",
+		"@replit/codemirror-vim": "^6.4.0",
+		"katex": "^0.19.1",
+		"pele": "1.13.0"
+	},
+	"description": "Obsidian-style Markdown vault editor with cursor-aware live preview, typed properties, wikilinks, editable tables, image insert/resize/crop, outline, backlinks and autosave.",
+	"devDependencies": {
+		"@earendil-works/pi-roam": "^1.12.0"
+	},
+	"engines": {
+		"node": ">=26.15.1"
+	},
+	"exports": {
+		"./contract": "./contract.ts",
+		"./contract.web": "./contract.web.ts"
+	},
+	"homepage": "https://rcarmo.github.io/pi-roam-plugins/plugins/flint/",
+	"keywords": [
+		"pi-roam-plugin"
+	],
+	"license": "MIT",
+	"name": "@rcarmo/pi-roam-plugin-flint",
+	"peerDependencies": {
+		"@earendil-works/pi-roam": "^1.10.0"
+	},
+	"roam": {
+		"contributors": [],
+		"owner": "rcarmo",
+		"tags": [
+			"editor",
+			"markdown",
+			"notes",
+			"obsidian",
+			"vault",
+			"wikilinks"
+		]
+	},
+	"type": "module",
+	"version": "0.2.1"
+}

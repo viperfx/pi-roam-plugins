@@ -65,16 +65,20 @@ import {
 	type ScheduleStatus,
 	SnapshotRowSchema,
 } from "./contract.ts";
+import type { ScheduleAudit as ScheduleAuditV3, ScheduleStatus as ScheduleStatusV3 } from "./contract-v3.ts";
+import type { ScheduleAudit as ScheduleAuditV4, ScheduleStatus as ScheduleStatusV4 } from "./contract-v4.ts";
 import { RepositoryGate } from "./gate.ts";
 import { resticPlugin } from "./plugin.ts";
 import { PruneReviews } from "./prune-reviews.ts";
 import { RestoreSelections } from "./restore-selections.ts";
-import { ResticRunError, type RunKind, type RunOutcome, runRestic } from "./runner.ts";
+import { ResticRunError, type RunKind, type RunOutcome, runRestic, type SnapshotScope } from "./runner.ts";
 import { type Claim, type Schedule, ScheduleStore } from "./schedule.server.ts";
 import { type FiringOutcome, ScheduledDelivery, scheduleLockName } from "./scheduled-delivery.ts";
 import { CredentialStaging, credentialBytes, parseCredentialBytes } from "./staging.ts";
 import {
 	EMPTY_RETENTION,
+	effectiveBackupPaths,
+	retentionKeepsSomething,
 	validateBackupOptions,
 	validateBackupPaths,
 	validateRepositoryUri,
@@ -116,8 +120,8 @@ const EMPTY_RECORD: StoredRecord = {
 
 /** Keep valid pre-release settings and their existing vault binding; active runs and raw-derived caches do not migrate. */
 export function migrateRepositoryRecord(old: JsonValue, from = 1): StoredRecord {
-	// v3 already has backup options and a sanitized repository record. Trigger is optional for historical rows.
-	if (from === 3) return old as unknown as StoredRecord;
+	// v3 and v4 already have the same complete repository record. Keep all fields and the sealed token unchanged.
+	if (from === 3 || from === 4) return old as unknown as StoredRecord;
 	const stored = old as unknown as Omit<StoredRecord, "configRevision" | "excludes" | "tags"> & {
 		readonly configRevision?: number;
 	};
@@ -182,6 +186,47 @@ function toV1Summary(current: RepositorySummary): RepositorySummaryV1 {
 	return running === "browse" || running === "diff"
 		? { ...summary, running: null, progress: null }
 		: { ...summary, running, progress };
+}
+
+// Rotation events did not exist in v3. Do not report them as backup outcomes.
+function toV4Schedule(current: ScheduleStatus | null): ScheduleStatusV4 | null {
+	if (!current) return null;
+	const {
+		rotationHost: _rotationHost,
+		rotationMaxDeletes: _rotationMaxDeletes,
+		rotationDisarmed: _rotationDisarmed,
+		last,
+		...status
+	} = current;
+	if (!last) return { ...status, autoRotate: false, last: null };
+	const { at, outcome } = last;
+	return {
+		...status,
+		autoRotate: false,
+		last: outcome === "rotation-uncertain" ? { at, outcome: "rotation-failed" } : { at, outcome },
+	};
+}
+
+function toV4ScheduleAudit(current: ScheduleAudit): ScheduleAuditV4 {
+	return current.map(({ outcome, ...row }) => ({
+		...row,
+		outcome: outcome === "rotation-uncertain" ? "rotation-failed" : outcome,
+	}));
+}
+
+function toV3Schedule(current: ScheduleStatus | null): ScheduleStatusV3 | null {
+	const v4 = toV4Schedule(current);
+	if (!v4) return null;
+	const { autoRotate: _autoRotate, last, ...status } = v4;
+	if (!last) return { ...status, last: null };
+	const { at, outcome } = last;
+	return { ...status, last: outcome === "rotated" || outcome === "rotation-failed" ? null : { at, outcome } };
+}
+
+function toV3ScheduleAudit(current: ScheduleAudit): ScheduleAuditV3 {
+	return toV4ScheduleAudit(current).flatMap(({ at, outcome, authorizer }) =>
+		outcome === "rotated" || outcome === "rotation-failed" ? [] : [{ at, outcome, authorizer }],
+	);
 }
 
 async function putSecretWithRetry(
@@ -466,6 +511,14 @@ export default defineFacet((host, self) => {
 					clearCredential: { result: toV2Summary },
 				},
 			},
+			3: {
+				state: { schedule: toV3Schedule, scheduleAudit: toV3ScheduleAudit },
+				methods: { setSchedule: { args: (old) => old } },
+			},
+			4: {
+				state: { schedule: toV4Schedule, scheduleAudit: toV4ScheduleAudit },
+				methods: { setSchedule: { args: (old) => ({ ...old, autoRotate: undefined, rotation: undefined }) } },
+			},
 		},
 		making: async ({ thing, workspace, input, by }, ctx) => {
 			let repository: string;
@@ -607,11 +660,22 @@ export default defineFacet((host, self) => {
 					readonly target?: string;
 					readonly expectedRevision?: number;
 					readonly scheduled?: Schedule & { token: string; controller: AbortController };
-					readonly prune?: { readonly kind: "preview" } | { readonly kind: "apply"; readonly previewId: string };
+					readonly prune?:
+						| { readonly kind: "preview"; readonly scope?: SnapshotScope }
+						| { readonly kind: "apply"; readonly previewId: string }
+						| { readonly kind: "apply"; readonly snapshotIds: readonly string[] };
+					/** The caller already holds the repository gate (scheduled backup + rotation). */
+					readonly held?: boolean;
+					/** Internal scope-check listing: no history or cache write. */
+					readonly internal?: boolean;
+					readonly snapshotScope?: SnapshotScope;
+					readonly snapshotVerification?: { readonly backupId: string; readonly scope: SnapshotScope };
+					readonly beforeExec?: () => Promise<void>;
+					readonly historySummary?: string;
 				} = {},
-			): Promise<RunOutcome & { readonly review?: PrunePreview; readonly selection?: RestoreSelection }> =>
-				exclusive(async () => {
-					if (extra.scheduled && !scheduleStore().begin(thing, workspace, extra.scheduled.token)) {
+			): Promise<RunOutcome & { readonly review?: PrunePreview; readonly selection?: RestoreSelection }> => {
+				const act = async () => {
+					if (extra.scheduled && !extra.held && !scheduleStore().begin(thing, workspace, extra.scheduled.token)) {
 						throw new ScheduleBlocked("restic: the scheduled backup claim is no longer available");
 					}
 					const stored = await readStored(ctx);
@@ -678,7 +742,10 @@ export default defineFacet((host, self) => {
 						extra.prune?.kind === "apply"
 							? {
 									kind: "apply" as const,
-									snapshotIds: reviews.consume(reviewScope(stored), extra.prune.previewId),
+									snapshotIds:
+										"snapshotIds" in extra.prune
+											? extra.prune.snapshotIds
+											: reviews.consume(reviewScope(stored), extra.prune.previewId),
 								}
 							: extra.prune;
 					for (const id of [extra.snapshotId, extra.otherSnapshotId]) {
@@ -737,6 +804,21 @@ export default defineFacet((host, self) => {
 										target: extra.target,
 										snapshotId: extra.snapshotId,
 										forgetMode,
+										...(extra.snapshotScope
+											? { snapshotScope: extra.snapshotScope, snapshotLimit: 5000 }
+											: {}),
+										...(extra.snapshotVerification
+											? { snapshotVerification: extra.snapshotVerification, snapshotLimit: 5000 }
+											: {}),
+										beforeExec: extra.beforeExec
+											? async () => {
+													if (scheduled) {
+														await verifyAccess();
+														opCtx.abortSignal?.throwIfAborted();
+													}
+													await extra.beforeExec!();
+												}
+											: undefined,
 										protectedPaths: [...hostMachine.hidden, hostMachine.uploads],
 										machineRootPaths: [hostMachine.home, hostMachine.env.cwd],
 										onProgress,
@@ -749,6 +831,8 @@ export default defineFacet((host, self) => {
 						if (previewing) {
 							if (!outcome.ok || !outcome.pruneIds)
 								throw new ResticRunError("restic: could not preview pruning");
+							// Automated rotation verifies the scoped IDs itself; no person review is issued.
+							if (extra.prune?.kind === "preview" && extra.prune.scope) return outcome;
 							return { ...outcome, review: reviews.issue(reviewScope(stored), outcome.pruneIds) };
 						}
 						if (kind === "browse" && extra.selectionPaths && extra.snapshotId) {
@@ -766,7 +850,7 @@ export default defineFacet((host, self) => {
 								selection: selections.issue(reviewScope(stored), extra.snapshotId, extra.selectionPaths),
 							};
 						}
-						if (readOnly) return outcome;
+						if (readOnly || extra.internal) return outcome;
 						await record.update((cur) => {
 							const current = cur;
 							return {
@@ -789,7 +873,10 @@ export default defineFacet((host, self) => {
 										finishedAt: Date.now(),
 										ok: outcome.ok,
 										exitCode: outcome.exitCode,
-										summary: outcome.summary,
+										summary: (outcome.ok && extra.historySummary
+											? extra.historySummary
+											: outcome.summary
+										).slice(0, 512),
 									},
 									...current.history,
 								].slice(0, 20),
@@ -803,7 +890,7 @@ export default defineFacet((host, self) => {
 							: err instanceof ResticRunError
 								? err.message
 								: "restic: the operation could not complete";
-						if (!readOnly)
+						if (!readOnly && !extra.internal)
 							await record
 								.update((cur) => {
 									const current = cur;
@@ -828,7 +915,126 @@ export default defineFacet((host, self) => {
 					} finally {
 						publish(thing, null);
 					}
-				});
+				};
+				return extra.held ? act() : exclusive(act);
+			};
+
+			/**
+			 * Automated rotation, only after a successful scheduled backup and only under the
+			 * separate opt-in. The caller holds the repository gate, so manual operations
+			 * serialize against the whole backup-plus-rotation sequence. Deletion is scoped
+			 * to this Thing's snapshot group (the new snapshot's host, the configured paths
+			 * and tags, matched exactly) and applied by exact ID after a scoped dry run;
+			 * anything unverifiable removes nothing.
+			 */
+			const rotate = async (
+				saved: Schedule,
+				token: string,
+				controller: AbortController,
+				backup: RunOutcome,
+				ctx: Ctx<PiRoamPrincipal>,
+			): Promise<boolean> => {
+				const scheduled = { ...saved, token, controller };
+				const base = { scheduled, held: true, expectedRevision: saved.configRevision } as const;
+				const optInBy = saved.autoRotateBy ?? saved.person;
+				const claim = { thing, workspace, token };
+				try {
+					const current = scheduleStore().claimed(thing, workspace, token);
+					if (
+						!current?.autoRotate ||
+						current.revision !== saved.revision ||
+						!current.rotationHost ||
+						current.rotationMaxDeletes !== 32 ||
+						current.rotationConfigRevision !== saved.configRevision ||
+						current.autoRotateBy !== optInBy
+					)
+						throw new ScheduleBlocked("restic: automated rotation approval changed");
+					const stored = await readStored(ctx);
+					if (stored.configRevision !== saved.configRevision)
+						throw new ScheduleBlocked("restic: settings changed; review the backup schedule again");
+					if (!retentionKeepsSomething(stored.retention))
+						throw new ResticRunError("restic: set a retention policy before enabling automated rotation");
+					if (!backup.snapshotId)
+						throw new ResticRunError("restic: could not identify the new snapshot for rotation");
+					const scope: SnapshotScope = {
+						host: current.rotationHost,
+						paths: effectiveBackupPaths(stored.paths),
+						tags: [...stored.tags],
+					};
+					const listed = await run("snapshots", ctx, {
+						...base,
+						internal: true,
+						snapshotVerification: { backupId: backup.snapshotId, scope },
+					});
+					if (!listed.ok || !listed.rotationEvidence)
+						throw new ResticRunError("restic: could not verify complete snapshot evidence for rotation");
+					const { freshId, inScopeIds } = listed.rotationEvidence;
+					const inScope = new Set(inScopeIds);
+					const preview = await run("forget", ctx, { ...base, prune: { kind: "preview", scope } });
+					const ids = preview.pruneIds ?? [];
+					if (!preview.ok || ids.some((id) => !inScope.has(id) || id === freshId))
+						throw new ResticRunError("restic: rotation preview proposed snapshots outside its scope");
+					if (ids.length > current.rotationMaxDeletes)
+						throw new ResticRunError(
+							`restic: rotation review proposed ${ids.length} deletions; the reviewed limit is ${current.rotationMaxDeletes}`,
+						);
+					if (!ids.length) return true;
+					const short = ids.slice(0, 6).map((id) => id.slice(0, 8));
+					const applied = await run("forget", ctx, {
+						...base,
+						prune: { kind: "apply", snapshotIds: ids },
+						beforeExec: async () => {
+							const active = scheduleStore().claimed(thing, workspace, token);
+							if (
+								!active?.autoRotate ||
+								active.revision !== saved.revision ||
+								active.configRevision !== saved.configRevision ||
+								active.autoRotateBy !== optInBy ||
+								active.rotationHost !== scope.host ||
+								active.rotationMaxDeletes !== 32 ||
+								active.rotationConfigRevision !== saved.configRevision ||
+								controller.signal.aborted ||
+								!scheduleStore().journalRotation(claim, saved, ids, optInBy, Date.now())
+							)
+								throw new ScheduleBlocked("restic: automated rotation approval changed before apply");
+						},
+						historySummary: `rotation removed ${ids.length} snapshot(s): ${short.join(", ")}${ids.length > short.length ? ", …" : ""}`,
+					});
+					if (scheduleStore().hasRotationJournal(thing, token)) {
+						scheduleStore().settleRotation(
+							claim,
+							Date.now(),
+							applied.ok ? "rotated" : "rotation-uncertain",
+							applied.ok
+								? "automated rotation completed"
+								: "Restic returned a failure after apply began; outcome is uncertain",
+						);
+					}
+					publishSchedule(thing);
+					if (!applied.ok) return false;
+					return true;
+				} catch (error) {
+					const store = scheduleStore();
+					if (store.hasRotationJournal(thing, token)) {
+						store.settleRotation(
+							claim,
+							Date.now(),
+							"rotation-uncertain",
+							error instanceof Error ? error.message : "Automated rotation was interrupted after apply began",
+						);
+						publishSchedule(thing);
+						if (error instanceof ScheduleBlocked || controller.signal.reason instanceof ScheduleBlocked)
+							throw error;
+						return false;
+					}
+					if (error instanceof ScheduleBlocked || controller.signal.aborted) throw error;
+					const detail =
+						error instanceof ResticRunError ? error.message : "restic: automated rotation could not complete";
+					store.refuseRotation(thing, Date.now(), detail, optInBy);
+					publishSchedule(thing);
+					return false;
+				}
+			};
 
 			const fireScheduled = async (token: string, ctx: Ctx<PiRoamPrincipal>): Promise<FiringOutcome> => {
 				if (caller.kind !== "server") throw forbidden("restic: only the schedule runner may dispatch a firing");
@@ -851,13 +1057,24 @@ export default defineFacet((host, self) => {
 					}
 					scheduledRuns.set(thing, controller);
 					tracked = true;
-					const ran = await run("backup", ctx, {
-						scheduled: { ...saved, token, controller },
-						expectedRevision: saved.configRevision,
+					// One gate hold for backup plus rotation: manual operations serialize
+					// against both, and rotation only ever follows this firing's backup.
+					outcome = await exclusive(async () => {
+						if (!scheduleStore().begin(thing, workspace, token))
+							throw new ScheduleBlocked("restic: the scheduled backup claim is no longer available");
+						const ran = await run("backup", ctx, {
+							scheduled: { ...saved, token, controller },
+							held: true,
+							expectedRevision: saved.configRevision,
+						});
+						if (!ran.ok) return "failed" as const;
+						if (!saved.autoRotate) return "succeeded" as const;
+						await rotate(saved, token, controller, ran, ctx);
+						return "succeeded" as const;
 					});
-					outcome = ran.ok ? "succeeded" : "failed";
 				} catch (error) {
-					if (ctx.abortSignal?.aborted) outcome = "interrupted";
+					if (error instanceof Error && /already in progress/.test(error.message)) outcome = "busy";
+					else if (ctx.abortSignal?.aborted) outcome = "interrupted";
 					else if (error instanceof ScheduleBlocked || controller.signal.reason instanceof ScheduleBlocked)
 						outcome = "blocked";
 					else if (controller.signal.aborted) outcome = "interrupted";
@@ -887,6 +1104,22 @@ export default defineFacet((host, self) => {
 						requireRepository(stored);
 						if (stored.secretToken === null)
 							throw invalid("args", "restic: set a repository credential before scheduling backups");
+						if (args.rotation && !retentionKeepsSomething(stored.retention))
+							throw invalid("args", "restic: set a retention policy before enabling automated rotation");
+						if (args.rotation?.maxDeletes !== undefined && args.rotation.maxDeletes !== 32)
+							throw invalid("args", "restic: automated rotation is fixed at 32 deletions per firing");
+						if (args.rotation && args.rotation.host.trim() !== args.rotation.host)
+							throw invalid("args", "restic: confirm an exact rotation host without leading or trailing spaces");
+						if (args.rotation) {
+							try {
+								effectiveBackupPaths(stored.paths);
+							} catch (error) {
+								throw invalid(
+									"args",
+									error instanceof Error ? error.message : "restic: invalid rotation paths",
+								);
+							}
+						}
 						await checkScheduleAccess(
 							await ctx.get(Things, {}),
 							workspace,
@@ -907,6 +1140,9 @@ export default defineFacet((host, self) => {
 									configRevision: stored.configRevision,
 									cron: args.cron.trim(),
 									timezone: args.timezone.trim(),
+									rotation: args.rotation
+										? { host: args.rotation.host, maxDeletes: args.rotation.maxDeletes }
+										: undefined,
 								},
 								args.expectedSchedule,
 								Date.now(),
@@ -969,7 +1205,6 @@ export default defineFacet((host, self) => {
 					return resultOf(await run("forget", ctx, { expectedRevision, prune: { kind: "apply", previewId } }));
 				},
 				browseSnapshot: async ({ snapshotId, directory, expectedRevision }, ctx) => {
-					requirePerson();
 					try {
 						snapshotId = validateSnapshotId(snapshotId);
 						directory = validateSnapshotPath(directory, true);
@@ -981,7 +1216,6 @@ export default defineFacet((host, self) => {
 					return listing;
 				},
 				diffSnapshots: async ({ snapshotId, otherSnapshotId, expectedRevision }, ctx) => {
-					requirePerson();
 					try {
 						snapshotId = validateSnapshotId(snapshotId);
 						otherSnapshotId = validateSnapshotId(otherSnapshotId);

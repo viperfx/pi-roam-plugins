@@ -32,6 +32,10 @@ pi-roam plugin on rcarmo.example
 
 For a release, add `## [<version>] - YYYY-MM-DD` to `CHANGELOG.md` with the user-visible changes. `bun run sync:catalog` records the date for the current version. The homepage uses the latest Git committer timestamp under each `plugins/<slug>/` directory, including code, tests and documentation. Batch ties use the last edit to each manifest’s version line. Without Git, the site falls back to catalogue dates. Do not edit a README just to move its card. Keep release notes out of the README. Do not bump a plugin version just to illustrate the template.
 
+## Capture real plugin screenshots
+
+Use the [catalogue screenshot workflow](references/catalogue-screenshots.md) to start the real plugin in an isolated test Pi, seed it with synthetic data, and produce matching light and dark PNGs. Keep the fixture and capture command with the plugin so another contributor can regenerate the images. The Steward Settings test is a complete example.
+
 ## Maintain the agent guide
 
 Every shipped plugin needs `plugins/<slug>/docs/agent-guide.md`, read on demand through native Docs as `rcarmo.<slug>:agent-guide`. Start with a `# Title` and a short listing summary. Verify tool names, inputs, permissions and side effects against the current contracts, and identify UI-only steps. Update the guide whenever any of those change.

@@ -1,6 +1,10 @@
 // The server facet owns one queue per Thing. Once an operation is registered,
 // hold the queue for approval and transport start, not for the remote reply.
-export type SavedConnectionDispatch = <T>(start: () => Promise<T>) => Promise<T>;
+export type SavedConnectionDispatch = <T>(
+	start: () => Promise<T>,
+	/** A bounded live approval performed inside this queue turn, directly before start. */
+	beforeStart?: () => Promise<void>,
+) => Promise<T>;
 
 export type SavedConnectionGuard<State> = {
 	readonly signal: AbortSignal;
@@ -74,9 +78,13 @@ export function createSavedConnectionGate<Id, State>(
 				signal: controller.signal,
 				assertRecordCurrent,
 				assertCurrent,
-				dispatch: async (start) => {
+				dispatch: async (start, beforeStart) => {
 					const { reply } = await edit(id, controller.signal, async () => {
 						assertRecordCurrent(await readCurrent());
+						if (beforeStart) {
+							await beforeStart();
+							controller.signal.throwIfAborted();
+						}
 						// Box the promise so the queue releases as soon as transport has started.
 						return { reply: start() };
 					});

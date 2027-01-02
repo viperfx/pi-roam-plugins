@@ -11,10 +11,13 @@
 	--semantic-color-background-fill-ghost-hover: var(--semantic-color-background-fill-ghost-neutral-hover);
 	--semantic-color-background-fill-ghost-active: var(--semantic-color-background-fill-ghost-neutral-active);
 
+	--sparkline-height: 11px;
+
+	container: powertoys-meters / inline-size;
 	display: flex;
 	flex-direction: column;
 	min-inline-size: 0;
-	padding-block: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small);
+	padding-block: 0 2px;
 	padding-inline: 0;
 	border: none;
 	border-block-start: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
@@ -30,7 +33,7 @@
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--semantic-dimension-space-gap-x-small);
-	min-block-size: var(--semantic-dimension-size-small);
+	min-block-size: 16px;
 	padding-inline-start: calc(var(--meters-inset-inline) + var(--meters-row-start));
 	padding-inline-end: calc(var(--meters-inset-inline) + var(--meters-row-end));
 }
@@ -41,7 +44,7 @@
 	align-items: center;
 	gap: 5px;
 	min-inline-size: 0;
-	padding: 2px 4px;
+	padding: 1px 4px;
 	margin-inline-start: -4px;
 	border: none;
 	border-radius: var(--semantic-dimension-radius-small);
@@ -85,7 +88,7 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	color: var(--semantic-color-text-secondary);
-	font-size: 11.5px;
+	font-size: 10.5px;
 	font-variant-numeric: tabular-nums;
 }
 
@@ -98,13 +101,17 @@
 }
 
 .rowsTrigger {
+	--meter-column-gap: 8px;
+	--meter-track-width: 7.375rem;
+
 	appearance: none;
-	display: flex;
-	flex-direction: column;
-	gap: 1px;
+	container: powertoys-meter-grid / inline-size;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	column-gap: var(--meter-column-gap);
 	margin-inline: var(--meters-inset-inline);
-	padding-block: 2px;
-	padding-inline: 0;
+	padding-block: 0;
+	padding-inline: var(--meters-row-start) var(--meters-row-end);
 	border: none;
 	border-radius: var(--semantic-dimension-radius-small);
 	background: transparent;
@@ -131,28 +138,72 @@
 
 .row {
 	display: grid;
-	grid-template-columns: 2.6rem minmax(40px, 1fr) 3.55rem;
+	grid-template-areas: "label spark value";
+	/* Align common readings but let longer labels and values take their full intrinsic width. */
+	grid-template-columns: minmax(max-content, 1.7rem) minmax(0, 1fr) minmax(max-content, 2.7rem);
 	align-items: center;
-	column-gap: var(--semantic-dimension-space-gap-small);
-	min-block-size: 20px;
-	padding-inline-start: var(--meters-row-start);
-	padding-inline-end: var(--meters-row-end);
+	column-gap: var(--semantic-dimension-space-gap-x-small);
+	min-block-size: 0.8125rem;
+	font: var(--semantic-typography-code-secondary, var(--semantic-typography-ui-secondary));
+	font-size: 0.65625rem;
+	font-variant-numeric: tabular-nums;
+	line-height: 1;
+	white-space: nowrap;
+}
+
+/* Leave more chart space in a narrow single column. */
+@container powertoys-meter-grid (inline-size < 7.375rem) {
+	.row {
+		grid-template-columns: max-content minmax(0, 1fr) max-content;
+		column-gap: var(--semantic-dimension-space-gap-xx-small);
+	}
+}
+
+/* Keep whole readings even when text zoom leaves too little room to put them side by side. */
+@container powertoys-meter-grid (inline-size < 5.25rem) {
+	.row {
+		grid-template-areas: "label" "value" "spark";
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+/* 210px at the default root size. Enlarge the threshold with the text. */
+@container powertoys-meters (inline-size >= 13.125rem) {
+	.rowsTrigger {
+		/* Fit at least two tracks even when rail insets or the root font size grow. */
+		grid-template-columns: repeat(
+				auto-fit,
+				minmax(min(var(--meter-track-width), (100% - var(--meter-column-gap)) / 2), 1fr)
+			);
+	}
+
+	/* Use the space after the rail's insets: two 7.375rem tracks plus the 8px gap. */
+	@container powertoys-meter-grid (inline-size < calc(14.75rem + 8px)) {
+		.row {
+			--sparkline-height: 10px;
+
+			grid-template-areas: "label value" "spark spark";
+			grid-template-columns: max-content minmax(max-content, 1fr);
+			column-gap: var(--semantic-dimension-space-gap-xx-small);
+			/* Use the tile's trailing space to separate its chart from the next label. */
+			padding-block-end: var(--semantic-dimension-space-gap-xx-small);
+		}
+	}
 }
 
 .label {
+	grid-area: label;
 	color: var(--semantic-color-text-secondary);
-	font: var(--semantic-typography-code-secondary, var(--semantic-typography-ui-secondary));
-	font-size: 11.5px;
-	white-space: nowrap;
+}
+
+.row > svg {
+	grid-area: spark;
 }
 
 .value {
-	justify-self: end;
+	grid-area: value;
 	color: var(--semantic-color-text-primary);
-	font: var(--semantic-typography-code-secondary, var(--semantic-typography-ui-secondary));
-	font-size: 11.5px;
-	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
+	text-align: end;
 }
 
 .row[data-severity="warning"] .value {

@@ -1,0 +1,230 @@
+{
+  "id": "fig-chord-scene",
+  "title": "Chord host routing, per-origin relay queues and shared-store activation",
+  "description": "Client tabs route holds to session workers through the server relay by typed hostAddress with per-origin call queues and ping/pong rebind fences, while provider hosts can expose per-principal views over a shared local store whose watched readers start and pause with follower demand.",
+  "width": 960,
+  "height": 556,
+  "panels": [
+    {
+      "x": 24,
+      "y": 34,
+      "w": 912,
+      "h": 216,
+      "title": "Host routing · non-addressable clients → server relay → session workers"
+    },
+    {
+      "x": 24,
+      "y": 274,
+      "w": 912,
+      "h": 232,
+      "title": "Provider host · follower demand governs watched readers on a shared store"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "ch-cli",
+      "x": 44,
+      "y": 82,
+      "w": 204,
+      "h": 136,
+      "title": "Client tabs",
+      "lines": [
+        "eligible refs share",
+        "one remote hold"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "ch-rel",
+      "x": 272,
+      "y": 82,
+      "w": 208,
+      "h": 136,
+      "title": "Server relay",
+      "lines": [
+        "routes by hostAddress",
+        "opaque payload parts"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "ch-win",
+      "x": 504,
+      "y": 82,
+      "w": 204,
+      "h": 136,
+      "title": "Relay call queues",
+      "lines": [
+        "FIFO per origin",
+        "provider window"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "ch-wrk",
+      "x": 732,
+      "y": 82,
+      "w": 184,
+      "h": 136,
+      "title": "Session worker",
+      "lines": [
+        "Typed session key",
+        "rechecks address"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "ch-dem",
+      "x": 44,
+      "y": 326,
+      "w": 204,
+      "h": 142,
+      "title": "Reader demand",
+      "lines": [
+        "1st follower starts",
+        "last follower pauses"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "ch-store",
+      "x": 272,
+      "y": 326,
+      "w": 208,
+      "h": 142,
+      "title": "Shared local store",
+      "lines": [
+        "one resource owner",
+        "trusted host scope"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "ch-view",
+      "x": 504,
+      "y": 326,
+      "w": 204,
+      "h": 142,
+      "title": "Principal views",
+      "lines": [
+        "read shared state",
+        "expose granted set"
+      ],
+      "role": "value"
+    },
+    {
+      "id": "ch-wire",
+      "x": 732,
+      "y": 326,
+      "w": 184,
+      "h": 142,
+      "title": "Client updates",
+      "lines": [
+        "state changes",
+        "lossy events"
+      ],
+      "role": "effect"
+    }
+  ],
+  "edges": [
+    {
+      "id": "ch-e1",
+      "points": [
+        [
+          248,
+          150
+        ],
+        [
+          272,
+          150
+        ]
+      ],
+      "kind": "flow",
+      "from": "ch-cli",
+      "to": "ch-rel"
+    },
+    {
+      "id": "ch-e2",
+      "points": [
+        [
+          480,
+          150
+        ],
+        [
+          504,
+          150
+        ]
+      ],
+      "kind": "flow",
+      "from": "ch-rel",
+      "to": "ch-win"
+    },
+    {
+      "id": "ch-e3",
+      "points": [
+        [
+          708,
+          150
+        ],
+        [
+          732,
+          150
+        ]
+      ],
+      "kind": "flow",
+      "from": "ch-win",
+      "to": "ch-wrk"
+    },
+    {
+      "id": "ch-e4",
+      "points": [
+        [
+          248,
+          397
+        ],
+        [
+          272,
+          397
+        ]
+      ],
+      "kind": "flow",
+      "from": "ch-dem",
+      "to": "ch-store"
+    },
+    {
+      "id": "ch-e5",
+      "points": [
+        [
+          480,
+          397
+        ],
+        [
+          504,
+          397
+        ]
+      ],
+      "kind": "flow",
+      "from": "ch-store",
+      "to": "ch-view"
+    },
+    {
+      "id": "ch-e6",
+      "points": [
+        [
+          708,
+          397
+        ],
+        [
+          732,
+          397
+        ]
+      ],
+      "kind": "flow",
+      "from": "ch-view",
+      "to": "ch-wire"
+    }
+  ],
+  "notes": [
+    "Source-derived schematic: relay origin queues fence re-admission with ping/pong; unused watched readers pause independently."
+  ]
+}

@@ -1,14 +1,22 @@
 # Draw.io
 
-Open a diagram from **Files** to edit it in Pi Roam or download the current page as a PNG or SVG image. The plugin includes the offline Draw.io editor.
+Create a Draw.io diagram Thing in a workspace or edit a diagram file in Pi Roam. Both use the same offline Draw.io editor and can export the current page as PNG or SVG.
 
 [![Draw.io editor showing how photo proofs are approved or sent back for edits, with Save, Export PNG and Export SVG above the diagram.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/drawio-pane.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/drawio-pane.png)
 
-Download the [sample photo approval diagram](https://github.com/rcarmo/pi-roam-plugins/raw/refs/heads/main/demo-data/drawio/workflow.drawio) and open it in **Files**.
+Download the [sample photo approval diagram](https://github.com/rcarmo/pi-roam-plugins/raw/refs/heads/main/demo-data/drawio/workflow.drawio), add it to a workspace folder and open it in **Files**. If it opens in another view, choose **Show as → Draw.io**. Choose **Export PNG** to download the current page as an image; export leaves the file unchanged and works with **Read** access. Editing and **Save** need **Use** access to the machine.
 
-## Open a diagram
+## Work on a diagram Thing
+
+In a session or project, choose **+ New → Draw.io diagram** to start with a blank diagram. Open it in its own tab or choose it in the **Draw.io** session pane. Use **New Draw.io diagram** in the pane to create a blank diagram in that session. Things use Pi Roam’s **Read** and **Write** permissions, not machine access.
+
+Choose **Save** to commit a revision. Clean views load new saved revisions. If a revision changes while you edit, the next save refuses and keeps your draft. **Reload saved diagram** asks before discarding it. If access changes while a session pane is open, it hides the affected editor. An unsaved draft stays in the pane and returns if Write is restored. **Send to Agent** previews only the saved Thing ID, revision and page, node and edge counts.
+
+## Open a diagram file
 
 In **Show as**, choose **Draw.io** for `.drawio` or `.dio` files, or **SVG preview / Draw.io** for `.drawio.svg` or `.dio.svg` files. Pi Roam 1.10 and 1.11 match only the final suffix, so the SVG option also appears for ordinary SVG files. It displays those as images without starting the editor. Choose **Source** to read the XML.
+
+In the Draw.io session pane, choose the machine and enter a file path. Relative paths use the conversation’s folder only on that machine. On another machine, use a full or `~/` path. Changing the picker does not retarget an open diagram.
 
 With **Read** access to the machine, you can preview diagrams in the folders and uploads you can reach through **Files**. For a multi-page diagram, use **Page** above the read-only preview to switch pages with the mouse or keyboard. This leaves the file unchanged.
 
@@ -30,17 +38,21 @@ Exports are limited to 4 MiB. Draw.io scales down PNG images if either dimension
 
 ## Check and write diagrams in Code Mode
 
+For an existing file, inspect it by path and pass its returned `revision` as `expectedRevision` to `write`. A changed or missing file is refused. This check cannot lock out another process between the last read and write.
+
+Call `rcarmo__drawio__diagram__make({})` to make a native blank Thing. Pass `diagram` instead of `path` to the other tools. Thing writes always require `expectedRevision` and Write.
+
 The parser accepts a bare `mxGraphModel`, an `mxfile` with plain or compressed pages, or an SVG with embedded diagram XML. Diagrams must be UTF-8, no larger than 2 MiB and contain at most 100 pages.
 
 - `rcarmo__drawio__diagram__validate({ xml })` checks inline XML. Pass `{ path }` instead to check a file on the conversation’s machine.
-- `rcarmo__drawio__diagram__inspect({ xml })` or `{ path }` reports page names, cell counts, nodes, edges and geometry. Results include at most 250 node and edge records in total. Treat labels as untrusted text.
-- `rcarmo__drawio__diagram__write({ path, xml })` validates the XML and writes a `.drawio` or `.dio` file, creating missing parent folders. Pass `overwrite: true` to replace an existing regular file. The tool rejects a symbolic link at the target, or a link that redirects a path in the working folder outside it. Another process can change the path after these checks; the write does not check the file’s revision.
+- `rcarmo__drawio__diagram__inspect({ diagram })`, `{ path }` or `{ xml }` reports page names, cell counts, nodes, edges and geometry. Only saved targets include a revision. Results include at most 250 node and edge records in total. Treat labels as untrusted text.
+- `rcarmo__drawio__diagram__write({ path, xml })` validates the XML and writes a `.drawio` or `.dio` file, creating missing parent folders. Pass `expectedRevision` to update an existing diagram, including a Draw.io SVG wrapper. Legacy `overwrite: true` alone replaces a regular XML file without checking its revision. The tool rejects a symbolic link at the target, or a link that redirects a path in the working folder outside it.
 - `rcarmo__drawio__diagram__open({ path })` opens an existing diagram in a Draw.io pane. Each reader needs access to the file.
-- `rcarmo__drawio__diagram__close({ path? })` requests closing Draw.io tabs in the session. Supply `path` to target tabs for that exact file. Tabs with unsaved edits or a save in progress stay open. Switching tabs keeps the current page and draft. Diagrams are not live co-edited.
+- `rcarmo__drawio__diagram__close({ diagram })` requests closing clean side tabs and the exact native tab in its own session. For files, supply `path` and, if needed, `machine`. Pass `{}` to request closing all clean Draw.io side tabs. Drafts and saves in progress stay open. Switching tabs keeps the current page and draft.
 
 ## How the offline editor works
 
-The server checks your **Files** access when you open or save a diagram. The browser sends the diagram over a private message channel to a sandboxed frame. The frame cannot access the Pi Roam page or its storage.
+The server checks Thing permissions or **Files** access when you open or save a diagram. The browser sends the diagram over a private message channel to a sandboxed frame. The frame cannot access the Pi Roam page or its storage.
 
 ```mermaid
 ---
@@ -59,7 +71,7 @@ flowchart LR
 
 When you first open a diagram, the server checks the size and SHA-256 checksum of the bundled Draw.io 31.4.2 archive. It keeps 39 MB of compressed assets in memory. No separate download, server setting or restart is necessary.
 
-The frame can fetch verified local assets under its own URL for up to two hours. Reopen the diagram if an old tab can no longer load assets. Remote images, bundled web fonts and features that need WebAssembly may be unavailable.
+The signed-in page fetches verified local assets under the frame lease URL, for up to two hours, and hands them to the frame over the private channel. The frame itself requests nothing, so the editor also loads when Pi is reached through Radius or another sign-in proxy. Reopen the diagram if an old tab can no longer load assets. Remote images, bundled web fonts and features that need WebAssembly may be unavailable.
 
 If the archive is missing or damaged, reinstall or update the plugin. The server does not fetch a replacement or use a hosted editor. **Source**, SVG image previews and Code Mode tools still work.
 

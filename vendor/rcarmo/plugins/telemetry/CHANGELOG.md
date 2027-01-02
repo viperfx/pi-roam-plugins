@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.4.0] - 2026-12-30
+
+- Add the owner-only **Hardware** pane for This device: CPU, memory, disk capacity and available Linux pressure, primary-interface network rates, temperatures, GPU utilisation and NPU presence. Visible owner panes share one two-second poller. Sampling stops and clears its history when the last visible owner leaves.
+- Add `rcarmo__telemetry__pane__open` and `rcarmo__telemetry__pane__close` for the Hardware pane. Hardware readings stay owner-only in the pane.
+
 ## [0.3.7] - 2026-12-26
 
 - Add an agent guide for `rcarmo.telemetry:agent-guide` in Pi Roam’s built-in Docs.

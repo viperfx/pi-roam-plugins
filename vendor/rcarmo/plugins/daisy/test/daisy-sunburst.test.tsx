@@ -161,7 +161,7 @@ for (const width of [390, 1280]) {
 		assert.equal(currentCrumb()?.textContent, "Projects");
 		await page.user.keyboard("{Escape}");
 		await waitFor(() => assert.equal(activeSegment(), "Projects"));
-		assert.equal(currentCrumb()?.textContent, root);
+		assert.equal(currentCrumb()?.textContent, "Scan root");
 		assert.deepEqual(zooms, [[folder], [folder, leaf], [folder], []]);
 		assert.equal(
 			keysOutside.some((key) => key === "Enter" || key === " "),
@@ -177,7 +177,7 @@ it("does not recover focus for controlled updates from outside", async (t) => {
 	const zooms: (readonly string[])[] = [];
 	const onZoom = (path: readonly string[]) => zooms.push(path);
 	page.render(<Fixture accept={false} onZoom={onZoom} />);
-	const crumb = await page.screen.findByRole("button", { name: root });
+	const crumb = await page.screen.findByRole("button", { name: "Scan root" });
 	crumb.focus();
 	await page.user.keyboard("{Shift>}{Tab}{/Shift}");
 	assert.equal(activeSegment(), "Videos");
@@ -311,4 +311,31 @@ it("uses Elanor surface, selection, presence and live focus colours for segment 
 	await page.user.keyboard("{ArrowRight}");
 	assert.equal(stroke("Videos"), tokens["--semantic-color-text-message-sender-1"]);
 	assert.equal(stroke("Projects"), "rgb(185, 71, 22)");
+});
+
+it("draws the pointed segment above both rings with a contrasting, inert outline", async (t) => {
+	const page = await mount(900, "light");
+	t.after(() => page.close(context));
+	page.render(<Fixture />);
+	await page.screen.findByRole("button", { name: "Outside chart" });
+	const svg = chart();
+	const { left, top, width, height } = svg.getBoundingClientRect();
+	const point = { x: left + width * 0.73, y: top + height / 2 };
+	const arc = document.elementFromPoint(point.x, point.y);
+	assert.equal(arc?.getAttribute("data-sunburst-segment"), "Videos");
+	await page.user.mouse.move(point);
+	const outline = () => svg.querySelector("[data-sunburst-pointer-outline]");
+	await waitFor(() => assert.equal(outline()?.querySelector("path")?.getAttribute("d"), arc?.getAttribute("d")));
+	const [halo, ink] = [...outline()!.querySelectorAll("path")];
+	assert.equal(getComputedStyle(halo!).pointerEvents, "none");
+	assert.equal(getComputedStyle(ink!).strokeWidth, "2.5px");
+	assert.notEqual(getComputedStyle(ink!).stroke, getComputedStyle(halo!).stroke);
+	const before = getComputedStyle(ink!).stroke;
+	await page.behavior.setViewport(viewport(900), "dark");
+	await waitFor(() => assert.notEqual(getComputedStyle(ink!).stroke, before));
+	assert.equal(document.elementFromPoint(point.x, point.y) === arc, true);
+	await page.user.mouse.down();
+	await page.user.mouse.up();
+	await waitFor(() => assert.equal(currentCrumb()?.textContent, "Videos"));
+	assert.equal(Boolean(outline()), false);
 });

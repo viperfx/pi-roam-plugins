@@ -3,6 +3,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { requestedPlugins } from "./lib/plugin-selection.ts";
 import { stagePlugin } from "./lib/stage-plugin.ts";
 import { stageTestPreferences } from "./lib/stage-test-preferences.ts";
 
@@ -28,17 +29,17 @@ function resolveNodeBin(): string {
 }
 
 const nodeBin = resolveNodeBin();
-const filterEnv = (process.env.SELECTED_PLUGINS ?? "")
-	.split(",")
-	.map((s) => s.trim())
-	.filter(Boolean);
-
 const entries = await readdir(join(repoRoot, "plugins"), { withFileTypes: true });
 const allSlugs = entries
-	.filter((e) => e.isDirectory() && !e.name.startsWith("."))
+	.filter(
+		(e) =>
+			e.isDirectory() &&
+			/^[a-z][a-z0-9]*$/u.test(e.name) &&
+			existsSync(join(repoRoot, "plugins", e.name, "plugin.json")),
+	)
 	.map((e) => e.name)
 	.sort();
-const slugs = filterEnv.length > 0 ? allSlugs.filter((s) => filterEnv.includes(s)) : allSlugs;
+const slugs = requestedPlugins(allSlugs, process.env.SELECTED_PLUGINS, process.env.GITHUB_ACTIONS === "true");
 
 const pattern = process.env.COMPONENT_NAME;
 let matchedFiles = 0;

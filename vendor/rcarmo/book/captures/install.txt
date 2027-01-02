@@ -1,0 +1,7 @@
+package: @earendil-works/pi-roam
+version: 1.12.0
+chord: 1.12.0
+pi-durable: 1.12.0
+pi-ai: 1.12.0
+builtin_plugin_folders: 44
+builtin_plugins: agent-to-agent auth backup canvas chrome coding commands context control debug docs environments files git harness home host-bridge html-widgets layout markdown-documents mcp mentions model-tools onboarding ports preferences prompt providers public-address radius runner search secrets sessions shell-env sign-in ssh subagents terminals things tools transcript translations vcs

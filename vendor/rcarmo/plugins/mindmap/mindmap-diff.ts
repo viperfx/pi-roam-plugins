@@ -299,6 +299,7 @@ export function applyMindmapOperations(
 						...(nextCollapsed !== undefined ? { collapsed: nextCollapsed } : {}),
 						...(nextImage !== undefined ? { image: nextImage } : {}),
 						...(nextPos ? { position: nextPos } : {}),
+						...(n.textQuote ? { textQuote: n.textQuote } : {}),
 						...(n.textKey ? { textKey: n.textKey } : {}),
 						...(n.explicitEmptyChildren ? { explicitEmptyChildren: true } : {}),
 						...(n.sourceExplicitId ? { sourceExplicitId: true } : {}),
@@ -449,6 +450,7 @@ export function applyMindmapOperations(
 					from: op.from,
 					to: op.to,
 					...(resolvedLabel !== undefined ? { label: resolvedLabel } : {}),
+					...(nextLinks[existingIdx]?.labelQuote ? { labelQuote: nextLinks[existingIdx].labelQuote } : {}),
 				};
 				if (existingIdx >= 0) {
 					nextLinks[existingIdx] = linkRecord;

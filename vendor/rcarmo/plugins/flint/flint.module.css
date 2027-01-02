@@ -1,0 +1,272 @@
+/* Flint note viewer, vault actions and outline. */
+
+.view {
+	display: flex;
+	flex: 1 1 0;
+	flex-direction: column;
+	min-block-size: 0;
+	min-inline-size: 0;
+}
+
+.bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-block-size: var(--semantic-dimension-size-medium);
+	padding-block: var(--semantic-dimension-space-padding-xx-small);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	background-color: var(--semantic-color-background-canvas);
+}
+
+.metaCluster {
+	min-inline-size: 0;
+}
+.cursorPos {
+	color: var(--semantic-color-text-secondary);
+}
+
+/* The status switches share the position readout's metrics even when pressed. */
+.cursorPos {
+	font: var(--semantic-typography-code-secondary);
+	font-size: var(--semantic-typography-ui-tertiary-font-size);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.stateText {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+.stateDirty {
+	color: var(--semantic-color-text-warning);
+}
+
+.stateSaved {
+	color: var(--semantic-color-text-positive);
+}
+
+.headTools {
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	justify-content: flex-end;
+	margin-inline-start: auto;
+}
+
+.action {
+	font: var(--semantic-typography-ui-secondary);
+	min-block-size: var(--semantic-dimension-size-small);
+	white-space: nowrap;
+}
+
+.conflictBanner {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-small);
+	margin: var(--semantic-dimension-space-padding-x-small) var(--semantic-dimension-space-padding-small) 0;
+	padding: var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-warning);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background-color: var(--semantic-color-background-fill-secondary-warning);
+	color: var(--semantic-color-text-on-secondary-fill-warning);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.conflictActions {
+	flex-wrap: wrap;
+	min-width: 0;
+	display: flex;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.noteContents {
+	display: contents;
+}
+
+.cmHost {
+	position: relative;
+	flex: 1 1 0;
+	min-block-size: 0;
+	min-inline-size: 0;
+}
+
+.noteBody {
+	display: grid;
+	grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+	flex: 1 1 0;
+	min-block-size: 0;
+	min-inline-size: 0;
+}
+
+.noteBody > * {
+	grid-area: 1 / 1;
+}
+
+.buffer {
+	display: flex;
+	min-block-size: 0;
+	min-inline-size: 0;
+}
+.buffer[inert] {
+	/* Leave the editor laid out so its scroll position and viewport survive Reading. */
+	visibility: hidden;
+}
+.footer {
+	min-inline-size: 0;
+	padding: var(--semantic-dimension-space-padding-xx-small) var(--semantic-dimension-space-padding-small);
+	border-block-start: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+}
+.workspace {
+	container: flint-workspace / inline-size;
+	display: flex;
+	flex: 1;
+	min-height: 0;
+}
+
+.sidePanel {
+	box-sizing: border-box;
+	width: 15rem;
+	min-inline-size: 0;
+	font: var(--semantic-typography-ui-secondary);
+	max-width: 45%;
+	overflow: auto;
+	border-left: 1px solid var(--semantic-color-border-secondary);
+	padding: 8px;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.outlineItem {
+	text-align: start;
+	justify-content: flex-start;
+	inline-size: 100%;
+	min-inline-size: 0;
+	flex: none;
+	white-space: normal;
+	height: auto;
+	overflow-wrap: anywhere;
+	gap: var(--semantic-dimension-space-gap-small);
+	font: var(--semantic-typography-ui-secondary);
+}
+.headingLevel {
+	font: var(--semantic-typography-code-secondary);
+	color: var(--semantic-color-text-secondary);
+	flex: none;
+}
+.outlineItem[aria-current] {
+	font-weight: 600;
+}
+.propertyActions {
+	margin-inline-start: auto;
+}
+.vaultActions {
+	flex: none;
+	max-block-size: 40%;
+	overflow: auto;
+	overflow-wrap: anywhere;
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding: var(--semantic-dimension-space-padding-small);
+}
+@container flint-workspace (width < 30rem) {
+	.sidePanel {
+		width: 40%;
+		padding: var(--semantic-dimension-space-padding-x-small);
+	}
+	.outlineItem {
+		gap: var(--semantic-dimension-space-gap-xx-small);
+	}
+}
+
+.reading {
+	overflow: auto;
+	padding: 16px 24px 48px;
+	max-width: 72ch;
+	margin-inline: auto;
+	width: 100%;
+	box-sizing: border-box;
+}
+
+.readingWide {
+	max-width: none;
+}
+
+.cropBackdrop {
+	position: fixed;
+	inset: 0;
+	background: color-mix(in oklch, black 55%, transparent);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	z-index: 50;
+}
+
+.cropCard {
+	background: var(--semantic-color-background-surface);
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 10px;
+	padding: 16px;
+	max-width: min(92vw, 860px);
+	max-height: 92vh;
+	overflow: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.cropStage {
+	overflow: hidden;
+	align-self: center;
+	max-inline-size: 100%;
+	position: relative;
+	user-select: none;
+	touch-action: none;
+}
+
+.cropStage img {
+	max-width: 100%;
+	max-height: 60vh;
+	display: block;
+}
+
+.cropBox {
+	position: absolute;
+	border: 2px solid var(--semantic-color-border-information);
+	box-shadow: 0 0 0 9999px color-mix(in oklch, black 45%, transparent);
+	cursor: move;
+}
+
+.searchHit {
+	display: block;
+	width: 100%;
+	text-align: left;
+	padding: 6px 8px;
+	border-radius: 6px;
+}
+
+.searchHit:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.searchSnippet {
+	display: block;
+	color: var(--semantic-color-text-secondary);
+	font-size: 0.85em;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.documentReading[data-prose-font="sans"] {
+	font-family: var(--semantic-typography-body-primary-font-family, sans-serif);
+}
+
+.documentReading[data-prose-font="serif"] {
+	font-family: var(--semantic-typography-prose-primary-font-family, serif);
+}

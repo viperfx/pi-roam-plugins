@@ -45,9 +45,15 @@ const SnapshotEntrySchema = obj({
 export type SnapshotEntry = Static<typeof SnapshotEntrySchema>;
 const SnapshotChangeSchema = obj({ path: SnapshotPath, modifier: str({ min: 1, max: 6 }) });
 export type SnapshotChange = Static<typeof SnapshotChangeSchema>;
-const SnapshotListingSchema = obj({ entries: arr(SnapshotEntrySchema, { max: MAX_SNAPSHOT_ROWS }), partial: bool() });
+export const SnapshotListingSchema = obj({
+	entries: arr(SnapshotEntrySchema, { max: MAX_SNAPSHOT_ROWS }),
+	partial: bool(),
+});
 export type SnapshotListing = Static<typeof SnapshotListingSchema>;
-const SnapshotDiffSchema = obj({ changes: arr(SnapshotChangeSchema, { max: MAX_SNAPSHOT_ROWS }), partial: bool() });
+export const SnapshotDiffSchema = obj({
+	changes: arr(SnapshotChangeSchema, { max: MAX_SNAPSHOT_ROWS }),
+	partial: bool(),
+});
 export type SnapshotDiff = Static<typeof SnapshotDiffSchema>;
 const RestoreSelectionSchema = obj({ selectionId: SelectionId, expiresAt: int({ min: 0 }), paths: ReviewedPaths });
 export type RestoreSelection = Static<typeof RestoreSelectionSchema>;

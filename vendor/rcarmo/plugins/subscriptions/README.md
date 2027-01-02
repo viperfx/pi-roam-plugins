@@ -1,12 +1,12 @@
 # Subscriptions
 
-The Coding sidebar and **Subscriptions** session pane show Pi owners the allowances, reset times and prepaid balances reported by their providers.
+Know whether your provider allowance will last until it resets before you start a long task. The Coding sidebar and **Subscriptions** session pane show Pi owners the allowances, reset times and prepaid balances reported by their providers.
 
 [![Light-mode Subscriptions pane. Kiteforge AI has used 64% of its five-hour allowance and 27% of its weekly allowance. Mint Lantern has $48.60 in available credit.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/subscriptions-pane.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/subscriptions-pane.png)
 
 ## Check whether an allowance will last
 
-Choose **+ → Subscriptions** in a session or run **Open subscriptions pane** from `Cmd+K` / `Ctrl+K`. Compare the percentage of the allowance used with the percentage of time elapsed in each window. The coloured gap shows how far ahead of or behind a steady pace you are. The pacing legend appears only when a ring or bar for the active account shows that gap. The thin line marks elapsed time in both the pane and the footer popover.
+Choose **+ → Subscriptions** in a session or run **Open subscriptions pane** from `Cmd+K` / `Ctrl+K`. A reading appears only for a [supported account](#supported-accounts). Compare the percentage of the allowance used with the percentage of time elapsed in each window. The coloured gap shows how far ahead of or behind a steady pace you are. The pacing legend appears only when a ring or bar for the active account shows that gap. The thin line marks elapsed time in both the pane and the footer popover.
 
 In this example, Kiteforge AI is **ahead of pace** in its five-hour window (64% used, about 40% elapsed) and **behind pace** for the week (27% used, 50% elapsed). Both screenshots use fictional providers, original logos and sample data.
 
@@ -42,9 +42,17 @@ Pi Roam lists configured model providers (`ModelProvider` things) that reach the
 
 - GitHub Copilot and OpenCode Go report subscription limits. Anthropic and xAI require a subscription OAuth sign-in.
 - Mistral shows the monthly API allowance and the separate Vibe allowance when the billing endpoint reports them. These are allowances, not prepaid credits. The endpoint is in beta and may refuse your API key. Subscriptions skips accounts that require a model-specific key.
+- MiniMax and MiniMax CN show the five-hour and weekly M Plan allowances. Scale has only the weekly one. The account needs an M Plan key; MiniMax refuses pay-as-you-go keys. Subscriptions skips accounts that require a model-specific key.
+- Z.AI and Z.AI Coding CN show the available five-hour and weekly GLM Coding Plan allowances, the plan level and, when Z.AI reports them, the monthly tool calls. The account needs a Coding Plan key. Z.AI does not document this endpoint, so a change on its side can stop the meter. Subscriptions skips accounts that require a model-specific key.
 - Radius, OpenRouter, DeepSeek, Moonshot AI and Moonshot AI CN report balances. Radius checks billing at this Pi’s configured gateway, including a configured custom HTTPS origin. If you change the gateway, sign in again before checking usage.
 - For **OpenAI** with **Sign in with ChatGPT**, select [ChatGPT usage](https://chatgpt.com/settings/usage). This opens the account signed in to ChatGPT in your browser, which may differ from the one in Pi Roam. This sign-in does not grant access to the Codex usage endpoint.
 - **OpenAI Codex** shows its own usage windows in Pi Roam. Subscriptions skips OpenAI and OpenAI Codex accounts that use API keys, including keys that override stored sign-ins.
+
+### Accounts behind a Steward
+
+When a session can use a Steward but not the upstream provider it masks, Subscriptions still shows that upstream account's allowance, labelled with the masking relationship by counts only: "Via Steward Careful Steward · 1 exposed · 2 masked · 1 unavailable". The counts say how many upstream models the Steward exposes, masks and keeps saved but unavailable; model names are never shown in the pane, the footer or the agent tool. If the upstream is also directly visible, it appears once with the Steward label attached, never twice. A Steward that exposes no models, or whose upstream is missing, adds no account.
+
+Hidden accounts require Steward 0.2.2 or later and a current delegation. Subscriptions checks the delegation before opening credentials, before each provider request and before returning the result. If it cannot verify access, directly available accounts still work. Each account shows up to 32 Steward labels. Selecting any other authorised Steward for that account also brings it to the top.
 
 ### Check Codex credits
 

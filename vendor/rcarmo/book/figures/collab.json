@@ -1,0 +1,338 @@
+{
+  "id": "fig-collab-scene",
+  "title": "Collaborative editing, anchored review comments and opaque-origin widgets",
+  "description": "Top: shared documents, Canvas boards and repository reviews separate live editing and transient cursors from selected content explicitly sent to the session's main agent. Bottom: an opaque-origin widget frame connects independently to shared JSON state (Read), transient presence, person-attributed session sends (Send) and Write-gated frame execution while blocking Pi credentials and host DOM.",
+  "width": 960,
+  "height": 768,
+  "panels": [
+    {
+      "x": 24,
+      "y": 34,
+      "w": 912,
+      "h": 294,
+      "title": "Shared documents, boards & diffs · live editing vs selected agent input"
+    },
+    {
+      "x": 24,
+      "y": 348,
+      "w": 912,
+      "h": 372,
+      "title": "HTML widget sandbox · opaque-origin frame and separate host interfaces"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "co-txt",
+      "x": 36,
+      "y": 96,
+      "w": 272,
+      "h": 108,
+      "title": "Shared objects & diffs",
+      "lines": [
+        "shared text & board items",
+        "repository diffs"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "co-anc",
+      "x": 344,
+      "y": 96,
+      "w": 272,
+      "h": 108,
+      "title": "Selected content",
+      "lines": [
+        "doc or review comments",
+        "board region and note"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "co-msg",
+      "x": 652,
+      "y": 96,
+      "w": 268,
+      "h": 108,
+      "title": "Main agent input",
+      "lines": [
+        "sent as person message",
+        "requires session Send"
+      ],
+      "role": "value"
+    },
+    {
+      "id": "co-cur",
+      "x": 344,
+      "y": 226,
+      "w": 272,
+      "h": 88,
+      "title": "Doc & board cursors",
+      "lines": [
+        "ephemeral · never stored"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "co-frm",
+      "x": 36,
+      "y": 444,
+      "w": 204,
+      "h": 112,
+      "title": "Sandboxed iframe",
+      "lines": [
+        "opaque origin",
+        "HTTPS loads allowed"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "co-st",
+      "x": 268,
+      "y": 444,
+      "w": 204,
+      "h": 112,
+      "title": "Widget pi.state",
+      "lines": [
+        "shared JSON ≤ 1 MiB",
+        "Read: atomic Delta"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "co-snd",
+      "x": 500,
+      "y": 444,
+      "w": 204,
+      "h": 112,
+      "title": "Session messages",
+      "lines": [
+        "pi.send ≤ 64 KB",
+        "viewer Send tick"
+      ],
+      "role": "value"
+    },
+    {
+      "id": "co-blk",
+      "x": 728,
+      "y": 444,
+      "w": 192,
+      "h": 132,
+      "title": "Host boundary",
+      "lines": [
+        "no Pi sign-in",
+        "no Pi storage",
+        "no host DOM"
+      ],
+      "role": "error"
+    },
+    {
+      "id": "co-pres",
+      "x": 268,
+      "y": 584,
+      "w": 204,
+      "h": 88,
+      "title": "Frame presence",
+      "lines": [
+        "≤ 4 KB · ≤ 10/s"
+      ],
+      "role": "neutral"
+    },
+    {
+      "id": "co-run",
+      "x": 500,
+      "y": 584,
+      "w": 204,
+      "h": 88,
+      "title": "Targeted run()",
+      "lines": [
+        "Write: 1 open frame"
+      ],
+      "role": "control"
+    }
+  ],
+  "edges": [
+    {
+      "id": "co-e1",
+      "points": [
+        [
+          308,
+          150
+        ],
+        [
+          344,
+          150
+        ]
+      ],
+      "kind": "flow",
+      "from": "co-txt",
+      "to": "co-anc"
+    },
+    {
+      "id": "co-e2",
+      "points": [
+        [
+          616,
+          150
+        ],
+        [
+          652,
+          150
+        ]
+      ],
+      "kind": "flow",
+      "from": "co-anc",
+      "to": "co-msg",
+      "label": {
+        "x": 634,
+        "y": 144,
+        "text": "Send"
+      }
+    },
+    {
+      "id": "co-e1b",
+      "points": [
+        [
+          172,
+          204
+        ],
+        [
+          172,
+          270
+        ],
+        [
+          344,
+          270
+        ]
+      ],
+      "kind": "optional",
+      "from": "co-txt",
+      "to": "co-cur",
+      "label": {
+        "x": 258,
+        "y": 266,
+        "text": "events"
+      }
+    },
+    {
+      "id": "co-e4",
+      "points": [
+        [
+          240,
+          500
+        ],
+        [
+          268,
+          500
+        ]
+      ],
+      "kind": "flow",
+      "from": "co-frm",
+      "to": "co-st"
+    },
+    {
+      "id": "co-e5",
+      "points": [
+        [
+          172,
+          444
+        ],
+        [
+          172,
+          420
+        ],
+        [
+          602,
+          420
+        ],
+        [
+          602,
+          444
+        ]
+      ],
+      "kind": "flow",
+      "from": "co-frm",
+      "to": "co-snd",
+      "label": {
+        "x": 387,
+        "y": 416,
+        "text": "pi.send"
+      }
+    },
+    {
+      "id": "co-e6",
+      "points": [
+        [
+          104,
+          444
+        ],
+        [
+          104,
+          396
+        ],
+        [
+          826,
+          396
+        ],
+        [
+          826,
+          444
+        ]
+      ],
+      "kind": "error",
+      "from": "co-frm",
+      "to": "co-blk"
+    },
+    {
+      "id": "co-e4b",
+      "points": [
+        [
+          172,
+          556
+        ],
+        [
+          172,
+          628
+        ],
+        [
+          268,
+          628
+        ]
+      ],
+      "kind": "optional",
+      "from": "co-frm",
+      "to": "co-pres"
+    },
+    {
+      "id": "co-e7",
+      "points": [
+        [
+          602,
+          672
+        ],
+        [
+          602,
+          696
+        ],
+        [
+          104,
+          696
+        ],
+        [
+          104,
+          556
+        ]
+      ],
+      "kind": "flow",
+      "from": "co-run",
+      "to": "co-frm",
+      "label": {
+        "x": 353,
+        "y": 692,
+        "text": "run (Write)"
+      }
+    }
+  ],
+  "notes": [
+    "Server extracts document comment quotes on send; widget errors (first 20 on newest version) report as untrusted text."
+  ]
+}

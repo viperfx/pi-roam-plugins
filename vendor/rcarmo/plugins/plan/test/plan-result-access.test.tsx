@@ -10,7 +10,7 @@ import { waitFor, within } from "@testing-library/dom";
 import { useState } from "react";
 import { fixturePage } from "../../../shared/test/component.ts";
 import { ChecklistPreview } from "../checklist-preview.tsx";
-import { defaultSessionPlanSnapshot, SessionPlan, structuredPlanDetails } from "../contract.ts";
+import { defaultSessionPlanSnapshot, SessionPlanV2, structuredPlanDetails } from "../contract.ts";
 import planWeb from "../web.tsx";
 
 const session = ids.session("result-access");
@@ -30,7 +30,7 @@ const call: ToolCall = {
 function ResultFixture() {
 	const card = useRegistry(ToolCards)?.get(call.name)?.value.card;
 	const Result = card?.result;
-	const hold = useHeld(SessionPlan, { session }, noRead);
+	const hold = useHeld(SessionPlanV2, { session }, noRead);
 	return (
 		<div data-result-fixture={hold.kind}>
 			{Result && card.hasResult?.(call) ? <Result call={call} inline /> : null}
@@ -47,7 +47,8 @@ function StandaloneChecklist() {
 	return (
 		<ChecklistPreview
 			action={<Button onClick={() => setReversed(!reversed)}>Reverse order</Button>}
-			omitted="One earlier item"
+			omittedBefore="One earlier item"
+			omittedAfter="Two later items"
 			progress="No items done"
 			sections={[{ id: "section", heading: "Review", steps: reversed ? steps.toReversed() : steps }]}
 			statusLabels={{ pending: "Waiting", in_progress: "Current", completed: "Done" }}
@@ -66,6 +67,10 @@ it("renders standalone props and preserves item identity when repeated labels mo
 	assert.equal(preview.getByText("One earlier item").textContent, "One earlier item");
 	assert.ok(
 		preview.getByText("One earlier item").compareDocumentPosition(preview.getByRole("heading", { name: "Review" })) &
+			Node.DOCUMENT_POSITION_FOLLOWING,
+	);
+	assert.ok(
+		preview.getAllByRole("listitem")[1]!.compareDocumentPosition(preview.getByText("Two later items")) &
 			Node.DOCUMENT_POSITION_FOLLOWING,
 	);
 	const current = preview.getAllByRole("listitem")[1];
@@ -96,7 +101,7 @@ for (const admitted of [false, true]) {
 								throw new Error("The transcript only reads the plan watch");
 							};
 							host.serve(
-								SessionPlan,
+								SessionPlanV2,
 								() => ({
 									plan: () => constant(plan),
 									readPlan: unexpected,

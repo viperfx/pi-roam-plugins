@@ -20,16 +20,17 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { ModelId, ProviderId, ProviderRows } from "@earendil-works/pi-roam/v1/providers";
-import { messages } from "./messages.ts";
 import {
 	DEFAULT_MODEL_ALLOWLIST_CONFIG,
 	MAX_MODEL_ALLOWLIST_ITEMS,
 	MAX_MODEL_LABEL_LENGTH,
 	type ModelAllowlistConfig,
-} from "./model-allowlist.ts";
+} from "../../shared/model-allowlist/model-allowlist.ts";
+import { messages } from "./messages.ts";
 import { powertoysPlugin } from "./plugin.ts";
 import { MAX_TERMINAL_UPLOAD_BASE64_LENGTH, MAX_TERMINAL_UPLOAD_FILES } from "./terminal-upload.ts";
 
+export type { ModelAllowlistConfig, ModelAllowlistItem } from "../../shared/model-allowlist/model-allowlist.ts";
 export { messages } from "./messages.ts";
 export {
 	buildNullableSparklinePath,
@@ -50,7 +51,6 @@ export {
 	SPARKLINE_WIDTH,
 	sanitizeFiniteSeries,
 } from "./meters-math.ts";
-export type { ModelAllowlistConfig, ModelAllowlistItem } from "./model-allowlist.ts";
 export type {
 	RecordedTimingState,
 	TimingActivity,
@@ -178,6 +178,20 @@ export const IoMetricsSnapshotSchema = obj({
 
 export type IoMetricsSnapshot = Static<typeof IoMetricsSnapshotSchema>;
 
+/** Primary network interface only (Linux `/proc/net/route` + `/proc/net/dev`); absent off Linux. */
+export const NetworkMetricsSnapshotSchema = obj({
+	interface: union([str(), nul()]),
+	/** Counters for the primary interface are readable (rates may still be sampling). */
+	available: bool(),
+	rxBytesPerSec: union([num(), nul()]),
+	txBytesPerSec: union([num(), nul()]),
+	totalBytesPerSec: union([num(), nul()]),
+	rxBytesPerSecSeries: arr(union([num(), nul()])),
+	txBytesPerSecSeries: arr(union([num(), nul()])),
+});
+
+export type NetworkMetricsSnapshot = Static<typeof NetworkMetricsSnapshotSchema>;
+
 export const RuntimeMetricsSnapshotSchema = obj({
 	engine: union([lit("node"), lit("bun")]),
 	runtimeVersion: str(),
@@ -294,6 +308,7 @@ export const SystemMetricsSnapshotSchema = obj({
 	memoryPsi: opt(union([LinuxPsiWindowSchema, nul()])),
 	ioPsi: opt(union([LinuxPsiWindowSchema, nul()])),
 	io: opt(IoMetricsSnapshotSchema),
+	network: opt(NetworkMetricsSnapshotSchema),
 	processMemory: ProcessMemorySnapshotSchema,
 	processRssSeriesBytes: arr(num()),
 	runtime: opt(RuntimeMetricsSnapshotSchema),
@@ -380,6 +395,20 @@ export const ActiveAgentsPreference = powertoysPlugin.preference<boolean>("activ
 	default: false,
 });
 
+/** Opts this person into a reminder under the composer when the chat is waiting for an answer to a Question. */
+export const QuestionReminderPreference = powertoysPlugin.preference<boolean>("question-reminder", {
+	version: 1,
+	schema: bool(),
+	default: false,
+});
+
+/** Shows an explicit, person-only action to draft a context handoff request. */
+export const HandoffRequestPreference = powertoysPlugin.preference<boolean>("handoff-request", {
+	version: 1,
+	schema: bool(),
+	default: false,
+});
+
 /** Enables the vertical thumb dragger on Pi Roam compose boxes when `rcarmo.powertoys` is active. */
 export const ComposerResizePreference = powertoysPlugin.preference<boolean>("composer-resize", {
 	version: 1,
@@ -436,12 +465,15 @@ export const HorizontalTerminalTabsPreference = powertoysPlugin.preference<boole
 	default: false,
 });
 
-/** Shows the Hydra glyph in the native location button while composing on a Hydra machine. */
-export const HydraLocationIconPreference = powertoysPlugin.preference<boolean>("hydra-location-icon", {
+/** Keep the original key and version so the personal setting survives upgrades. */
+export const MachineLocationIconPreference = powertoysPlugin.preference<boolean>("hydra-location-icon", {
 	version: 1,
 	schema: bool(),
 	default: false,
 });
+
+/** @deprecated Use MachineLocationIconPreference. */
+export const HydraLocationIconPreference = MachineLocationIconPreference;
 
 export const ModelAllowlistItemSchema = obj({
 	provider: ProviderId,

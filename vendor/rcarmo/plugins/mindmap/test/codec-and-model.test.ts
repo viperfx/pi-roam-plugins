@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Resvg } from "@resvg/resvg-js";
+import { dragTranslation, previewDrag } from "../drag-layout.ts";
 import {
 	computeFitTransform,
 	computeMindmapLayout,
@@ -19,6 +20,7 @@ import {
 	deleteNode,
 	EMPTY_MINDMAP_HISTORY,
 	findNode,
+	moveNodeGroup,
 	moveNodePosition,
 	pasteSubtree,
 	promoteNode,
@@ -41,12 +43,15 @@ import { isMindmapPath, MINDMAP_LAYOUTS, parseMindmapYaml, serializeMindmapYaml 
 const sampleYamlUrl = new URL("fixtures/getting-started.mindmap.yaml", import.meta.url);
 
 describe("mindmap YAML codec and suffix matching", () => {
-	it("matches .mindmap.yaml and .mindmap.yml case-insensitively while rejecting plain YAML", () => {
+	it("matches all three map suffixes case-insensitively while rejecting plain YAML", () => {
 		assert.equal(isMindmapPath("getting-started.mindmap.yaml"), true);
 		assert.equal(isMindmapPath("/workspace/notes/plan.mindmap.yml"), true);
 		assert.equal(isMindmapPath("C:\\repo\\MAP.MINDMAP.YAML"), true);
 		assert.equal(isMindmapPath(".hidden.mindmap.yml"), true);
 
+		assert.equal(isMindmapPath("map.MYamL"), true);
+		assert.equal(isMindmapPath(".myaml"), false);
+		assert.equal(isMindmapPath("map.myaml.bak"), false);
 		assert.equal(isMindmapPath("config.yaml"), false);
 		assert.equal(isMindmapPath("docker-compose.yml"), false);
 		assert.equal(isMindmapPath(".mindmap.yaml"), false);
@@ -504,6 +509,69 @@ describe("mindmap YAML codec and suffix matching", () => {
 });
 
 describe("mindmap editing model, cycle-safe reparenting, history, layouts, and SVG export", () => {
+	it("projects both ends of tree and labelled cross-links without changing layout or hit targets", () => {
+		const parsed = parseMindmapYaml(
+			"title: Plan\nchildren:\n  - title: Branch\n    children:\n      - title: Leaf\n",
+		);
+		assert.ok(parsed.ok);
+		const { root } = parsed.document;
+		const child = root.children[0]!,
+			leaf = child.children[0]!;
+		for (const layout of ["horizontal-tree", "vertical-tree", "radial", "force-directed"] as const) {
+			const base = computeMindmapLayout({
+				...parsed.document,
+				layout,
+				links: [
+					{ from: root.id, to: child.id, label: "Joined" },
+					{ from: child.id, to: leaf.id, label: "Partial" },
+				],
+			});
+			const snapshot = JSON.stringify(base);
+			const ids = new Set([root.id, child.id]);
+			const move = dragTranslation(
+				base.nodes,
+				ids,
+				{ x: 51, y: 34 },
+				{ x: -500, y: -500, w: 1000, h: 1000 },
+				1,
+				true,
+			);
+			assert.deepEqual(move.guides, []);
+			const preview = previewDrag(base, move);
+			const [both, one] = preview.crossLinks;
+			assert.ok(Math.abs(both!.labelX - base.crossLinks[0]!.labelX - 51) < 1e-8);
+			assert.ok(Math.abs(both!.labelY - base.crossLinks[0]!.labelY - 34) < 1e-8);
+			assert.notEqual(one!.path, base.crossLinks[1]!.path);
+			assert.notEqual(preview.treeEdges[0]!.path, base.treeEdges[0]!.path);
+			assert.notEqual(preview.treeEdges[1]!.path, base.treeEdges[1]!.path);
+			assert.equal(preview.nodes.find((n) => n.id === leaf.id) === base.nodeById.get(leaf.id), true);
+			assert.equal(previewDrag(base, undefined) === base, true);
+			assert.equal(JSON.stringify(base), snapshot);
+		}
+	});
+	it("translates a group atomically without flipping, reparenting or pinning unselected nodes", () => {
+		const parsed = parseMindmapYaml(
+			"title: Plan\nchildren:\n  - title: Branch\n    children:\n      - title: Leaf\n",
+		);
+		assert.ok(parsed.ok);
+		const doc = parsed.document;
+		const visible = computeMindmapLayout(doc).nodeById;
+		const { root } = doc;
+		const branch = root.children[0]!;
+		const ids = new Set([root.id, branch.id]);
+		const offset = { x: -500, y: 2.5 };
+		const batch = moveNodeGroup(doc, ids, visible, offset);
+		assert.ok(batch);
+		const next = batch.document.root.children[0]!;
+		assert.equal(next.position?.x, visible.get(branch.id)!.x - 500);
+		assert.equal(next.side, branch.side);
+		assert.equal(next.children[0]!.position, undefined);
+		assert.equal(root.position, undefined);
+		assert.equal(moveNodeGroup(doc, ids, visible, { x: 99999, y: 0 }), null);
+		assert.equal(moveNodeGroup(doc, ids, visible, { x: NaN, y: 1 }), null);
+		assert.equal(moveNodeGroup(doc, new Set([...ids, "missing"]), visible, offset), null);
+		assert.equal(moveNodeGroup(doc, ids, new Map([[root.id, { x: 0, y: 0 }]]), offset), null);
+	});
 	it("creates, renames, reorders, promotes, cuts/pastes, deletes subtrees + cross-links, and blocks cycles", () => {
 		const initial = parseMindmapYaml(
 			[
@@ -951,4 +1019,39 @@ it("does not materialise shorthand root for links or attribute transient links",
 	]);
 	assert.equal(transient.yaml, raw);
 	assert.deepEqual(transient.touchedLinks, []);
+});
+
+it("retains quoted labels and omitted child IDs in mixed document maps, including history and agent edits", () => {
+	const source = `version: 1
+layout: horizontal-tree
+root:
+  id: root
+  text: "Plan"
+  children:
+    - id: topic
+      text: "Topic"
+      children:
+        - text: 'Task'
+links:
+  - from: root
+    to: topic
+    label: "Start here"
+`;
+	const parsed = parseMindmapYaml(source);
+	assert.ok(parsed.ok);
+	const doc = parsed.document;
+	assert.equal(serializeMindmapYaml(doc), source);
+	const leaf = doc.root.children[0]!.children[0]!;
+	const edited = updateNodeText(doc, leaf.id, "Team's task")!.document;
+	assert.equal(serializeMindmapYaml(edited), source.replace("'Task'", "'Team''s task'"));
+	const undone = undoHistory(recordHistory(EMPTY_MINDMAP_HISTORY, doc, "Rename"), edited);
+	assert.equal(serializeMindmapYaml(undone.restored!), source);
+	const agent = applyMindmapOperations(doc, [
+		{ op: "updateNode", id: "topic", text: "New topic" },
+		{ op: "upsertLink", from: "root", to: "topic", label: "Next" },
+	]);
+	assert.equal(agent.yaml, source.replace("Topic", "New topic").replace("Start here", "Next"));
+	const linked = applyMindmapOperations(doc, [{ op: "upsertLink", from: "topic", to: leaf.id }]);
+	assert.equal(linked.persistedDocument.root.children[0]?.children[0]?.sourceExplicitId, true);
+	assert.equal(serializeMindmapYaml(linked.persistedDocument), linked.yaml);
 });

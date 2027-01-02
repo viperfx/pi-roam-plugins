@@ -12,6 +12,27 @@
 	background: var(--rcarmo-themes-selection, rgba(29, 155, 240, 0.24));
 }
 
+/* Editable theme Things with glow on: neon from the theme's own derived tokens. */
+@media (forced-colors: none) {
+	:root[data-rcarmo-theme-glow] span[style*="--semantic-color-text-code-keyword"] {
+		text-shadow:
+			0 0 2px var(--semantic-color-text-code-keyword),
+			0 0 8px var(--semantic-color-text-code-keyword);
+	}
+
+	:root[data-rcarmo-theme-glow] span[style*="--semantic-color-text-code-string"] {
+		text-shadow:
+			0 0 2px var(--semantic-color-text-code-string),
+			0 0 8px var(--semantic-color-text-code-string);
+	}
+
+	:root[data-rcarmo-theme-glow] [data-hierarchy="primary"] {
+		box-shadow:
+			0 0 6px var(--semantic-color-background-fill-primary),
+			0 0 14px var(--semantic-color-background-fill-primary);
+	}
+}
+
 /* SynthWave '84 steady syntax & primary-action glow */
 :root[data-pi-theme="synthwave-84"] span[style*="--semantic-color-text-code-keyword"] {
 	text-shadow:

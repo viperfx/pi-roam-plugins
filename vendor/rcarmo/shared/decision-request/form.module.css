@@ -1,0 +1,30 @@
+.request {
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	color-scheme: light dark;
+	color: var(--semantic-color-text-primary, light-dark(#1d2330, #e6e9ef));
+	overflow-wrap: anywhere;
+}
+.actions {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+.quiet,
+.references {
+	font: var(--semantic-typography-ui-secondary, 13px / 1.4 system-ui, sans-serif);
+	color: var(--semantic-color-text-secondary, light-dark(#5b6270, #a3abba));
+}
+.references {
+	margin-block: 0.75rem;
+	user-select: text;
+	-webkit-user-select: text;
+}
+.references dl {
+	margin-block: 0.25rem 0;
+}
+.references dd {
+	margin-inline-start: 1em;
+	white-space: pre-wrap;
+}

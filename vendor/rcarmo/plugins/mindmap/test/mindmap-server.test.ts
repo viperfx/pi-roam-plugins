@@ -128,6 +128,32 @@ it("enforces RBAC, suffix canonicalization, BOM/byte safety, optimistic conflict
 				assert.equal(homeStep.rootFolder, folder);
 				assert.ok(homeStep.items.some(({ path }) => path.endsWith("roadmap.mindmap.yml")));
 
+				// The Mindmap picker checks the full requested and resolved suffixes, not just the final extension.
+				for (const [name, kind] of [
+					["Plan.MINDMAP.YAML", "mindmap"],
+					["preview.MyAmL", "mindmap"],
+					[".myaml", "other-file"],
+					["Plan.MindMap.YmL", "mindmap"],
+					["settings.YML", "other-file"],
+					["plain.YAML", "other-file"],
+					["map.mindmap.yaml.bak", "other-file"],
+				] as const) {
+					const path = join(folder, name);
+					await writeFile(path, sampleYaml);
+					const resolved = await svc.resolveTarget({ workspace, machine, folder, path: name }, call);
+					assert.equal(resolved.kind, kind);
+					assert.equal(resolved.resolvedPath, path);
+				}
+				const shortAlias = join(folder, "mirror.myaml");
+				await symlink(yamlPath, shortAlias);
+				await assert.rejects(
+					svc.readFile({ workspace, machine, path: shortAlias, expectedCanonicalPath: shortAlias }, call),
+					/refusing to retarget/,
+				);
+				const alias = join(folder, "ordinary.yml");
+				await symlink(yamlPath, alias);
+				assert.equal((await svc.resolveTarget({ workspace, machine, path: alias }, call)).kind, "other-file");
+
 				// Plain YAML resolves to "other-file" and refuses readFile / saveFile
 				const plainResolved = await svc.resolveTarget(
 					{ workspace, machine, folder, path: "docker-compose.yaml" },
@@ -136,7 +162,7 @@ it("enforces RBAC, suffix canonicalization, BOM/byte safety, optimistic conflict
 				assert.equal(plainResolved.kind, "other-file");
 				await assert.rejects(
 					svc.readFile({ workspace, machine, folder, path: plainYamlPath }, call),
-					/only \.mindmap\.yaml and \.mindmap\.yml/,
+					/only \.mindmap\.yaml, \.mindmap\.yml and \.myaml/,
 				);
 
 				// Symlink changing suffix from .mindmap.yaml -> plain .yaml is caught!
@@ -231,10 +257,33 @@ it("enforces RBAC, suffix canonicalization, BOM/byte safety, optimistic conflict
 				}
 				assert.equal(await readFile(ymlBomPath, "utf8"), updatedBom);
 
+				// Formatting alone does not invalidate a conflict target. The original revision still matters.
+				const prettyPath = join(folder, "pretty.mindmap.yaml");
+				const prettySpot = { workspace, machine, path: prettyPath };
+				await writeFile(prettyPath, sampleYaml);
+				const prior = await svc.readFile(prettySpot, call);
+				const pretty = "{title:   'Map', children: [ {text: Leaf} ]}\n\n";
+				await writeFile(prettyPath, pretty);
+				const remote = await svc.readFile(prettySpot, call);
+				assert.equal(remote.writable, true);
+				const replace = {
+					...prettySpot,
+					content: "title: Map\nchildren:\n  - text: Edited\n",
+					expectedRevision: prior.revision,
+				};
+				const conflict = await svc.saveFile(replace, call);
+				assert.ok(!conflict.ok && conflict.remoteValid && conflict.remoteRevision === remote.revision);
+				assert.equal(await readFile(prettyPath, "utf8"), pretty);
+				assert.ok((await svc.saveFile({ ...replace, expectedRevision: remote.revision }, call)).ok);
+				assert.equal(await readFile(prettyPath, "utf8"), replace.content);
+
 				// External write corrupting a valid file (both syntax error and lossy comment) produces remoteValid: false on stale save and refuses overwrite with remoteRevision
 				for (const externalInvalid of [
 					"title: [broken-syntax\n",
 					"# comment added externally\ntitle: External\n",
+					"title: External\nmetadata: Important\n",
+					"title: &name External\nchildren: [{title: *name}]\n",
+					"title: External\nposition: {x: 1.0000000000000000001, y: 0}\n",
 				]) {
 					const corruptiblePath = join(folder, "corrupted-later.mindmap.yaml");
 					await writeFile(corruptiblePath, sampleYaml);

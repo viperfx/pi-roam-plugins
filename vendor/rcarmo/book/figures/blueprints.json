@@ -1,0 +1,250 @@
+{
+  "id": "fig-blueprints-scene",
+  "title": "Extension blueprints: Hydra transport broker, Steward proxy, Plan hook and Gitea review queue",
+  "description": "Top: rcarmo.hydra issues a single-use Unix socket per connection start and unlinks it on connection while experimental rcarmo.steward delegates model requests through a locally authenticated private worker. Bottom: rcarmo.plan appends and mirrors a checklist snapshot in beforeRequest when absent or changed while leaving existing prompt prefixes untouched, and rcarmo.gitea holds worker comment proposals for Pi owner review before a single non-retried post.",
+  "width": 960,
+  "height": 824,
+  "panels": [
+    {
+      "x": 24,
+      "y": 34,
+      "w": 912,
+      "h": 352,
+      "title": "Machine transport and model delegation · Hydra & experimental Steward"
+    },
+    {
+      "x": 24,
+      "y": 406,
+      "w": 912,
+      "h": 368,
+      "title": "Checklist snapshots and owner review · Plan beforeRequest & Gitea queue"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "bp-hw",
+      "x": 36,
+      "y": 100,
+      "w": 248,
+      "h": 112,
+      "title": "Hydra worker pool",
+      "lines": [
+        "holds Targets (Work)",
+        "pi-env Connection"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "bp-hb",
+      "x": 356,
+      "y": 100,
+      "w": 248,
+      "h": 112,
+      "title": "Single-use broker",
+      "lines": [
+        "1st connect unlinks",
+        "checks pairing pin"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "bp-hp",
+      "x": 676,
+      "y": 100,
+      "w": 244,
+      "h": 112,
+      "title": "Hydra parent & host",
+      "lines": [
+        "receives slot + stream",
+        "QUIC or Iroh relay"
+      ],
+      "role": "effect"
+    },
+    {
+      "id": "bp-sw",
+      "x": 36,
+      "y": 250,
+      "w": 248,
+      "h": 112,
+      "title": "Steward worker proxy",
+      "lines": [
+        "omits auth & headers",
+        "transcript ≤ 32 MiB"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "bp-sb",
+      "x": 356,
+      "y": 250,
+      "w": 248,
+      "h": 112,
+      "title": "Steward router",
+      "lines": [
+        "direct & routed lists",
+        "rechecks delegation"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "bp-up",
+      "x": 676,
+      "y": 250,
+      "w": 244,
+      "h": 112,
+      "title": "Private worker",
+      "lines": [
+        "starts once · local",
+        "runs trusted adapter"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "bp-pl",
+      "x": 36,
+      "y": 474,
+      "w": 248,
+      "h": 116,
+      "title": "SessionPlanDoc",
+      "lines": [
+        "session checklist",
+        "64 KiB · 1 active step"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "bp-br",
+      "x": 356,
+      "y": 474,
+      "w": 248,
+      "h": 116,
+      "title": "beforeRequest hook",
+      "lines": [
+        "checks latest visible",
+        "up to 8 attempts"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "bp-pr",
+      "x": 676,
+      "y": 474,
+      "w": 244,
+      "h": 116,
+      "title": "Entry + request suffix",
+      "lines": [
+        "if absent or changed",
+        "prefix unchanged"
+      ],
+      "role": "value"
+    },
+    {
+      "id": "bp-gp",
+      "x": 36,
+      "y": 632,
+      "w": 248,
+      "h": 116,
+      "title": "CommentProposals",
+      "lines": [
+        "same acknowledgement",
+        "4 / session · 10 min"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "bp-gr",
+      "x": 356,
+      "y": 632,
+      "w": 248,
+      "h": 116,
+      "title": "CommentReviews",
+      "lines": [
+        "literal text preview",
+        "Pi owner · Read + Send"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "bp-gt",
+      "x": 676,
+      "y": 632,
+      "w": 244,
+      "h": 116,
+      "title": "Gitea REST v1 post",
+      "lines": [
+        "rechecks repo & lock",
+        "one post · no retry"
+      ],
+      "role": "effect"
+    }
+  ],
+  "edges": [
+    {
+      "id": "bp-e1",
+      "points": [[284, 156], [356, 156]],
+      "kind": "flow",
+      "from": "bp-hw",
+      "to": "bp-hb",
+      "label": { "x": 320, "y": 150, "text": "open" }
+    },
+    {
+      "id": "bp-e2",
+      "points": [[604, 156], [676, 156]],
+      "kind": "flow",
+      "from": "bp-hb",
+      "to": "bp-hp",
+      "label": { "x": 640, "y": 150, "text": "slot" }
+    },
+    {
+      "id": "bp-e3",
+      "points": [[284, 306], [356, 306]],
+      "kind": "flow",
+      "from": "bp-sw",
+      "to": "bp-sb",
+      "label": { "x": 320, "y": 300, "text": "relay" }
+    },
+    {
+      "id": "bp-e4",
+      "points": [[604, 306], [676, 306]],
+      "kind": "flow",
+      "from": "bp-sb",
+      "to": "bp-up",
+      "label": { "x": 640, "y": 300, "text": "allow" }
+    },
+    {
+      "id": "bp-e5",
+      "points": [[284, 532], [356, 532]],
+      "kind": "flow",
+      "from": "bp-pl",
+      "to": "bp-br",
+      "label": { "x": 320, "y": 526, "text": "read" }
+    },
+    {
+      "id": "bp-e6",
+      "points": [[604, 532], [676, 532]],
+      "kind": "flow",
+      "from": "bp-br",
+      "to": "bp-pr",
+      "label": { "x": 640, "y": 526, "text": "commit" }
+    },
+    {
+      "id": "bp-e7",
+      "points": [[284, 690], [356, 690]],
+      "kind": "flow",
+      "from": "bp-gp",
+      "to": "bp-gr",
+      "label": { "x": 320, "y": 684, "text": "review" }
+    },
+    {
+      "id": "bp-e8",
+      "points": [[604, 690], [676, 690]],
+      "kind": "flow",
+      "from": "bp-gr",
+      "to": "bp-gt",
+      "label": { "x": 640, "y": 684, "text": "post" }
+    }
+  ],
+  "notes": [
+    "Usage totals and queued exports use separate SQLite stores; hardware samples stay transient in memory."
+  ]
+}

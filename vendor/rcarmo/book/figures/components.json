@@ -1,0 +1,310 @@
+{
+  "id": "fig-components-scene",
+  "title": "Runtime process topology and credential boundaries",
+  "description": "Process boundaries separating browser tabs, the trusted pi-roam server (ThingsStore, World and Secrets vault), per-session workers (pi-durable and QuickJS) and pi-env machine daemons.",
+  "width": 960,
+  "height": 736,
+  "panels": [
+    {
+      "x": 24,
+      "y": 34,
+      "w": 224,
+      "h": 440,
+      "title": "Browser"
+    },
+    {
+      "x": 268,
+      "y": 34,
+      "w": 316,
+      "h": 440,
+      "title": "Server · trusted"
+    },
+    {
+      "x": 604,
+      "y": 34,
+      "w": 332,
+      "h": 440,
+      "title": "Session workers & machines"
+    }
+  ],
+  "labels": [
+    {
+      "x": 24,
+      "y": 500,
+      "text": "Process boundaries · principal scoping, storage ownership and reload survival",
+      "caps": true
+    }
+  ],
+  "tables": [
+    {
+      "x": 24,
+      "y": 516,
+      "width": 912,
+      "columns": [
+        {
+          "title": "Execution unit",
+          "width": 176,
+          "mono": true
+        },
+        {
+          "title": "Principal",
+          "width": 156
+        },
+        {
+          "title": "Owned state",
+          "width": 192
+        },
+        {
+          "title": "Lifecycle & reload rule",
+          "width": 388
+        }
+      ],
+      "rows": [
+        [
+          "pi-roam server",
+          "trusted server",
+          "Server SQLite, vault",
+          "Long-lived; reloads server.ts"
+        ],
+        [
+          "Session worker",
+          "agent:S",
+          "Durable SQLite DB",
+          "5m idle; serial starts; ≤10m backoff"
+        ],
+        [
+          "QuickJS thread",
+          "agent:S script",
+          "64 MiB VM limit",
+          "Per-script VM; replay from results"
+        ],
+        [
+          "Machine backend",
+          "machine host",
+          "files, ports, PTYs",
+          "Node/pi-env; PTYs survive server restart"
+        ]
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "cm-page",
+      "x": 44,
+      "y": 84,
+      "w": 184,
+      "h": 129,
+      "title": "Browser tab",
+      "lines": [
+        "web.tsx (React 19)",
+        "Elanor UI kit",
+        "person principal"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "cm-base",
+      "x": 288,
+      "y": 84,
+      "w": 276,
+      "h": 129,
+      "title": "pi-roam server",
+      "lines": [
+        "server.ts facets",
+        "WorkerRunners",
+        "HTTP + WS daemon"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "cm-things",
+      "x": 288,
+      "y": 232,
+      "w": 276,
+      "h": 105,
+      "title": "ThingsStore & World",
+      "lines": [
+        "Server SQLite store",
+        "memoised answers"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "cm-vault",
+      "x": 288,
+      "y": 352,
+      "w": 276,
+      "h": 105,
+      "title": "Secrets and vault",
+      "lines": [
+        "vault holds the key",
+        "values bound to things"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "cm-worker",
+      "x": 624,
+      "y": 84,
+      "w": 292,
+      "h": 129,
+      "title": "Session worker × active",
+      "lines": [
+        "pi-durable SQLite",
+        "pi.harness + QuickJS",
+        "agent:S principal"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "cm-machines",
+      "x": 624,
+      "y": 276,
+      "w": 292,
+      "h": 105,
+      "title": "Machine backends",
+      "lines": [
+        "Local · SSH · Radius",
+        "Node or pi-env daemons"
+      ],
+      "role": "effect"
+    }
+  ],
+  "edges": [
+    {
+      "id": "cm-c-page-base",
+      "points": [
+        [
+          228,
+          140
+        ],
+        [
+          288,
+          140
+        ]
+      ],
+      "kind": "flow",
+      "from": "cm-page",
+      "to": "cm-base",
+      "label": {
+        "x": 258,
+        "y": 130,
+        "text": "WS"
+      }
+    },
+    {
+      "id": "cm-c-base-worker",
+      "points": [
+        [
+          564,
+          140
+        ],
+        [
+          624,
+          140
+        ]
+      ],
+      "kind": "flow",
+      "from": "cm-base",
+      "to": "cm-worker",
+      "label": {
+        "x": 594,
+        "y": 130,
+        "text": "IPC"
+      }
+    },
+    {
+      "id": "cm-c-base-things",
+      "points": [
+        [
+          426,
+          213
+        ],
+        [
+          426,
+          232
+        ]
+      ],
+      "kind": "flow",
+      "from": "cm-base",
+      "to": "cm-things"
+    },
+    {
+      "id": "cm-c-base-vault",
+      "points": [
+        [
+          288,
+          188
+        ],
+        [
+          276,
+          188
+        ],
+        [
+          276,
+          404
+        ],
+        [
+          288,
+          404
+        ]
+      ],
+      "kind": "flow",
+      "from": "cm-base",
+      "to": "cm-vault"
+    },
+    {
+      "id": "cm-c-worker-machines",
+      "points": [
+        [
+          770,
+          213
+        ],
+        [
+          770,
+          276
+        ]
+      ],
+      "kind": "flow",
+      "from": "cm-worker",
+      "to": "cm-machines",
+      "label": {
+        "x": 770,
+        "y": 250,
+        "text": "Work (local/SSH)"
+      }
+    },
+    {
+      "id": "cm-c-base-machines",
+      "points": [
+        [
+          564,
+          188
+        ],
+        [
+          594,
+          188
+        ],
+        [
+          594,
+          330
+        ],
+        [
+          624,
+          330
+        ]
+      ],
+      "kind": "flow",
+      "from": "cm-base",
+      "to": "cm-machines",
+      "label": {
+        "x": 594,
+        "y": 312,
+        "text": "Radius"
+      }
+    }
+  ],
+  "notes": [
+    "Workers receive request authorisation in memory; vault keys stay on the server."
+  ]
+}

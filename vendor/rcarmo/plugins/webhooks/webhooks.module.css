@@ -1,0 +1,373 @@
+/* Theme-native Elanor styles for `rcarmo.webhooks`. Semantic tokens only. */
+
+.view,
+.settingsWrap,
+.editor,
+.list,
+.invocationList {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	min-inline-size: 0;
+}
+
+.view {
+	flex: 1 1 0;
+	min-block-size: 0;
+}
+
+.bar,
+.rowActions,
+.webhookHead,
+.invocationHead,
+.meta {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.bar {
+	position: sticky;
+	inset-block-start: 0;
+	z-index: 1;
+	background-color: var(--semantic-color-background-canvas);
+	min-block-size: var(--semantic-dimension-size-medium);
+	justify-content: flex-end;
+}
+
+.summary {
+	margin: 0 0 var(--semantic-dimension-space-gap-medium);
+}
+
+.summary,
+.note,
+.meta,
+.invocationMeta {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.scrollBody {
+	flex: 1 1 0;
+	min-block-size: 0;
+	overflow: auto;
+}
+
+.section {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding-block: var(--semantic-dimension-space-padding-small);
+	border-block-end: var(--semantic-dimension-border-width-default) solid
+		color-mix(in oklch, var(--semantic-color-border-secondary) 52%, transparent);
+}
+
+.section:last-child {
+	border-block-end: none;
+}
+
+.sectionHeading {
+	margin: 0;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.webhook {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+}
+
+.webhookTitle {
+	color: var(--semantic-color-text-primary);
+	font-weight: var(--semantic-font-weight-ui-selected, 500);
+	overflow-wrap: anywhere;
+}
+
+.endpoint {
+	display: block;
+	max-inline-size: 100%;
+	overflow-wrap: anywhere;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-code-secondary, var(--semantic-typography-ui-secondary));
+	font-size: 11.5px;
+}
+
+.rowActions {
+	justify-content: flex-end;
+}
+
+.quiet {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+@media (hover: hover) {
+	.quiet:enabled:hover {
+		color: var(--semantic-color-text-primary);
+	}
+}
+
+.fieldGrid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.editorActions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.list,
+.invocationList {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.invocation {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding-block: 8px;
+	border-block-end: var(--semantic-dimension-border-width-default) solid
+		color-mix(in oklch, var(--semantic-color-border-secondary) 44%, transparent);
+	font: var(--semantic-typography-ui-secondary);
+	font-size: 12px;
+	min-inline-size: 0;
+}
+
+.invocation:last-child {
+	border-block-end: none;
+}
+
+.invocationHead {
+	justify-content: space-between;
+	font-variant-numeric: tabular-nums;
+}
+
+.invocationTitle {
+	color: var(--semantic-color-text-primary);
+	font-weight: var(--semantic-font-weight-ui-selected, 500);
+	overflow-wrap: anywhere;
+}
+
+.invocationMeta {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+
+.payload {
+	color: var(--semantic-color-text-primary);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	line-height: 1.45;
+}
+
+.error {
+	color: var(--semantic-color-text-negative);
+	font-size: 11.5px;
+	overflow-wrap: anywhere;
+}
+
+.statusOk {
+	color: var(--semantic-color-text-positive);
+}
+
+.statusWarn {
+	color: var(--semantic-color-text-warning);
+}
+
+.statusErr {
+	color: var(--semantic-color-text-negative);
+}
+
+/* The webhook's own view and Settings part. */
+.screen {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+	max-inline-size: 960px;
+	padding: var(--semantic-dimension-space-padding-medium);
+}
+
+.body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	min-inline-size: 0;
+}
+
+.urls {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.urlRow {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+}
+
+.urlRow .endpoint {
+	flex: 1 1 260px;
+	font-size: 12px;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.source:focus-within {
+	outline: 2px solid var(--semantic-color-border-focus, var(--semantic-color-text-link));
+	outline-offset: 1px;
+}
+
+.notice {
+	display: block;
+	padding: var(--semantic-dimension-space-padding-small) var(--semantic-dimension-space-padding-medium);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small, 6px);
+	color: var(--semantic-color-text-warning);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.liveNote {
+	position: absolute;
+	inline-size: 1px;
+	block-size: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+.source {
+	position: relative;
+	block-size: 260px;
+	min-inline-size: 0;
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small, 6px);
+	background-color: var(--semantic-color-background-secondary, var(--semantic-color-background-canvas));
+	overflow: hidden;
+}
+
+.testGrid {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.testGrid > :last-child {
+	flex: 1 1 200px;
+}
+
+.code {
+	font: var(--semantic-typography-code-secondary, var(--semantic-typography-ui-secondary));
+}
+
+.outcome {
+	display: grid;
+	grid-template-columns: minmax(80px, max-content) minmax(0, 1fr);
+	gap: var(--semantic-dimension-space-gap-x-small) var(--semantic-dimension-space-gap-small);
+	margin: 0;
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.outcome dt {
+	color: var(--semantic-color-text-secondary);
+}
+
+.outcome dd {
+	margin: 0;
+	min-inline-size: 0;
+}
+
+.pre {
+	margin: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	font: var(--semantic-typography-code-secondary, var(--semantic-typography-ui-secondary));
+	color: var(--semantic-color-text-primary);
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.method {
+	font-variant-numeric: tabular-nums;
+	font-weight: var(--semantic-font-weight-ui-selected, 500);
+	color: var(--semantic-color-text-primary);
+}
+
+.numberInput {
+	inline-size: 7em;
+	text-align: end;
+}
+
+.unitInput {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+@media (max-width: 480px) {
+	.outcome {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.urlRow .rowActions {
+		justify-content: flex-start;
+	}
+
+	.invocationHead {
+		align-items: flex-start;
+	}
+}
+
+.starterActions {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.redirectRow {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	align-items: end;
+}
+
+.redirectDefinition {
+	display: contents;
+}
+
+.redirectDefinition dt {
+	overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+	.redirectRow {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.redirectRow > button {
+		justify-self: start;
+	}
+}

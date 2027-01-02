@@ -1,0 +1,597 @@
+[
+ {
+  "id": "readme",
+  "path": "sources/docs-readme.md",
+  "label": "docs/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 docs/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "overview",
+  "path": "sources/pi-roam.md",
+  "label": "docs/pi-roam.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 docs/pi-roam.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "names",
+  "path": "sources/names.md",
+  "label": "docs/names.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 docs/names.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "target",
+  "path": "sources/target-api.md",
+  "label": "docs/target-api.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 docs/target-api.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "things",
+  "path": "sources/things.md",
+  "label": "docs/things.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 docs/things.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "plugins",
+  "path": "sources/plugins.md",
+  "label": "docs/plugins.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 docs/plugins.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "data",
+  "path": "sources/data.md",
+  "label": "docs/data.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 docs/data.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "sessions",
+  "path": "sources/sessions.md",
+  "label": "docs/sessions.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 docs/sessions.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "harness",
+  "path": "sources/harness.md",
+  "label": "docs/harness.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 docs/harness.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "page",
+  "path": "sources/page.md",
+  "label": "docs/page.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 docs/page.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "apps",
+  "path": "sources/apps.md",
+  "label": "docs/apps.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 docs/apps.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "uiext",
+  "path": "sources/ui-extension-points.md",
+  "label": "docs/ui-extension-points.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 docs/ui-extension-points.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "runner",
+  "path": "sources/runner-readme.md",
+  "label": "plugins/runner/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/runner/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "secrets",
+  "path": "sources/secrets-readme.md",
+  "label": "plugins/secrets/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/secrets/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "machines",
+  "path": "sources/environments-readme.md",
+  "label": "plugins/environments/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/environments/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "terminals",
+  "path": "sources/terminals-readme.md",
+  "label": "plugins/terminals/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/terminals/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "mcp",
+  "path": "sources/mcp-readme.md",
+  "label": "plugins/mcp/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/mcp/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "pkg",
+  "path": "sources/pi-roam-package.json",
+  "label": "pi-roam/package.json",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 package.json",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "install",
+  "path": "captures/install.txt",
+  "label": "built-in plugin manifest",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/ directory inventory",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "chord",
+  "path": "sources/chord-design.md",
+  "label": "chord/docs/design.md",
+  "origin": "npm:@earendil-works/chord@1.12.0 docs/design.md",
+  "revision": "chord 1.12.0"
+ },
+ {
+  "id": "durable",
+  "path": "sources/durable-readme.md",
+  "label": "pi-durable/README.md",
+  "origin": "npm:@earendil-works/pi-durable@1.12.0 README.md",
+  "revision": "pi-durable 1.12.0"
+ },
+ {
+  "id": "catreadme",
+  "path": "sources/catalogue-readme.md",
+  "label": "pi-roam-plugins/README.md",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/README.md",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "catrules",
+  "path": "sources/catalogue-agents.md",
+  "label": "pi-roam-plugins/AGENTS.md",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/AGENTS.md",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "panes",
+  "path": "sources/pane-capabilities.md",
+  "label": "pi-roam-plugins/PANE-CAPABILITIES.md",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/PANE-CAPABILITIES.md",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "shared",
+  "path": "sources/shared-components.md",
+  "label": "pi-roam-plugins/shared/README.md",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/shared/README.md",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "design",
+  "path": "sources/catalogue-design.md",
+  "label": "pi-roam-plugins/DESIGN.md",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/DESIGN.md",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "signin",
+  "path": "sources/sign-in-readme.md",
+  "label": "plugins/sign-in/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/sign-in/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "pubaddr",
+  "path": "sources/public-address-readme.md",
+  "label": "plugins/public-address/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/public-address/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "auth",
+  "path": "sources/auth-readme.md",
+  "label": "plugins/auth/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/auth/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "radius",
+  "path": "sources/radius-readme.md",
+  "label": "plugins/radius/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/radius/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "hostbridge",
+  "path": "sources/host-bridge-readme.md",
+  "label": "plugins/host-bridge/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/host-bridge/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "providers",
+  "path": "sources/providers-readme.md",
+  "label": "plugins/providers/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/providers/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "control",
+  "path": "sources/control-readme.md",
+  "label": "plugins/control/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/control/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "debug",
+  "path": "sources/debug-readme.md",
+  "label": "plugins/debug/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/debug/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "ssh",
+  "path": "sources/ssh-readme.md",
+  "label": "plugins/ssh/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/ssh/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "files",
+  "path": "sources/files-readme.md",
+  "label": "plugins/files/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/files/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "git",
+  "path": "sources/git-readme.md",
+  "label": "plugins/git/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/git/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "ports",
+  "path": "sources/ports-readme.md",
+  "label": "plugins/ports/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/ports/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "shellenv",
+  "path": "sources/shell-env-readme.md",
+  "label": "plugins/shell-env/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/shell-env/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "modeltools",
+  "path": "sources/model-tools-readme.md",
+  "label": "plugins/model-tools/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/model-tools/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "backup",
+  "path": "sources/backup-readme.md",
+  "label": "plugins/backup/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/backup/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "codingtools",
+  "path": "sources/tools-readme.md",
+  "label": "plugins/tools/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/tools/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "mentions",
+  "path": "sources/mentions-readme.md",
+  "label": "plugins/mentions/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/mentions/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "harnessreadme",
+  "path": "sources/harness-readme.md",
+  "label": "plugins/harness/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/harness/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "promptreadme",
+  "path": "sources/prompt-readme.md",
+  "label": "plugins/prompt/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/prompt/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "a2a",
+  "path": "sources/agent-to-agent-readme.md",
+  "label": "plugins/agent-to-agent/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/agent-to-agent/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "search",
+  "path": "sources/search-readme.md",
+  "label": "plugins/search/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/search/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "context",
+  "path": "sources/context-readme.md",
+  "label": "plugins/context/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/context/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "transcript",
+  "path": "sources/transcript-readme.md",
+  "label": "plugins/transcript/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/transcript/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "subagents",
+  "path": "sources/subagents-readme.md",
+  "label": "plugins/subagents/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/subagents/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "mddocs",
+  "path": "sources/markdown-documents-readme.md",
+  "label": "plugins/markdown-documents/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/markdown-documents/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "canvas",
+  "path": "sources/canvas-readme.md",
+  "label": "plugins/canvas/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/canvas/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "vcs",
+  "path": "sources/vcs-readme.md",
+  "label": "plugins/vcs/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/vcs/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "widgets",
+  "path": "sources/html-widgets-readme.md",
+  "label": "plugins/html-widgets/README.md",
+  "origin": "npm:@earendil-works/pi-roam@1.12.0 plugins/html-widgets/README.md",
+  "revision": "pi-roam 1.12.0"
+ },
+ {
+  "id": "pienv",
+  "path": "sources/pienv-readme.md",
+  "label": "@earendil-works/pi-env/README.md",
+  "origin": "npm:@earendil-works/pi-env@1.12.0 README.md",
+  "revision": "pi-env 1.12.0"
+ },
+ {
+  "id": "pienvproto",
+  "path": "sources/pienv-protocol.md",
+  "label": "@earendil-works/pi-env/docs/protocol.md",
+  "origin": "npm:@earendil-works/pi-env@1.12.0 docs/protocol.md",
+  "revision": "pi-env 1.12.0"
+ },
+ {
+  "id": "pienvagent",
+  "path": "sources/pienv-agent.md",
+  "label": "@earendil-works/pi-env/docs/agent.md",
+  "origin": "npm:@earendil-works/pi-env@1.12.0 docs/agent.md",
+  "revision": "pi-env 1.12.0"
+ },
+ {
+  "id": "pienvhttp",
+  "path": "sources/pienv-http.md",
+  "label": "@earendil-works/pi-env/docs/http.md",
+  "origin": "npm:@earendil-works/pi-env@1.12.0 docs/http.md",
+  "revision": "pi-env 1.12.0"
+ },
+ {
+  "id": "pienvsem",
+  "path": "sources/pienv-semantics.md",
+  "label": "@earendil-works/pi-env/docs/semantics.md",
+  "origin": "npm:@earendil-works/pi-env@1.12.0 docs/semantics.md",
+  "revision": "pi-env 1.12.0"
+ },
+ {
+  "id": "hydrareadme",
+  "path": "sources/hydra-readme.md",
+  "label": "plugins/hydra/README.md",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/hydra/README.md",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydraconn",
+  "path": "sources/hydra-connector.ts",
+  "label": "plugins/hydra/connector.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/hydra/connector.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydrabrk",
+  "path": "sources/hydra-broker.ts",
+  "label": "plugins/hydra/broker.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/hydra/broker.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydrawrk",
+  "path": "sources/hydra-worker.ts",
+  "label": "plugins/hydra/worker.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/hydra/worker.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "stewardreadme",
+  "path": "sources/steward-readme.md",
+  "label": "plugins/steward/README.md",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/steward/README.md",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "stewardwrk",
+  "path": "sources/steward-worker.ts",
+  "label": "plugins/steward/worker.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/steward/worker.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "usagereadme",
+  "path": "sources/usage-readme.md",
+  "label": "plugins/usage/README.md",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/usage/README.md",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "telemetryreadme",
+  "path": "sources/telemetry-readme.md",
+  "label": "plugins/telemetry/README.md",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/telemetry/README.md",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "planreadme",
+  "path": "sources/plan-readme.md",
+  "label": "plugins/plan/README.md",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/plan/README.md",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "planwrk",
+  "path": "sources/plan-worker.ts",
+  "label": "plugins/plan/worker.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/plan/worker.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "giteareadme",
+  "path": "sources/gitea-readme.md",
+  "label": "plugins/gitea/README.md",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/gitea/README.md",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "giteacomm",
+  "path": "sources/gitea-comments-server.ts",
+  "label": "plugins/gitea/comments-server.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/gitea/comments-server.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydracontract",
+  "path": "sources/hydra-contract.ts",
+  "label": "plugins/hydra/contract.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/hydra/contract.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydrasrv",
+  "path": "sources/hydra-server.ts",
+  "label": "plugins/hydra/server.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/hydra/server.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydragrants",
+  "path": "sources/hydra-grants.ts",
+  "label": "plugins/hydra/grants.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/hydra/grants.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydrainvite",
+  "path": "sources/hydra-invite.ts",
+  "label": "plugins/hydra/invite.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/hydra/invite.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydrasup",
+  "path": "sources/hydra-supervisor.ts",
+  "label": "plugins/hydra/supervisor.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/hydra/supervisor.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydrametrics",
+  "path": "sources/hydra-metrics-server.ts",
+  "label": "plugins/hydra/metrics.server.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/hydra/metrics.server.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydraprov",
+  "path": "sources/hydra-provision-server.ts",
+  "label": "plugins/hydra/provision.server.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/hydra/provision.server.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydrahoff",
+  "path": "sources/hydra-handoff-server.ts",
+  "label": "plugins/hydra/handoff.server.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/hydra/handoff.server.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydratrans",
+  "path": "sources/hydra-transport.ts",
+  "label": "plugins/hydra/transport.ts",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/plugins/hydra/transport.ts",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydratools",
+  "path": "sources/hydra-tools-readme.md",
+  "label": "tools/hydra/README.md",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/tools/hydra/README.md",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydrarunenv",
+  "path": "sources/hydra-run-env.sh",
+  "label": "tools/hydra/run-env",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/tools/hydra/run-env",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydrasvc",
+  "path": "sources/hydra-service.unit",
+  "label": "tools/hydra/pi-hydra.service",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/tools/hydra/pi-hydra.service",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydrasock",
+  "path": "sources/hydra-env-socket.unit",
+  "label": "tools/hydra/pi-hydra-env.socket",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/tools/hydra/pi-hydra-env.socket",
+  "revision": "rcarmo/pi-roam-plugins"
+ },
+ {
+  "id": "hydraenvsvc",
+  "path": "sources/hydra-env-service.unit",
+  "label": "tools/hydra/pi-hydra-env@.service",
+  "origin": "https://github.com/rcarmo/pi-roam-plugins/blob/main/tools/hydra/pi-hydra-env@.service",
+  "revision": "rcarmo/pi-roam-plugins"
+ }
+]

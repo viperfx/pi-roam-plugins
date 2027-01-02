@@ -1,0 +1,437 @@
+{
+  "id": "fig-authority-scene",
+  "title": "Reference admission and hold state machine",
+  "description": "Upper panels compare person and session-agent admission on the same project thing. Lower panel shows the Chord reference-hold state machine across initial admission, link-drop re-holding and revocation, above a table of built-in tick rules.",
+  "width": 960,
+  "height": 856,
+  "panels": [
+    {
+      "x": 24,
+      "y": 32,
+      "w": 912,
+      "h": 170,
+      "title": "Person opening a thing at its home workspace"
+    },
+    {
+      "x": 24,
+      "y": 218,
+      "w": 912,
+      "h": 170,
+      "title": "Session agents reaching the same thing from a child session"
+    },
+    {
+      "x": 24,
+      "y": 404,
+      "w": 912,
+      "h": 190,
+      "title": "Chord reference & hold state machine"
+    }
+  ],
+  "labels": [
+    {
+      "x": 24,
+      "y": 620,
+      "text": "Built-in tick scoping · party filter and child-workspace evaluation",
+      "caps": true
+    }
+  ],
+  "tables": [
+    {
+      "x": 24,
+      "y": 636,
+      "width": 912,
+      "columns": [
+        {
+          "title": "Kind / interface",
+          "width": 204,
+          "mono": true
+        },
+        {
+          "title": "People ticks",
+          "width": 176
+        },
+        {
+          "title": "Agent ticks",
+          "width": 184
+        },
+        {
+          "title": "Architectural effect",
+          "width": 348
+        }
+      ],
+      "rows": [
+        [
+          "pi.environments.*",
+          "See, Use (here)",
+          "Work (Viewer)",
+          "Project Editor opens shells here"
+        ],
+        [
+          "pi.providers.*",
+          "Config, Sign in",
+          "Use (Viewer)",
+          "Worker calls models; keys stay out"
+        ],
+        [
+          "pi.sessions.agent",
+          "Read, Send, Stop",
+          "Read, Config, Spawn",
+          "Human Send/Stop split from A2A"
+        ],
+        [
+          "AgentTools",
+          "Read, Configure",
+          "Read, Use",
+          "Agents cannot enable off switches"
+        ]
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "au-p-role",
+      "x": 36,
+      "y": 80,
+      "w": 204,
+      "h": 105,
+      "title": "Project Editor",
+      "lines": [
+        "person at Project",
+        "home of thing"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "au-p-rung",
+      "x": 264,
+      "y": 80,
+      "w": 204,
+      "h": 105,
+      "title": "Effective rung",
+      "lines": [
+        "Editor at home",
+        "workspace"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "au-p-ticks",
+      "x": 492,
+      "y": 80,
+      "w": 204,
+      "h": 105,
+      "title": "Granted ticks",
+      "lines": [
+        "read · write",
+        "configure"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "au-p-ref",
+      "x": 720,
+      "y": 80,
+      "w": 204,
+      "h": 105,
+      "title": "Person reference",
+      "lines": [
+        "all methods live",
+        "on held object"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "au-a-role",
+      "x": 36,
+      "y": 266,
+      "w": 204,
+      "h": 105,
+      "title": "Session agent:S",
+      "lines": [
+        "Editor in Session",
+        "reaches ancestor"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "au-a-rung",
+      "x": 264,
+      "y": 266,
+      "w": 204,
+      "h": 105,
+      "title": "Effective rung",
+      "lines": [
+        "capped at",
+        "Participant"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "au-a-ticks",
+      "x": 492,
+      "y": 266,
+      "w": 204,
+      "h": 105,
+      "title": "Granted ticks",
+      "lines": [
+        "read · write",
+        "no configure"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "au-a-ref",
+      "x": 720,
+      "y": 266,
+      "w": 204,
+      "h": 105,
+      "title": "Worker reference",
+      "lines": [
+        "configure omitted",
+        "by Chord"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "au-s-open",
+      "x": 36,
+      "y": 454,
+      "w": 204,
+      "h": 105,
+      "title": "1 · Opening",
+      "lines": [
+        "query World",
+        "view waits"
+      ],
+      "role": "neutral"
+    },
+    {
+      "id": "au-s-ready",
+      "x": 264,
+      "y": 454,
+      "w": 204,
+      "h": 105,
+      "title": "2 · Ready hold",
+      "lines": [
+        "live snapshot",
+        "calls active"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "au-s-rehold",
+      "x": 492,
+      "y": 454,
+      "w": 204,
+      "h": 105,
+      "title": "3 · Re-holding",
+      "lines": [
+        "link reconnect",
+        "keeps snapshot"
+      ],
+      "role": "effect"
+    },
+    {
+      "id": "au-s-lost",
+      "x": 720,
+      "y": 454,
+      "w": 204,
+      "h": 105,
+      "title": "4 · Denied / Gone",
+      "lines": [
+        "role cut or gone",
+        "calls reject"
+      ],
+      "role": "error"
+    }
+  ],
+  "edges": [
+    {
+      "id": "au-p-e0",
+      "points": [
+        [
+          240,
+          132
+        ],
+        [
+          264,
+          132
+        ]
+      ],
+      "kind": "flow",
+      "from": "au-p-role",
+      "to": "au-p-rung"
+    },
+    {
+      "id": "au-p-e1",
+      "points": [
+        [
+          468,
+          132
+        ],
+        [
+          492,
+          132
+        ]
+      ],
+      "kind": "flow",
+      "from": "au-p-rung",
+      "to": "au-p-ticks"
+    },
+    {
+      "id": "au-p-e2",
+      "points": [
+        [
+          696,
+          132
+        ],
+        [
+          720,
+          132
+        ]
+      ],
+      "kind": "flow",
+      "from": "au-p-ticks",
+      "to": "au-p-ref"
+    },
+    {
+      "id": "au-a-e0",
+      "points": [
+        [
+          240,
+          318
+        ],
+        [
+          264,
+          318
+        ]
+      ],
+      "kind": "flow",
+      "from": "au-a-role",
+      "to": "au-a-rung"
+    },
+    {
+      "id": "au-a-e1",
+      "points": [
+        [
+          468,
+          318
+        ],
+        [
+          492,
+          318
+        ]
+      ],
+      "kind": "flow",
+      "from": "au-a-rung",
+      "to": "au-a-ticks"
+    },
+    {
+      "id": "au-a-e2",
+      "points": [
+        [
+          696,
+          318
+        ],
+        [
+          720,
+          318
+        ]
+      ],
+      "kind": "flow",
+      "from": "au-a-ticks",
+      "to": "au-a-ref"
+    },
+    {
+      "id": "au-s-e1",
+      "points": [
+        [
+          240,
+          506
+        ],
+        [
+          264,
+          506
+        ]
+      ],
+      "kind": "flow",
+      "from": "au-s-open",
+      "to": "au-s-ready"
+    },
+    {
+      "id": "au-s-e2",
+      "points": [
+        [
+          468,
+          492
+        ],
+        [
+          492,
+          492
+        ]
+      ],
+      "kind": "optional",
+      "from": "au-s-ready",
+      "to": "au-s-rehold"
+    },
+    {
+      "id": "au-s-e3",
+      "points": [
+        [
+          492,
+          524
+        ],
+        [
+          468,
+          524
+        ]
+      ],
+      "kind": "flow",
+      "from": "au-s-rehold",
+      "to": "au-s-ready"
+    },
+    {
+      "id": "au-s-e4",
+      "points": [
+        [
+          696,
+          506
+        ],
+        [
+          720,
+          506
+        ]
+      ],
+      "kind": "error",
+      "from": "au-s-rehold",
+      "to": "au-s-lost"
+    },
+    {
+      "id": "au-s-e5",
+      "points": [
+        [
+          138,
+          559
+        ],
+        [
+          138,
+          577
+        ],
+        [
+          822,
+          577
+        ],
+        [
+          822,
+          559
+        ]
+      ],
+      "kind": "error",
+      "from": "au-s-open",
+      "to": "au-s-lost"
+    }
+  ],
+  "notes": [
+    "Missing-role tool calls return ROLE_FIX naming ask_elevation; revoked holds retain their last read snapshot."
+  ]
+}

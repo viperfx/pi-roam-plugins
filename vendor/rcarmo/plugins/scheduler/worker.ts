@@ -307,7 +307,8 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 							command,
 							{
 								cwd: cwd?.trim() || loc.folder,
-								timeout: timeoutSec * 1_000,
+								// The environment counts seconds, not milliseconds.
+								timeout: timeoutSec,
 								onOutput: (chunk) => {
 									captured += chunk;
 									if (captured.length > MAX_OUTPUT_SUMMARY)

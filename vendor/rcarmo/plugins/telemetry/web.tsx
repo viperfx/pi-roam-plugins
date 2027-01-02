@@ -1,8 +1,10 @@
 // Web facet for `rcarmo.telemetry`: provides `Your preferences -> Telemetry` for configuring
-// remote Carbon TCP shipping and VictoriaMetrics / Graphite multi-instance queries in `rcarmo.usage`.
+// remote Carbon TCP shipping and VictoriaMetrics / Graphite multi-instance queries in
+// `rcarmo.usage`, plus the owner-only Hardware meters session pane. Holding the pane open is the
+// demand signal only while it is visible to an owner.
 
 import { Button, Field, Input, Stack } from "@earendil-works/elanor-react";
-import { type Context, defineFacet, Translations } from "@earendil-works/pi-roam/v1";
+import { type Context, contribute, defineFacet, type SessionId, Translations } from "@earendil-works/pi-roam/v1";
 import {
 	CheckRow,
 	type Command,
@@ -17,26 +19,42 @@ import {
 	SettingsIcon,
 	useAction,
 	useCommand,
+	useEvents,
 	useHeld,
 	useMe,
 	useMessages,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
 import { MeModalRoute } from "@earendil-works/pi-roam/v1/web/chrome";
+import { useSessionTabs } from "@earendil-works/pi-roam/v1/web/coding";
 import { openModalRoute } from "@earendil-works/pi-roam/v1/web/kit";
+import { usePaneShown } from "@earendil-works/pi-roam/v1/web/layout";
 import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import {
+	type SessionPart,
+	SessionParts,
+	type SideCommandsProps,
+	sidePart,
+} from "@earendil-works/pi-roam/v1/web/transcript";
+import { type FormEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { LoadingStatus } from "../../shared/loading-status/loading-status.tsx";
+import { closableSidePaneIds } from "../../shared/pane-close/pane-close.ts";
+import { sparklinePath } from "../../shared/sparkline/path.ts";
 import {
 	DEFAULT_CARBON_PORT,
 	DEFAULT_INTERVAL_MINUTES,
 	DEFAULT_METRIC_PREFIX,
 	DEFAULT_QUERY_PORT,
+	HARDWARE_SAMPLE_INTERVAL_MS,
+	type HardwareSnapshot,
 	TelemetryAdmin,
 	type TelemetryConfig,
+	TelemetryHardware,
+	TelemetryPaneClose,
 	type TelemetryStatus,
 	telemetryMetricPrefix,
 } from "./contract.ts";
+import { HardwarePaneToken } from "./contract.web.ts";
 import { TelemetryIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import { telemetryPlugin } from "./plugin.ts";
@@ -45,6 +63,8 @@ import styles from "./telemetry.module.css";
 export { TelemetryIcon } from "./icon.tsx";
 
 const STATUS_READ = ["status"] as const;
+const SNAPSHOT_READ = ["snapshot"] as const;
+const CLOSE_READ = [] as const;
 const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
 const intFmt = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 
@@ -54,18 +74,47 @@ export const OpenTelemetryCommand: Command = {
 	icon: SettingsIcon,
 };
 
+export const OpenHardwareCommand: Command = {
+	id: telemetryPlugin.id("open-pane"),
+	title: messages.message("commandOpenHardware"),
+	icon: TelemetryIcon,
+};
+
 function formatBytes(bytes: number): string {
 	if (bytes < 1024) return `${intFmt.format(bytes)} B`;
 	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
 	return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
 }
 
-export default defineFacet((_host, self) => {
+function HardwareSessionCommands({ open }: SideCommandsProps<undefined>) {
+	useCommand(OpenHardwareCommand, () => open());
+	return null;
+}
+
+const HARDWARE_PARTS: readonly SessionPart[] = [
+	sidePart({
+		token: HardwarePaneToken,
+		title: messages.message("paneTitle"),
+		icon: TelemetryIcon,
+		component: HardwarePane,
+		tabName: HardwarePaneCloseWatcher,
+		route: { parse: () => ({ value: undefined, inner: [] }), format: () => [] },
+		opens: "menu",
+		commands: HardwareSessionCommands,
+	}),
+];
+
+export default defineFacet((host, self) => {
 	self.contribute(Translations, messages.translations);
+
+	contribute(host, telemetryPlugin.id("session-parts"), (contribSelf) => {
+		contribSelf.contribute(SessionParts, HARDWARE_PARTS);
+	});
 
 	const TelemetryPageHold = () => <TelemetryCommandFollower />;
 	pageHold(self, TelemetryPageHold);
 	command(self, OpenTelemetryCommand);
+	command(self, OpenHardwareCommand);
 
 	preferenceSection(self, {
 		name: "telemetry",
@@ -449,5 +498,258 @@ function TelemetryPreferenceForm({
 				/>
 			) : null}
 		</>
+	);
+}
+
+// --- Hardware meters pane -------------------------------------------------------------------
+// The reporter can run in a background tab. It holds only the session close event.
+
+function HardwarePaneCloseWatcher({ session }: { readonly session: SessionId }) {
+	const tabs = useSessionTabs();
+	const hold = useHeld(TelemetryPaneClose, tabs ? { session } : undefined, CLOSE_READ);
+	const read = hold.kind === "ready" ? hold.held.can.read : undefined;
+	useEvents(read?.requested, () => {
+		if (!tabs) return;
+		const ids = closableSidePaneIds(tabs.views, HardwarePaneToken.part);
+		if (ids.length > 0) tabs.close(ids);
+	});
+	return null;
+}
+
+function formatGiB(bytes: number): string {
+	return `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
+}
+
+function formatRate(bytesPerSec: number): string {
+	if (bytesPerSec < 1024) return `${bytesPerSec.toFixed(0)} B/s`;
+	if (bytesPerSec < 1024 * 1024) return `${(bytesPerSec / 1024).toFixed(1)} KiB/s`;
+	return `${(bytesPerSec / (1024 * 1024)).toFixed(2)} MiB/s`;
+}
+
+function MeterHistory({
+	values,
+	secondary,
+	times,
+	max = 100,
+}: {
+	readonly values: readonly (number | null)[];
+	readonly secondary?: readonly (number | null)[];
+	readonly times: readonly number[];
+	readonly max?: number;
+}) {
+	const bounds = { min: 0, max, times, step: HARDWARE_SAMPLE_INTERVAL_MS };
+	const first = sparklinePath(values, 100, 24, bounds);
+	const second = secondary ? sparklinePath(secondary, 100, 24, bounds) : "";
+	if (!first && !second) return null;
+	return (
+		<svg aria-hidden="true" className={styles.sparkline} preserveAspectRatio="none" viewBox="0 0 100 24">
+			{first ? (
+				<path d={first} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+			) : null}
+			{second ? (
+				<path
+					d={second}
+					fill="none"
+					stroke="currentColor"
+					strokeDasharray="3 2"
+					strokeWidth="1.5"
+					vectorEffect="non-scaling-stroke"
+				/>
+			) : null}
+		</svg>
+	);
+}
+
+function MeterReading({ label, valueText }: { readonly label: string; readonly valueText: string }) {
+	return (
+		<dl className={styles.meterHead}>
+			<dt className={styles.label}>{label}</dt>
+			<dd className={styles.meterValue}>{valueText}</dd>
+		</dl>
+	);
+}
+
+function MeterBar({
+	label,
+	percent,
+	valueText,
+	history,
+}: {
+	readonly label: string;
+	readonly percent: number | null;
+	readonly valueText: string;
+	readonly history?: { readonly values: readonly (number | null)[]; readonly times: readonly number[] };
+}) {
+	return (
+		<div className={styles.meter} data-telemetry-meter={label}>
+			<MeterReading label={label} valueText={valueText} />
+			{history ? <MeterHistory {...history} /> : null}
+			{percent === null ? null : (
+				<meter aria-label={label} className={styles.bar} max={100} min={0} value={percent} />
+			)}
+		</div>
+	);
+}
+
+function NetworkMeter({
+	iface,
+	history,
+	label,
+	times,
+}: {
+	readonly iface: HardwareSnapshot["network"][number];
+	readonly history: HardwareSnapshot["history"];
+	readonly label: string;
+	readonly times: readonly number[];
+}) {
+	const { t } = useMessages(messages);
+	const series = history.map((point) => point.network.find((entry) => entry.name === iface.name));
+	const rx = series.map((entry) => entry?.rxBytesPerSec ?? null);
+	const tx = series.map((entry) => entry?.txBytesPerSec ?? null);
+	const rateText = (rate: number | null) => (rate === null ? t("sensorUnavailable") : formatRate(rate));
+	return (
+		<div className={styles.meter} data-telemetry-meter={label}>
+			<MeterReading
+				label={label}
+				valueText={t("networkReadout", rateText(iface.rxBytesPerSec), rateText(iface.txBytesPerSec))}
+			/>
+			<MeterHistory
+				max={Math.max(1024, ...rx.map((v) => v ?? 0), ...tx.map((v) => v ?? 0))}
+				secondary={tx}
+				times={times}
+				values={rx}
+			/>
+		</div>
+	);
+}
+
+function watchPageVisibility(update: () => void) {
+	document.addEventListener("visibilitychange", update);
+	return () => document.removeEventListener("visibilitychange", update);
+}
+
+const pageVisible = () => document.visibilityState === "visible";
+
+export function HardwarePane() {
+	const { t } = useMessages(messages);
+	const me = useMe();
+	const isOwner = me?.kind === "person" && me.owner;
+	const paneShown = usePaneShown();
+	const visible = useSyncExternalStore(watchPageVisibility, pageVisible);
+	const active = paneShown && visible;
+	const hold = useHeld(TelemetryHardware, active && isOwner ? {} : undefined, SNAPSHOT_READ);
+
+	if (!active) return null;
+
+	if (!isOwner || hold.kind === "unavailable") {
+		return (
+			<div className={styles.pane} data-telemetry-hardware="readonly">
+				<RowNote>{t("hardwareOwnerOnly")}</RowNote>
+			</div>
+		);
+	}
+	const snapshot = hold.kind === "ready" ? hold.held.data.snapshot : null;
+	if (hold.kind === "loading" || (hold.kind === "ready" && snapshot === null)) {
+		return (
+			<div className={styles.pane} data-telemetry-hardware="loading">
+				<LoadingStatus label={t("hardwareLoading")} />
+			</div>
+		);
+	}
+	if (hold.kind === "failed") {
+		return (
+			<div className={styles.pane} data-telemetry-hardware="failed">
+				<ErrorLine text={hold.error} />
+			</div>
+		);
+	}
+	return snapshot === null ? null : <HardwareMeters snapshot={snapshot} />;
+}
+
+function HardwareMeters({ snapshot }: { readonly snapshot: HardwareSnapshot }) {
+	const { t } = useMessages(messages);
+	const percentText = (value: number | null) => (value === null ? t("warmingUp") : `${value.toFixed(0)}%`);
+	const times = snapshot.history.map((point) => Date.parse(point.at));
+	const pressureRows = snapshot.pressure
+		? ([
+				[t("pressureCpu"), snapshot.pressure.cpu],
+				[t("pressureMemory"), snapshot.pressure.memory],
+				[t("pressureIo"), snapshot.pressure.io],
+			] as const)
+		: [];
+	return (
+		<section aria-label={t("paneTitle")} className={styles.pane} data-telemetry-hardware="ready">
+			<RowHeading>{snapshot.machineLabel}</RowHeading>
+			<div className={styles.meterGrid}>
+				<MeterBar
+					label={t("cpuLabel")}
+					percent={snapshot.cpuPercent}
+					valueText={`${percentText(snapshot.cpuPercent)}${snapshot.load1 === null ? "" : ` · ${t("loadLabel")} ${snapshot.load1.toFixed(2)}`}`}
+					history={{ times, values: snapshot.history.map((point) => point.cpuPercent) }}
+				/>
+				<MeterBar
+					label={t("memoryLabel")}
+					percent={snapshot.memory.percent}
+					valueText={`${percentText(snapshot.memory.percent)} · ${formatGiB(snapshot.memory.usedBytes)} / ${formatGiB(snapshot.memory.totalBytes)}`}
+					history={{ times, values: snapshot.history.map((point) => point.memoryPercent) }}
+				/>
+				{snapshot.disks.map((disk) => (
+					<MeterBar
+						key={disk.mount}
+						label={`${t("diskLabel")} ${disk.mount}`}
+						percent={disk.percent}
+						valueText={`${percentText(disk.percent)} · ${formatGiB(disk.freeBytes)} ${t("freeLabel")}`}
+					/>
+				))}
+				{snapshot.accelerators.map((accel) => (
+					<MeterBar
+						key={accel.label}
+						label={accel.label}
+						percent={accel.percent}
+						valueText={
+							accel.kind === "npu"
+								? t("npuDetected")
+								: accel.percent === null
+									? t("sensorUnavailable")
+									: percentText(accel.percent)
+						}
+					/>
+				))}
+				{snapshot.network.map((iface) => (
+					<NetworkMeter
+						history={snapshot.history}
+						iface={iface}
+						key={iface.name}
+						label={`${t("networkLabel")} ${iface.name}`}
+						times={times}
+					/>
+				))}
+				{pressureRows.map(([label, reading]) => (
+					<MeterBar
+						key={label}
+						label={`${t("pressureLabel")} ${label}`}
+						percent={reading?.someAvg10 ?? null}
+						valueText={
+							reading === null
+								? t("sensorUnavailable")
+								: `${reading.someAvg10.toFixed(1)}% / ${reading.fullAvg10.toFixed(1)}%`
+						}
+					/>
+				))}
+				{snapshot.temperatures.map((temp) => (
+					<MeterBar
+						key={temp.label}
+						label={temp.label}
+						percent={null}
+						valueText={`${temp.celsius.toFixed(1)} °C`}
+					/>
+				))}
+			</div>
+			{snapshot.unavailable.length > 0 ? (
+				<RowNote data-telemetry-unavailable="">
+					{t("unavailableLabel")}: {snapshot.unavailable.join(", ")}
+				</RowNote>
+			) : null}
+		</section>
 	);
 }

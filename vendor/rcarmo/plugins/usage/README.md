@@ -1,14 +1,14 @@
 # Usage
 
-Open **Usage** in a session to compare token counts, estimated costs and prompt caching by provider and model. The local charts cover all sessions on this Pi.
+See which models used the most tokens and roughly what they cost, and whether prompt caching is saving you anything. The local charts cover all sessions on this Pi.
 
 [![Seven days of token usage across eight models. The table shows cache hits and estimated costs for each model.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/usage-tokens.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/usage-tokens.png)
 
 ## Compare models
 
-Choose **+ → Usage** in a session or run **Open usage pane** from `Cmd+K` / `Ctrl+K`. Select **7d** or **30d**. Each bar covers one UTC day. An asterisk marks today’s incomplete total. While a report updates, the pane keeps the previous charts in place. The toolbar shows progress when you request a refresh or an uncached scope or window. Usage panes share a report for the same scope and window for up to one minute or until the ledger changes. **Refresh usage charts** always asks for current data.
+Choose **+ → Usage** in a session or run **Open usage pane** from `Cmd+K` / `Ctrl+K`. Select **7d** or **30d**, then expand **Provider / model** for token counts, cache hit rates and estimated costs in US dollars. Each bar covers one UTC day. An asterisk marks today’s incomplete total. While a report updates, the pane keeps the previous charts in place. The toolbar shows progress when you request a refresh or an uncached scope or window. Usage panes share a report for the same scope and window for up to one minute or until the ledger changes. **Refresh usage charts** always asks for current data.
 
-Providers use different theme colours. Shades of the same colour distinguish models from one provider by varying OKLCH lightness. Hover over a bar segment to find its model in the legend. Hover over or focus a legend entry to highlight that model in the charts. Expand **Provider / model** for token counts, cache hit rates and estimated costs in US dollars. For account limits and prepaid balances, use **Subscriptions**.
+Providers use different theme colours. Shades of the same colour distinguish models from one provider by varying OKLCH lightness. Hover over a bar segment to find its model in the legend. Hover over or focus a legend entry to highlight that model in the charts. For account limits and prepaid balances, use **Subscriptions**.
 
 To hide the pane (`~side/rcarmo.usage.pane`) from session menus, clear **Enable usage pane** in **Your preferences → Usage**. This leaves local collection running.
 
@@ -37,6 +37,8 @@ Use the bubble on **Token usage**, **Prompt caching** or **Prompt-cache re-bill 
 ## Read a session report in Code Mode
 
 Use `rcarmo__usage__ledger__read` in the `rcarmo__usage` namespace for local totals and a breakdown by provider and model. Set `windowDays` to `7` or `30`. Pass `sessionOnly: true` for the calling session’s totals and re-bill events. Agents cannot request another session’s details.
+
+`rcarmo__usage__ledger__fleet({ windowDays: 7 })` reads anonymised **All instances** totals from the configured remote usage source. It omits instance names, model routes and individual events. It does not substitute local totals if the remote source is unavailable.
 
 Agents can also open and close the pane with `rcarmo__usage__pane__open` and `rcarmo__usage__pane__close`.
 
