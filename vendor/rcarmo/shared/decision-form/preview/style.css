@@ -1,0 +1,36 @@
+@import "../decision-form.module.css";
+.df {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+	gap: var(--semantic-dimension-space-gap-large, 20px);
+}
+.df > div {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small, 8px);
+	min-inline-size: 0;
+}
+.df-out {
+	white-space: pre-line;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	overflow-wrap: anywhere;
+}
+
+/* The gallery reads as a page. Do not nest the live pane’s capped scroller. */
+.df [data-decision-scroll] {
+	max-block-size: none;
+	overflow-y: visible;
+}
+
+.df textarea {
+	max-inline-size: 100%;
+	overflow-wrap: anywhere;
+}
+.df [data-df-words] {
+	inline-size: 100%;
+}
+.df [data-decision-say][hidden],
+.df [data-df-words][hidden] {
+	display: none;
+}

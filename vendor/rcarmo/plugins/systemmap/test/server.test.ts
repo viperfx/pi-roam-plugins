@@ -4,7 +4,7 @@ import { BACKGROUND_CONTEXT as ctx, until, withTicks } from "@earendil-works/pi-
 import { ids, kindServer } from "@earendil-works/pi-roam/v1/testing";
 import { PHOTO_MAP_SPEC } from "../../../shared/system-map/examples.ts";
 import { type Look, MapKind } from "../contract.ts";
-import { Views } from "../live.ts";
+import { MOTION_PER_SECOND, motionBudget, Views } from "../live.ts";
 import server from "../server.ts";
 
 const plugin = { name: "rcarmo.systemmap", root: `${import.meta.dirname}/..`, server };
@@ -17,6 +17,23 @@ const look: Look = {
 	cursor: { x: 50, y: 42 },
 	viewport: { x: 0, y: 0, w: 400, h: 500 },
 };
+
+it("shares the existing motion budget with previews, but always clears both", (t) => {
+	t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
+	const move = motionBudget();
+	const who = { kind: "agent" as const, session: ids.session("one") };
+	const other = { kind: "agent" as const, session: ids.session("two") };
+	const stage = { revision: 1, spec: PHOTO_MAP_SPEC };
+	for (let i = 0; i < MOTION_PER_SECOND - 1; i++) assert.ok(move({ who, stage }));
+	assert.ok(move({ who, at: { x: 1, y: 1 } }));
+	assert.equal(move({ who, stage }), false);
+	assert.equal(move({ who, at: { x: 2, y: 2 } }), false);
+	assert.ok(move({ who, stage: null }));
+	assert.ok(move({ who, at: null }));
+	assert.ok(move({ who: other, stage }));
+	t.mock.timers.tick(1_000);
+	assert.ok(move({ who, stage }));
+});
 
 it("separates live views by caller, drops stale guides and expires abandoned tabs", () => {
 	const by = { kind: "agent" as const, session: ids.session("one") };

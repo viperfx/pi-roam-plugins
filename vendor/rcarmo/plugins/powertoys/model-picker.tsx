@@ -64,10 +64,6 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { TransferPicker } from "../../shared/transfer-picker/transfer-picker.tsx";
-import { ModelAllowlistPreference, PowertoysModelCatalog } from "./contract.ts";
-import { PowertoysRecentProviders } from "./contract.web.ts";
-import { messages } from "./messages.ts";
 import {
 	addModelsToAllowlist,
 	filterProviderRowsForAllowlist,
@@ -86,7 +82,11 @@ import {
 	partitionAllowlistProviderRows,
 	rankedModels,
 	removeModelsFromAllowlist,
-} from "./model-allowlist.ts";
+} from "../../shared/model-allowlist/model-allowlist.ts";
+import { TransferPicker } from "../../shared/transfer-picker/transfer-picker.tsx";
+import { ModelAllowlistPreference, PowertoysModelCatalog } from "./contract.ts";
+import { PowertoysRecentProviders } from "./contract.web.ts";
+import { messages } from "./messages.ts";
 import styles from "./model-picker.module.css";
 import { readMountedSessionId } from "./title.ts";
 

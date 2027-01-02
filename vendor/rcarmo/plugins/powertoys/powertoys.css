@@ -276,22 +276,42 @@
 	margin-inline-end: auto;
 }
 
-/* Only paint the native location SVG’s path. The path uses the computer glyph’s view box,
-   so an unrecognised host icon keeps its own drawing, size, focus ring and hit area. */
-@supports (d: path("M0 0")) {
-	@media (forced-colors: none) {
-		[data-powertoys-hydra-glyph]
-			+ button:is([data-sessions-location], [data-sessions-where])
-			> svg[aria-hidden="true"][viewBox="0 -960 960 960"]
-			> path[d^="M48-144v-72h864v72H48Z"]:only-child {
-			d: path(
-				"M160 -700 V-580 L480 -400 L800 -580 V-700 M480 -700 V-260 M320 -260 H640 Q680 -260 680 -220 V-140 Q680 -100 640 -100 H320 Q280 -100 280 -140 V-220 Q280 -260 320 -260 Z M123 -780 H197 M443 -780 H517 M763 -780 H837"
-			);
-			fill: none;
-			stroke: currentColor;
-			stroke-width: 44;
-			stroke-linecap: round;
-			stroke-linejoin: round;
+/* Leave the native SVG intact. Only swap it when the registered component renders content. */
+[data-powertoys-machine-icon] {
+	display: none;
+	pointer-events: none;
+}
+
+@supports selector(svg:has(+ span)) {
+	@media not (forced-colors: active) {
+		button > svg[aria-hidden="true"]:has(+ [data-powertoys-machine-icon]:not(:empty)) {
+			display: none;
+		}
+
+		button > svg[aria-hidden="true"] + [data-powertoys-machine-icon]:not(:empty) {
+			display: grid;
+			place-items: center;
+			inline-size: var(--semantic-dimension-size-icon);
+			block-size: var(--semantic-dimension-size-icon);
+		}
+
+		[data-powertoys-machine-icon] > :is(svg, img) {
+			inline-size: 100%;
+			block-size: 100%;
 		}
 	}
+}
+
+/* The question reminder under the composer: a note and a link, no form. */
+[data-powertoys-question-reminder] {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small, 8px);
+	padding-inline: var(--semantic-dimension-space-padding-small, 6px);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+[data-powertoys-question-reminder] a {
+	color: var(--semantic-color-text-link);
 }

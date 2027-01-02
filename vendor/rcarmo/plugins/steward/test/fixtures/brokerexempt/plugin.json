@@ -1,0 +1,8 @@
+{
+	"name": "fixture.broker-exempt",
+	"title": "Broker exemption fixture",
+	"description": "Synthetic zero-model providers with native inheritance exemptions.",
+	"version": "0.1.0",
+	"default": "off",
+	"requires": ["pi.providers"]
+}

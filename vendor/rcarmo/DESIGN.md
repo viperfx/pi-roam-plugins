@@ -24,6 +24,13 @@ Use a session side pane for work beside a conversation. Use a workspace Thing fo
 
 A close request names a view, not its contents. Match the session, area and route. Leave dirty or saving drafts open. The [pane matrix](PANE-CAPABILITIES.md) lists each plugin’s tools and sharing limits.
 
+### Lay out the pane chrome
+
+- Omit the repeated plugin heading in a session `sidePart`; the host tab or phone strip names it. Keep the instance identity in a workspace Thing’s main view, using `TitleRow` where needed.
+- In a dashboard, tracker or monitor’s first row, place domain controls before Send to Agent, Refresh, Settings or Preferences, then the primary action. Keep per-card or per-row Send on its source. Use [RefreshAction](shared/resource-dashboard/README.md#refresh-a-reading) to show progress without replacing the focused button.
+- In a workspace-file pane, keep `WorkspacePathFinder` (path typeahead and Open) together in row 1 and put document actions in row 2. Thing and session-state editors and route-bound viewers do not need a file picker.
+- Put `ErrorLine` outside the action group so a failure does not replace or move its controls. Use the pane’s own width, not the browser’s, to wrap control groups. Verify at 390 px and at desktop widths in both schemes.
+
 ### Make state and ownership visible
 
 Keep a local draft apart from saved state. [Markdown source](shared/markdown-source/README.md) edits a draft. For live collaborative text, use Pi Roam’s `TextEditor` with `useCollabText`. When saving a revisioned draft, check the revision and keep the person’s edits if another viewer saved first.
@@ -40,7 +47,7 @@ Use [Send to Agent](shared/send-to-agent/README.md) beside the selection or in t
 
 ## Plugin controls and themes
 
-Use the host’s semantic tokens for text, surfaces, spacing and type. For example, use `var(--semantic-color-text-secondary)` for supporting text and `var(--semantic-dimension-space-gap-small)` between related controls. The catalogue’s palette and type scale belong to the website, not to plugin panes.
+Use the host’s semantic tokens for text, surfaces, spacing and type. For example, use `var(--semantic-color-text-secondary)` for supporting text and `var(--semantic-dimension-space-gap-small)` between related controls. Use `--semantic-font-family-ui` (Niphra Sans) for controls and `--semantic-font-family-code` (Niphra Mono) for paths and code. The catalogue’s palette and type scale belong to the website.
 
 Check narrow and wide panes in both schemes. Change the theme with a field in focus. The draft, selection and focus should survive the change. Check that charts and canvas drawings update too, and preserve the original colours of images and documents.
 
@@ -186,6 +193,7 @@ When implementing `plugins/<slug>/`:
 | #2 | `dream` | `rcarmo.dream` | `CORE` | `assets/icons/{light,dark}/dream.svg` | `"neurology"` |
 | #3 | `goals` | `rcarmo.goals` | `CORE` | `assets/icons/{light,dark}/goals.svg` | `"task_alt"` |
 | #24 | `plan` | `rcarmo.plan` | `CORE` | `assets/icons/{light,dark}/plan.svg` | `"view_agenda"` |
+| Shipped | `decisions` | `rcarmo.decisions` | `CORE` | `assets/icons/{light,dark}/decisions.svg` | `"how_to_vote"` |
 | #4 | `notify` | `rcarmo.notify` | `CORE` | `assets/icons/{light,dark}/notify.svg` | `"bolt"` |
 | #5 | `usage` | `rcarmo.usage` | `OBS` | `assets/icons/{light,dark}/usage.svg` | `"monitoring"` |
 | Shipped | `daisy` | `rcarmo.daisy` | `OBS` | `assets/icons/{light,dark}/daisy.svg` | `"folder_open"` |
@@ -200,12 +208,14 @@ When implementing `plugins/<slug>/`:
 | #156 | `mindmap` | `rcarmo.mindmap` | `STUDIO` | `assets/icons/{light,dark}/mindmap.svg` | `"call_split"` |
 | #10 | `images` | `rcarmo.images` | `STUDIO` | `assets/icons/{light,dark}/images.svg` | `"image"` |
 | Shipped | `themes` | `rcarmo.themes` | `STUDIO` | `assets/icons/{light,dark}/themes.svg` | `"visibility"` |
+| Shipped | `steward` | `rcarmo.steward` | `STUDIO` | `assets/icons/{light,dark}/steward.svg` | `"visibility_off"` |
 | Shipped | `powertoys` | `rcarmo.powertoys` | `STUDIO` | `assets/icons/{light,dark}/powertoys.svg` | `"build"` |
 | #67 | `viewer` | `rcarmo.viewer` | `STUDIO` | `assets/icons/{light,dark}/viewer.svg` | `"open_in_full"` |
 | #70 | `webterm` | `rcarmo.webterm` | `STUDIO` | `assets/icons/{light,dark}/webterm.svg` | `"terminal"` |
 | Shipped | `systemmap` | `rcarmo.systemmap` | `STUDIO` | `assets/icons/{light,dark}/systemmap.svg` | `"lan"` |
 | #11 | `proxmox` | `rcarmo.proxmox` | `INFRA` | `assets/icons/{light,dark}/proxmox.svg` | `"computer"` |
 | #12 | `portainer` | `rcarmo.portainer` | `INFRA` | `assets/icons/{light,dark}/portainer.svg` | `"layers"` |
+| — | `syncthing` | `rcarmo.syncthing` | `INFRA` | `assets/icons/{light,dark}/syncthing.svg` | `"folder"` |
 | #13 | `restic` | `rcarmo.restic` | `INFRA` | `assets/icons/{light,dark}/restic.svg` | `"archive"` |
 | #25 | `keepass` | `rcarmo.keepass` | `INFRA` | `assets/icons/{light,dark}/keepass.svg` | `"key"` |
 | #14 | `browser` | `rcarmo.browser` | `INFRA` | `assets/icons/{light,dark}/browser.svg` | `"public"` |
@@ -214,3 +224,4 @@ When implementing `plugins/<slug>/`:
 | #16 | `mail` | `rcarmo.mail` | `BRIDGE` | `assets/icons/{light,dark}/mail.svg` | `"inbox"` |
 | #17 | `astgrep` | `rcarmo.astgrep` | `DEV` | `assets/icons/{light,dark}/astgrep.svg` | `"search"` |
 | #18 | `autoresearch` | `rcarmo.autoresearch` | `LAB` | `assets/icons/{light,dark}/autoresearch.svg` | `"auto_awesome"` |
+| #488 | `elyx` | `rcarmo.elyx` | `STUDIO` | `assets/icons/{light,dark}/elyx.svg` | `"edit_square"` |

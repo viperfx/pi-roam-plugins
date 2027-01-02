@@ -2,6 +2,15 @@
  * Layout, search bar, window controls, handoff banner, and touch keybar styles for `rcarmo.webterm`.
  */
 
+.rcarmo-webterm-folder-error {
+	position: absolute;
+	inset-block-start: 100%;
+	inset-inline: 0;
+	padding: var(--semantic-dimension-space-padding-small);
+	background: var(--semantic-color-background-surface);
+	overflow-wrap: anywhere;
+}
+
 .rcarmo-webterm-root {
 	display: flex;
 	flex: 1 1 0;

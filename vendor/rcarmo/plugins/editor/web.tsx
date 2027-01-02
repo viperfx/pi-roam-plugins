@@ -5,18 +5,16 @@
 // `EditorService.readFile` + DOM reconstruction), highlights YAML frontmatter in `pi.files.text`
 // Source via `CSS.highlights`, and exposes `Your preferences -> Editor`.
 
+import {
+	DocumentViewPreferenceRow,
+	documentViewProvider,
+	registerDocumentViews,
+} from "../../shared/document-editor/registration.web.tsx";
+import { ThingEditorTabName } from "../../shared/thing-editor/picker.web.tsx";
+import { isThingSpot } from "../../shared/thing-editor/target.ts";
 import "./editor-host.css";
 import { SegmentedControl, Stack } from "@earendil-works/elanor-react";
-import {
-	BACKGROUND_CONTEXT,
-	contribute,
-	defineFacet,
-	lastName,
-	PI_WORKSPACE,
-	type SessionId,
-	Translations,
-	type WorkspaceId,
-} from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT, contribute, defineFacet, lastName, Translations } from "@earendil-works/pi-roam/v1";
 import { MyPreferences, readPreferenceValue } from "@earendil-works/pi-roam/v1/preferences";
 import {
 	CheckRow,
@@ -45,13 +43,16 @@ import {
 	type SessionPart,
 	SessionParts,
 	type SideCommandsProps,
+	type SideTabNameProps,
 	sidePart,
 } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { buildFrontmatterDomElement } from "../../shared/markdown-properties/frontmatter-dom.tsx";
 import { closableSidePaneIds } from "../../shared/pane-close/pane-close.ts";
 import { unprotectedSidePaneIds } from "../../shared/pane-close/protection.ts";
 import {
 	EDITOR_FILE_EXTENSIONS,
+	EditorCopilotPreference,
 	type EditorFontSize,
 	EditorFontSizePreference,
 	EditorLineWrapPreference,
@@ -61,21 +62,18 @@ import {
 	type EditorProseFont,
 	EditorProseFontPreference,
 	EditorService,
-	type EditorSpot,
 	type EditorTabSize,
 	EditorTabSizePreference,
 	EditorVimPreference,
 	EditorWhitespacePreference,
-	extractMachineFromAddress,
 	type FrontmatterTokenRole,
 	findHeadingElementByAnchor,
 	type ParsedFrontmatter,
 	parseMarkdownFrontmatter,
 	tokenizeFrontmatterSpans,
 } from "./contract.ts";
-import { EditorPane, editorPaneKey, editorPaneRoute } from "./contract.web.ts";
-import { EditorFileViewer, EditorSidePane } from "./editor-view.tsx";
-import { buildFrontmatterDomElement } from "./frontmatter-dom.tsx";
+import { EditorPane, type EditorPaneSpot, editorPaneKey, editorPaneRoute, filePaneTarget } from "./contract.web.ts";
+import { EditorDocumentEditor, EditorFileViewer, EditorSidePane } from "./editor-view.tsx";
 import { EditorIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import { editorPlugin } from "./plugin.ts";
@@ -89,11 +87,22 @@ const EMPTY_READ = [] as const;
 const CLOSE_READ = [] as const;
 const handledByArea = new WeakMap<object, { id: number; at: number }>();
 
-function matchesCloseTarget(piece: readonly string[], target: string): boolean {
-	return editorPaneRoute.parse(piece)?.value?.path === target;
+function matchesCloseTarget(
+	piece: readonly string[],
+	target: string | undefined,
+	document: string | undefined,
+): boolean {
+	const spot = editorPaneRoute.parse(piece)?.value;
+	return isThingSpot(spot) ? spot.thing === document : target !== undefined && spot?.path === target;
 }
 
-export function EditorPaneCloseWatcher({ session }: { readonly session: SessionId }) {
+export function EditorPaneCloseWatcher({
+	session,
+	value: spot,
+	onName,
+}: Pick<SideTabNameProps<EditorPaneSpot | undefined>, "session"> &
+	Partial<SideTabNameProps<EditorPaneSpot | undefined>>) {
+	const { t } = useMessages(messages);
 	const tabs = useSessionTabs();
 	const hold = useHeld(EditorPaneClose, tabs ? { session } : undefined, CLOSE_READ);
 	const read = hold.kind === "ready" ? hold.held.can.read : undefined;
@@ -103,11 +112,13 @@ export function EditorPaneCloseWatcher({ session }: { readonly session: SessionI
 		const handled = handledByArea.get(tabs.area);
 		if (handled?.id === value.id && handled.at === at) return;
 		handledByArea.set(tabs.area, { id: value.id, at });
-		const { target } = value;
+		const { target, document } = value;
 		const ids = closableSidePaneIds(
 			tabs.views,
 			EditorPane.part,
-			target === undefined ? undefined : (piece) => matchesCloseTarget(piece, target),
+			target === undefined && document === undefined
+				? undefined
+				: (piece) => matchesCloseTarget(piece, target, document),
 		);
 		const clean = unprotectedSidePaneIds(tabs.area, ids, EditorPane.part, (piece) => {
 			const parsed = editorPaneRoute.parse(piece);
@@ -115,7 +126,9 @@ export function EditorPaneCloseWatcher({ session }: { readonly session: SessionI
 		});
 		if (clean.length > 0) tabs.close(clean);
 	});
-	return null;
+	return onName && isThingSpot(spot) ? (
+		<ThingEditorTabName workspace={session} spot={spot} onName={onName} fallback={t("documentName")} />
+	) : null;
 }
 
 export const EDITOR_FILE_VIEWER: FileViewer = {
@@ -138,7 +151,7 @@ export const OpenEditorSettingsCommand: Command = {
 	icon: EditorIcon,
 };
 
-function EditorSessionCommands({ open }: SideCommandsProps<EditorSpot | undefined>) {
+function EditorSessionCommands({ open }: SideCommandsProps<EditorPaneSpot | undefined>) {
 	useCommand(OpenEditorPaneCommand, () => open(undefined));
 	return null;
 }
@@ -153,7 +166,7 @@ function makeEditorSidePart(inMenu: boolean): SessionPart {
 		route: editorPaneRoute,
 		tabs: "each",
 		keepMounted: true,
-		tabTitle: (spot) => (spot ? lastName(spot.path) || spot.path : undefined),
+		tabTitle: (spot) => (spot && !isThingSpot(spot) ? lastName(spot.path) || spot.path : undefined),
 
 		opens: inMenu ? "menu" : "open",
 		...(inMenu ? { commands: EditorSessionCommands } : {}),
@@ -165,6 +178,8 @@ const HIDDEN_PARTS: readonly SessionPart[] = [makeEditorSidePart(false)];
 
 export default defineFacet((host, self) => {
 	fileViewer(self, EDITOR_FILE_VIEWER);
+	const { contribute: contributeViews, Election } = registerDocumentViews("editor");
+	contribute(host, editorPlugin.id("document-views"), contributeViews);
 
 	let setMenuVisible: ((inMenu: boolean) => void) | undefined;
 	contribute(host, editorPlugin.id("session-parts"), (contribSelf) => {
@@ -173,7 +188,12 @@ export default defineFacet((host, self) => {
 		contribSelf.contribute(SessionParts, partsCell);
 	});
 
-	const Hold = () => <EditorHold onMenuChange={(inMenu) => setMenuVisible?.(inMenu)} />;
+	const Hold = () => (
+		<>
+			<Election />
+			<EditorHold onMenuChange={(inMenu) => setMenuVisible?.(inMenu)} />
+		</>
+	);
 
 	self.contribute(Translations, messages.translations);
 	pageHold(self, Hold);
@@ -183,7 +203,7 @@ export default defineFacet((host, self) => {
 		name: "editor",
 		title: messages.message("sectionTitle"),
 		icon: EditorIcon,
-		component: EditorPreferenceSection,
+		component: documentViewProvider(EditorPreferenceSection, "editor", EditorDocumentEditor),
 	});
 });
 
@@ -273,12 +293,8 @@ export function enhanceBuiltInMarkdownFrontmatter(doc: Document, client?: Editor
 
 		const sheet = container.closest<HTMLElement>("[data-files-file]");
 		const filePath = sheet?.dataset.filesFile;
-		const workspace =
-			(container.closest<HTMLElement>("[data-coding-session]")?.dataset.codingSession?.trim() as
-				| WorkspaceId
-				| undefined) ?? PI_WORKSPACE;
-		const machine = filePath ? extractMachineFromAddress(doc.location?.href ?? "", filePath) : undefined;
-		const cacheKey = filePath ? `${workspace}\0${machine ?? ""}\0${filePath}` : "";
+		const binding = filePath ? filePaneTarget(container, filePath) : undefined;
+		const cacheKey = binding ? `${binding.workspace}\0${binding.machine}\0${filePath}` : "";
 
 		// Use exact disk-parsed frontmatter if cached, else synchronous DOM-reconstructed YAML!
 		const exactCached = cacheKey ? diskFrontmatterCache.get(cacheKey) : undefined;
@@ -298,6 +314,7 @@ export function enhanceBuiltInMarkdownFrontmatter(doc: Document, client?: Editor
 		if (
 			client &&
 			filePath &&
+			binding &&
 			cacheKey &&
 			!diskFrontmatterCache.has(cacheKey) &&
 			!diskFrontmatterInFlight.has(cacheKey)
@@ -306,8 +323,7 @@ export function enhanceBuiltInMarkdownFrontmatter(doc: Document, client?: Editor
 			void client
 				.readFile(
 					{
-						workspace,
-						...(machine !== undefined ? { machine } : {}),
+						...binding,
 						path: filePath,
 					},
 					BACKGROUND_CONTEXT,
@@ -524,6 +540,7 @@ function EditorPreferenceSection() {
 	const { t } = useMessages(messages);
 	const [paneEnabled, setPaneEnabled] = usePreference(EditorPanePreference);
 	const [livePreview, setLivePreview] = usePreference(EditorLivePreviewPreference);
+	const [copilot, setCopilot] = usePreference(EditorCopilotPreference);
 	const [vimEnabled, setVimEnabled] = usePreference(EditorVimPreference);
 	const [fontSize, setFontSize] = usePreference(EditorFontSizePreference);
 	const [proseFont, setProseFont] = usePreference(EditorProseFontPreference);
@@ -549,6 +566,13 @@ function EditorPreferenceSection() {
 		>
 			<RowNote>{t("sectionLead")}</RowNote>
 			<RowList>
+				<DocumentViewPreferenceRow
+					label={t("documentViewLabel")}
+					auto={t("documentViewAuto")}
+					builtin={t("documentViewBuiltin")}
+					editor={t("documentViewEditor")}
+					flint={t("documentViewFlint")}
+				/>
 				<CheckRow
 					checked={paneEnabled}
 					data={{ "data-editor-pane-checkbox": "" }}
@@ -564,6 +588,14 @@ function EditorPreferenceSection() {
 					disabled={action.pending}
 					label={t("livePreviewLabel")}
 					onChange={(next) => void action.run((ctx) => setLivePreview(next, ctx))}
+				/>
+				<CheckRow
+					checked={copilot}
+					data={{ "data-editor-copilot-checkbox": "" }}
+					description={t("copilotDescription")}
+					disabled={action.pending}
+					label={t("copilotLabel")}
+					onChange={(next) => void action.run((ctx) => setCopilot(next, ctx))}
 				/>
 				<CheckRow
 					checked={vimEnabled}

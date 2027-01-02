@@ -1,0 +1,137 @@
+{
+  "id": "fig-strain-scene",
+  "title": "Failure effects, surviving state and recovery boundaries",
+  "description": "Top: four failure domains compare failure condition, immediate effect and surviving state: a QuickJS heap limit ends that script while its worker continues, a worker exit leaves the Durable worker store intact, a server crash leaves persisted lifecycle jobs for retry, and a 30-second pi-env link timeout ends active commands while detached holders retain the last 4 MiB of shell output. Bottom: recovery boundaries distinguish route re-admission, replay declarations, model-definition revisions and storage compatibility.",
+  "width": 960,
+  "height": 748,
+  "panels": [
+    {
+      "x": 24,
+      "y": 34,
+      "w": 912,
+      "h": 272,
+      "title": "Failure effects and surviving state across runtime domains"
+    },
+    {
+      "x": 24,
+      "y": 326,
+      "w": 912,
+      "h": 368,
+      "title": "Recovery boundaries · re-admission, replay declarations, revisions and storage"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "st-qjs",
+      "x": 36,
+      "y": 104,
+      "w": 208,
+      "h": 132,
+      "title": "QuickJS isolate",
+      "lines": [
+        "64 MiB heap limit",
+        "ends that script",
+        "worker stays live"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "st-wrk",
+      "x": 260,
+      "y": 104,
+      "w": 208,
+      "h": 132,
+      "title": "Session worker",
+      "lines": [
+        "idle exit or crash",
+        "Durable worker store",
+        "parked sleeps survive"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "st-srv",
+      "x": 484,
+      "y": 104,
+      "w": 208,
+      "h": 132,
+      "title": "Pi server",
+      "lines": [
+        "serial store writes",
+        "World & Secrets",
+        "retries lifecycle jobs"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "st-env",
+      "x": 708,
+      "y": 104,
+      "w": 216,
+      "h": 132,
+      "title": "Target pi-env",
+      "lines": [
+        "30 s link timeout",
+        "kept shell survives",
+        "last 4 MiB retained"
+      ],
+      "role": "effect"
+    },
+    {
+      "id": "st-chd",
+      "x": 36,
+      "y": 398,
+      "w": 428,
+      "h": 116,
+      "title": "Chord & shared-text fences",
+      "lines": [
+        "route re-admission waits for pong",
+        "expired membership: skip uncertain batches"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "st-dur",
+      "x": 496,
+      "y": 398,
+      "w": 428,
+      "h": 116,
+      "title": "Durable & pi-env replay boundary",
+      "lines": [
+        "replay: \"safe\" only (default: 5 interruptions)",
+        "lost pi-env calls fail without auto-retry"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "st-rev",
+      "x": 36,
+      "y": 546,
+      "w": 428,
+      "h": 116,
+      "title": "Revision & refresh serialisation",
+      "lines": [
+        "rejects stale model definitions",
+        "one refresh per provider at a time"
+      ],
+      "role": "value"
+    },
+    {
+      "id": "st-mig",
+      "x": 496,
+      "y": 546,
+      "w": 428,
+      "h": 116,
+      "title": "Contract and storage changes",
+      "lines": [
+        "provider accepts both versions",
+        "old backups need original keys"
+      ],
+      "role": "storage"
+    }
+  ],
+  "edges": [],
+  "notes": [
+    "Recovery preserves committed state; external operations with unknown outcomes require caller or owner reconciliation."
+  ]
+}

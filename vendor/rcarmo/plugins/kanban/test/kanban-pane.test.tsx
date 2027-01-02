@@ -28,6 +28,9 @@ import {
 } from "../../../shared/pane-close/test/tabs.tsx";
 import { sendStandIn } from "../../../shared/send-to-agent/test/stand-in.ts";
 import { fixturePage, type StandIn, standIn, standInValue } from "../../../shared/test/component.ts";
+import { handledKey } from "../../../shared/test/handled-key.ts";
+import { machineDirectoryStandIn } from "../../../shared/test/machines.ts";
+import { checkPaneChrome } from "../../../shared/test/pane-chrome.ts";
 import {
 	encodeKanbanShowSpot,
 	KanbanBoardFeed,
@@ -211,8 +214,9 @@ function StatefulTabbedKanban({ initialPiece }: { readonly initialPiece: readonl
 }
 
 it("edits, drags by card grip with before/after slot ordering, preserves focus & selection across real narrow/wide light/dark switches, saves and reopens UI", async () => {
+	const revisionFor = (save: number) => save.toString(16).padStart(64, "0");
 	let diskText = INITIAL_MARKDOWN;
-	let diskRevision = "1".repeat(64);
+	let diskRevision = revisionFor(0);
 	const savedWrites: Array<{ path: string; content: string; expectedRevision: string }> = [];
 	const openedSideCalls: Array<{ token: unknown; value: unknown }> = [];
 	const sentMessages: unknown[] = [];
@@ -234,6 +238,7 @@ it("edits, drags by card grip with before/after slot ordering, preserves focus &
 			builtIns: BUILT_INS,
 			facets: [{ name: "rcarmo.kanban", facet: kanbanWeb }],
 			serve: [
+				machineDirectoryStandIn(),
 				PI_KEYS,
 				OFFLINE_FEED,
 				sendStandIn(session, (call) => {
@@ -289,7 +294,7 @@ it("edits, drags by card grip with before/after slot ordering, preserves focus &
 										};
 									}
 									diskText = content;
-									diskRevision = "2".repeat(64);
+									diskRevision = revisionFor(savedWrites.length);
 									return {
 										ok: true,
 										path,
@@ -347,6 +352,20 @@ it("edits, drags by card grip with before/after slot ordering, preserves focus &
 	});
 	assert.equal(openedSideCalls[0]!.token, KanbanPane);
 	assert.deepEqual(openedSideCalls[0]!.value, { machine, path: LINKED_BOARD_PATH });
+
+	const boardBar = document.querySelector<HTMLElement>("[data-kanban-toolbar]")!;
+	const finder = document.querySelector("[data-workspace-finder-input]")!.closest("form")!;
+	assert.ok(finder.querySelector("[data-workspace-finder-open] button"));
+	assert.ok(finder.compareDocumentPosition(boardBar) & Node.DOCUMENT_POSITION_FOLLOWING);
+	const addLane = within(boardBar).getByRole("button", { name: "Add lane" });
+	await checkPaneChrome(page, boardBar, [
+		within(boardBar).getByRole("button", { name: "Board" }),
+		addLane,
+		within(boardBar).getByRole("button", { name: "Open sprint.kanban.md in Files" }),
+		within(boardBar).getByRole("button", { name: "Send to Agent" }),
+		within(boardBar).getByRole("button", { name: "Keyboard shortcuts" }),
+	]);
+	await setBrowserViewport(1040, 740);
 
 	// Open in Files opens FilePane for original Markdown source access.
 	const openFilesBtn = within(document.body).getByRole("button", { name: "Open sprint.kanban.md in Files" });
@@ -493,7 +512,7 @@ it("edits, drags by card grip with before/after slot ordering, preserves focus &
 	assert.equal(textarea.selectionEnd, 13);
 	assert.match(textarea.value, /Draft release checklist — updated in draft/);
 
-	// Apply inline edit, toggle completion, test missing & forbidden wiki links, and Save!
+	// Apply inline edit, toggle completion, test missing & forbidden wiki links, and autosave.
 	await page.user.click(within(document.body).getByRole("button", { name: "Apply" }));
 	await waitFor(() => {
 		assert.equal(document.querySelector("[data-kanban-card-textarea]") === null, true);
@@ -523,13 +542,16 @@ it("edits, drags by card grip with before/after slot ordering, preserves focus &
 		assert.match(document.body.textContent ?? "", /Outside this workspace's folders/);
 	});
 
-	const saveBtn = document.querySelector<HTMLButtonElement>("[data-kanban-save]")!;
-	assert.equal(saveBtn.disabled, false);
-	await page.user.click(saveBtn);
+	// Slow interactions can cross the debounce between board edits. Check the final save and every revision, not the number of idle windows.
 	await waitFor(() => {
-		assert.equal(savedWrites.length, 1);
+		assert.ok(savedWrites.at(-1)?.content.includes("Links [[missing-board]] and [[../private/restricted]]"));
 		assert.equal(document.querySelector('[data-kanban-status="saved"]') !== null, true);
 	});
+	assert.deepEqual(
+		savedWrites.map(({ expectedRevision }) => expectedRevision),
+		Array.from({ length: savedWrites.length }, (_, index) => revisionFor(index)),
+	);
+	assert.equal(new Set(savedWrites.map(({ content }) => content)).size, savedWrites.length);
 
 	// Send to Agent shares board path, counts and selected card summary
 	const sendTrigger = within(document.body).getByRole("button", { name: /Send to agent/i });
@@ -600,6 +622,7 @@ it("handles read-only access, revoked Use on save, unsupported Markdown, failed 
 			builtIns: BUILT_INS,
 			facets: [{ name: "rcarmo.kanban", facet: kanbanWeb }],
 			serve: [
+				machineDirectoryStandIn(),
 				PI_KEYS,
 				OFFLINE_FEED,
 				{
@@ -981,6 +1004,7 @@ it("verifies canonical route formatting, folder-change immunity, form contention
 			builtIns: BUILT_INS,
 			facets: [{ name: "rcarmo.kanban", facet: kanbanWeb }],
 			serve: [
+				machineDirectoryStandIn(),
 				PI_KEYS,
 				OFFLINE_FEED,
 				sendStandIn(session, (call) => {
@@ -1151,6 +1175,8 @@ it("verifies canonical route formatting, folder-change immunity, form contention
 		return el;
 	});
 	await page.user.type(cardATextarea, " — unsaved form text");
+	handledKey(cardATextarea);
+	assert.ok(document.activeElement === cardATextarea && cardATextarea.isConnected);
 
 	locationCell.set({ machine, folder: "/workspace/other-folder" as FolderPath });
 	await waitFor(() => {
@@ -1320,11 +1346,27 @@ it("verifies canonical route formatting, folder-change immunity, form contention
 
 	// 6. SendToAgent live source access guard: open preview while readable, revoke source access, click Send -> refused!
 	await page.user.click(within(document.body).getByRole("button", { name: /Send to agent/i }));
+	const preview = await within(document.body).findByRole("dialog", { name: /Send to agent/i });
 	await waitFor(() => {
-		assert.match(document.body.textContent ?? "", /Only Active Lane|Lanes: 1/);
+		assert.match(preview.querySelector("[data-pane-send-preview]")?.textContent ?? "", /Only Active Lane|Lanes: 1/);
+	});
+	const submitSendBtn = within(preview).getByRole<HTMLButtonElement>("button", { name: "Send" });
+	// The board already contains the lane name while the preview is still being positioned.
+	const sendPosition = () => {
+		const { x, y, width, height } = submitSendBtn.getBoundingClientRect();
+		assert.ok(
+			!submitSendBtn.disabled && submitSendBtn.contains(document.elementFromPoint(x + width / 2, y + height / 2)),
+		);
+		return [x, y, width, height];
+	};
+	await waitFor(async () => {
+		const position = sendPosition();
+		for (let frame = 0; frame < 2; frame++) {
+			await new Promise(requestAnimationFrame);
+			assert.deepEqual(sendPosition(), position);
+		}
 	});
 	allowResolve = false;
-	const submitSendBtn = within(document.body).getByRole("button", { name: "Send" });
 	await page.user.click(submitSendBtn);
 	await waitFor(() => {
 		assert.match(document.body.textContent ?? "", /The board changed or access was lost/);

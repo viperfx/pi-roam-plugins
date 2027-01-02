@@ -1,25 +1,41 @@
 import { IconButton, Tooltip } from "@earendil-works/elanor-react";
 import type { ComponentProps } from "react";
 
-/** Keep the hint and accessible name in sync, including when a section toggles. */
+export type DashboardActionData = { readonly [name: `data-${string}`]: string | number | boolean | undefined };
+
+/** Default the visual hint to the accessible name. */
 export function DashboardAction({
 	label,
+	tooltip = label,
+	data,
 	children,
 	...props
 }: Pick<
 	ComponentProps<typeof IconButton>,
-	"children" | "onClick" | "disabled" | "focusableWhenDisabled" | "aria-expanded" | "aria-controls" | "ref"
+	| "children"
+	| "className"
+	| "onClick"
+	| "disabled"
+	| "focusableWhenDisabled"
+	| "aria-busy"
+	| "aria-expanded"
+	| "aria-controls"
+	| "ref"
 > & {
 	label: string;
+	tooltip?: string;
+	data?: DashboardActionData;
 }) {
 	return (
 		<Tooltip.Root>
-			<Tooltip.Trigger render={<IconButton {...props} aria-label={label} density="compact" hierarchy="tertiary" />}>
+			<Tooltip.Trigger
+				render={<IconButton {...data} {...props} aria-label={label} density="compact" hierarchy="tertiary" />}
+			>
 				{children}
 			</Tooltip.Trigger>
 			<Tooltip.Portal>
 				<Tooltip.Positioner>
-					<Tooltip.Popup role="tooltip">{label}</Tooltip.Popup>
+					<Tooltip.Popup role="tooltip">{tooltip}</Tooltip.Popup>
 				</Tooltip.Positioner>
 			</Tooltip.Portal>
 		</Tooltip.Root>

@@ -1,0 +1,365 @@
+{
+  "id": "fig-ia-scene",
+  "title": "Data model and object architecture",
+  "description": "Workspace hierarchy (Global, Project, Session), polymorphic typing (Interface, Kind, Thing) and capability resolution (Party, Role rung, Admitted reference), paired with a summary table of storage and presentation layers.",
+  "width": 960,
+  "height": 760,
+  "panels": [
+    {
+      "x": 24,
+      "y": 36,
+      "w": 280,
+      "h": 438,
+      "title": "Places"
+    },
+    {
+      "x": 332,
+      "y": 36,
+      "w": 296,
+      "h": 438,
+      "title": "Types & things"
+    },
+    {
+      "x": 656,
+      "y": 36,
+      "w": 280,
+      "h": 438,
+      "title": "Authority"
+    }
+  ],
+  "labels": [
+    {
+      "x": 24,
+      "y": 504,
+      "text": "Architectural layers · presentation holds no authoritative state",
+      "caps": true
+    }
+  ],
+  "tables": [
+    {
+      "x": 24,
+      "y": 520,
+      "width": 912,
+      "columns": [
+        {
+          "title": "Layer",
+          "width": 132
+        },
+        {
+          "title": "Core abstraction",
+          "width": 256,
+          "mono": true
+        },
+        {
+          "title": "Cardinality & boundary invariant",
+          "width": 524
+        }
+      ],
+      "rows": [
+        [
+          "Hierarchy",
+          "Workspace (place)",
+          "Single rooted tree; sessions at leaves; stored apart from things"
+        ],
+        [
+          "Records",
+          "Thing · Kind · Interface",
+          "Single home workspace; visible downward unless hidden"
+        ],
+        [
+          "Admission",
+          "Party → Role → Tick",
+          "People assign rungs; World computes ticks; Chord strips methods"
+        ],
+        [
+          "Presentation",
+          "App · View · sidePart",
+          "Stateless projections over held references in web.tsx"
+        ]
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "ia-global",
+      "x": 44,
+      "y": 86,
+      "w": 240,
+      "h": 105,
+      "title": "Global (Root)",
+      "lines": [
+        "root workspace",
+        "visible everywhere"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "ia-project",
+      "x": 44,
+      "y": 214,
+      "w": 240,
+      "h": 105,
+      "title": "Project workspace",
+      "lines": [
+        "plugin workspace kind",
+        "holds child places"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "ia-session",
+      "x": 44,
+      "y": 342,
+      "w": 240,
+      "h": 105,
+      "title": "Session workspace",
+      "lines": [
+        "leaf workspace",
+        "fixed AgentKind"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "ia-iface",
+      "x": 356,
+      "y": 86,
+      "w": 248,
+      "h": 105,
+      "title": "Interface",
+      "lines": [
+        "polymorphic contract",
+        "Machine · ModelProvider"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "ia-kind",
+      "x": 356,
+      "y": 214,
+      "w": 248,
+      "h": 105,
+      "title": "Kind",
+      "lines": [
+        "schema, partial methods",
+        "ticks & creation rule"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "ia-thing",
+      "x": 356,
+      "y": 342,
+      "w": 248,
+      "h": 105,
+      "title": "Thing",
+      "lines": [
+        "single home workspace",
+        "content or configuration"
+      ],
+      "role": "value"
+    },
+    {
+      "id": "ia-party",
+      "x": 676,
+      "y": 86,
+      "w": 240,
+      "h": 105,
+      "title": "Party",
+      "lines": [
+        "person, group, or",
+        "session agents (agent:S)"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "ia-role",
+      "x": 676,
+      "y": 214,
+      "w": 240,
+      "h": 105,
+      "title": "Role rung",
+      "lines": [
+        "Viewer → Admin",
+        "or None to sever"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "ia-ref",
+      "x": 676,
+      "y": 342,
+      "w": 240,
+      "h": 105,
+      "title": "Admitted reference",
+      "lines": [
+        "exposes only members",
+        "granted by ticks"
+      ],
+      "role": "code"
+    }
+  ],
+  "edges": [
+    {
+      "id": "ia-e-gp",
+      "points": [
+        [
+          164,
+          191
+        ],
+        [
+          164,
+          214
+        ]
+      ],
+      "kind": "flow",
+      "from": "ia-global",
+      "to": "ia-project"
+    },
+    {
+      "id": "ia-e-ps",
+      "points": [
+        [
+          164,
+          319
+        ],
+        [
+          164,
+          342
+        ]
+      ],
+      "kind": "flow",
+      "from": "ia-project",
+      "to": "ia-session"
+    },
+    {
+      "id": "ia-e-ik",
+      "points": [
+        [
+          480,
+          191
+        ],
+        [
+          480,
+          214
+        ]
+      ],
+      "kind": "flow",
+      "from": "ia-iface",
+      "to": "ia-kind"
+    },
+    {
+      "id": "ia-e-kt",
+      "points": [
+        [
+          480,
+          319
+        ],
+        [
+          480,
+          342
+        ]
+      ],
+      "kind": "flow",
+      "from": "ia-kind",
+      "to": "ia-thing"
+    },
+    {
+      "id": "ia-e-pr",
+      "points": [
+        [
+          796,
+          191
+        ],
+        [
+          796,
+          214
+        ]
+      ],
+      "kind": "flow",
+      "from": "ia-party",
+      "to": "ia-role"
+    },
+    {
+      "id": "ia-e-rr",
+      "points": [
+        [
+          796,
+          319
+        ],
+        [
+          796,
+          342
+        ]
+      ],
+      "kind": "flow",
+      "from": "ia-role",
+      "to": "ia-ref"
+    },
+    {
+      "id": "ia-e-thing-place",
+      "points": [
+        [
+          356,
+          394
+        ],
+        [
+          284,
+          394
+        ]
+      ],
+      "kind": "flow",
+      "from": "ia-thing",
+      "to": "ia-session",
+      "label": {
+        "x": 320,
+        "y": 384,
+        "text": "home"
+      }
+    },
+    {
+      "id": "ia-e-kind-role",
+      "points": [
+        [
+          604,
+          266
+        ],
+        [
+          676,
+          266
+        ]
+      ],
+      "kind": "data",
+      "from": "ia-kind",
+      "to": "ia-role",
+      "label": {
+        "x": 640,
+        "y": 256,
+        "text": "ticks"
+      }
+    },
+    {
+      "id": "ia-e-ref-thing",
+      "points": [
+        [
+          676,
+          394
+        ],
+        [
+          604,
+          394
+        ]
+      ],
+      "kind": "optional",
+      "from": "ia-ref",
+      "to": "ia-thing",
+      "label": {
+        "x": 640,
+        "y": 384,
+        "text": "calls"
+      }
+    }
+  ],
+  "notes": [
+    "Solid: containment or call check. Dotted: kind declares ticks. Dashed: reference targets a thing."
+  ]
+}

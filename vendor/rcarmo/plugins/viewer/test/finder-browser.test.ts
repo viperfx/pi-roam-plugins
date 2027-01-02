@@ -139,6 +139,7 @@ it(
 			"crelt",
 			"style-mod",
 			"three",
+			"vscode-jsonrpc",
 			"w3c-keyname",
 		]) {
 			await cp(join(modules, name), join(root, "node_modules", name), { recursive: true, dereference: true });

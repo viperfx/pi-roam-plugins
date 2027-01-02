@@ -22,6 +22,7 @@
 		"contributors": [],
 		"owner": "rcarmo",
 		"tags": [
+			"experimental",
 			"restic",
 			"backup",
 			"snapshots",
@@ -31,5 +32,5 @@
 		]
 	},
 	"type": "module",
-	"version": "0.3.0"
+	"version": "0.4.2"
 }

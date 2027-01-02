@@ -1,0 +1,38 @@
+.viewport-compare {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 11.5rem), 1fr));
+	gap: var(--semantic-dimension-space-gap-medium);
+}
+.viewport-panel {
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+}
+.viewport-panel svg {
+	display: block;
+	inline-size: 100%;
+	block-size: auto;
+}
+.viewport-panel text {
+	fill: currentColor;
+	font-size: 11px;
+}
+.viewport-world-edge {
+	fill: var(--semantic-color-background-surface);
+	stroke: var(--semantic-color-border-secondary);
+}
+.viewport-world-node {
+	fill: var(--semantic-color-background-fill-secondary);
+	stroke: var(--semantic-color-border-edge);
+}
+.viewport-world-links {
+	fill: none;
+	stroke: var(--semantic-color-border-edge);
+}
+.viewport-panel [data-camera-window] {
+	fill: none;
+	stroke: var(--semantic-color-text-information);
+	stroke-dasharray: 4 3;
+	stroke-width: 1.6;
+	vector-effect: non-scaling-stroke;
+}

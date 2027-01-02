@@ -1,0 +1,27 @@
+name: Install frozen Bun workspace
+description: Restore package downloads only, then install from the pinned lock without scripts.
+runs:
+  using: composite
+  steps:
+    - name: Restore Bun package downloads
+      id: bun-downloads
+      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: ${{ runner.temp }}/bun-package-downloads
+        key: bun-downloads-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('BUN_VERSION', 'NODE_VERSION', 'bunfig.toml', 'bun.lock', 'package.json', 'plugins/*/package.json') }}
+    - name: Install from the frozen lock
+      shell: bash
+      env:
+        BUN_INSTALL_CACHE_DIR: ${{ runner.temp }}/bun-package-downloads
+        CACHE_HIT: ${{ steps.bun-downloads.outputs.cache-hit }}
+      run: |
+        set -euo pipefail
+        start=$SECONDS
+        bun install --frozen-lockfile --ignore-scripts
+        printf 'Bun download cache hit: %s; frozen install: %ss\n' "${CACHE_HIT:-false}" "$((SECONDS - start))" >> "$GITHUB_STEP_SUMMARY"
+    - name: Save Bun package downloads from trusted main
+      if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'rcarmo/pi-roam-plugins' && steps.bun-downloads.outputs.cache-hit != 'true'
+      uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: ${{ runner.temp }}/bun-package-downloads
+        key: ${{ steps.bun-downloads.outputs.cache-primary-key }}

@@ -13,7 +13,6 @@ import {
 	type MakeProps,
 	type MakeState,
 	NotAvailable,
-	RefreshIcon,
 	RowHeading,
 	RowList,
 	RowNote,
@@ -42,22 +41,23 @@ import { PaneReadCache, pendingOnly } from "../../shared/pane-read-cache/cache.t
 import { DashboardAction } from "../../shared/resource-dashboard/dashboard-action.tsx";
 import { refreshInterval } from "../../shared/resource-dashboard/refresh.ts";
 import { useDashboardRefresh } from "../../shared/resource-dashboard/refresh.web.ts";
+import { RefreshAction } from "../../shared/resource-dashboard/refresh-action.tsx";
 import resourceStyles from "../../shared/resource-dashboard/resource-dashboard.module.css";
 import { useDashboardSend } from "../../shared/resource-dashboard/resource-send.tsx";
 import { useDashboardLayout } from "../../shared/resource-dashboard/view-layout.web.ts";
+import { ConnectionPreferencesAction } from "../../shared/saved-connection/preferences.web.tsx";
+import { useStagedCredential } from "../../shared/saved-connection/staged-credential.web.ts";
 import type { SendTarget } from "../../shared/send-to-agent/send-to-agent.tsx";
 import { TargetPicker } from "../../shared/target-picker/target-picker.tsx";
 import {
 	type ClusterId,
 	ClusterKind,
 	extractProxmoxHostLabel,
-	extractProxmoxOrigin,
 	messages,
 	ProxmoxAutoRefreshPreference,
 	type ProxmoxClusterInput,
 	type ProxmoxClusterOverview,
 	type ProxmoxClusterSummary,
-	type ProxmoxConnectionTestResult,
 	ProxmoxDashboardPreference,
 	ProxmoxDefaultTimeframePreference,
 	ProxmoxDraft,
@@ -67,6 +67,8 @@ import {
 	tryNormalizeProxmoxBaseUrl,
 	validateProxmoxTokenId,
 } from "./contract.ts";
+import { GuestConsole } from "./guest-console.web.tsx";
+import { EnrolProxmoxGuest } from "./guest-machine.web.tsx";
 import { ProxmoxIcon } from "./icon.tsx";
 import { GuestMachineLink } from "./machine-link.web.tsx";
 import styles from "./proxmox.module.css";
@@ -124,23 +126,20 @@ export function ProxmoxClusterMake({ onState, blocked, prefill }: MakeProps<Prox
 	const { t } = useMessages(messages);
 	const draftHold = useHeld(ProxmoxDraft, {}, EMPTY_READ);
 	const draftClient = draftHold.kind === "ready" ? draftHold.held.plain : undefined;
-	const testAction = useAction();
+	const stageAction = useAction();
 
 	const [hostInput, setHostInput] = useState(prefill?.baseUrl ?? "");
 	const [tokenIdInput, setTokenIdInput] = useState(prefill?.tokenId ?? "");
 	const [secretInput, setSecretInput] = useState("");
-	const [allowInsecureTls, setAllowInsecureTls] = useState(prefill?.allowInsecureTls ?? false);
 	const [readOnly, setReadOnly] = useState(prefill?.readOnly ?? true);
 	const [allowDestructive, setAllowDestructive] = useState(prefill?.allowDestructive ?? false);
 
-	const [staged, setStaged] = useState<{
+	const staging = useStagedCredential<{
 		readonly handle: SecretHandle;
 		readonly tokenId: string;
 		readonly tokenHint: string;
-	} | null>(null);
-	const [testResult, setTestResult] = useState<ProxmoxConnectionTestResult | null>(null);
-	const [saveAnyway, setSaveAnyway] = useState(false);
-	const ticketRef = useRef(0);
+	}>();
+	const staged = staging.value;
 
 	const normalizedUrl = useMemo(() => tryNormalizeProxmoxBaseUrl(hostInput), [hostInput]);
 	const proposedName = useMemo(() => {
@@ -167,50 +166,27 @@ export function ProxmoxClusterMake({ onState, blocked, prefill }: MakeProps<Prox
 		}
 	}, [tokenIdInput, secretInput]);
 
-	const invalidateDraftTest = () => {
-		ticketRef.current += 1;
-		setStaged(null);
-		setTestResult(null);
-		setSaveAnyway(false);
-	};
-
-	const handleTestConnection = () => {
-		if (!draftClient || !normalizedUrl || !parsedCandidate?.secret) return;
-		const ticket = ++ticketRef.current;
-		setSaveAnyway(false);
-		void testAction.run(async (ctx) => {
-			const stagedRes = await draftClient.stageToken(
-				{
-					tokenId: parsedCandidate.tokenId,
-					secret: parsedCandidate.secret,
-				},
+	const stageCredential = () => {
+		if (!draftClient || !normalizedUrl || staged || !parsedCandidate?.secret) return;
+		const ticket = staging.begin();
+		void stageAction.run(async (ctx) => {
+			const { tokenHandle, tokenId, tokenHint } = await draftClient.stageToken(
+				{ tokenId: parsedCandidate.tokenId, secret: parsedCandidate.secret },
 				ctx,
 			);
-			if (ticket !== ticketRef.current) return;
-			setStaged({
-				handle: stagedRes.tokenHandle,
-				tokenId: stagedRes.tokenId,
-				tokenHint: stagedRes.tokenHint,
-			});
-			if (!tokenIdInput.trim()) {
-				setTokenIdInput(stagedRes.tokenId);
+			if (
+				staging.finish(ticket, { handle: tokenHandle, tokenId, tokenHint }, () => {
+					void draftClient.dropToken({ tokenHandle }, BACKGROUND_CONTEXT).catch(() => undefined);
+				})
+			) {
+				setSecretInput("");
+				if (!tokenIdInput.trim()) setTokenIdInput(tokenId);
 			}
-			const probe = await draftClient.testDraft(
-				{
-					baseUrl: normalizedUrl,
-					tokenId: stagedRes.tokenId,
-					allowInsecureTls,
-					tokenHandle: stagedRes.tokenHandle,
-				},
-				ctx,
-			);
-			if (ticket !== ticketRef.current) return;
-			setTestResult(probe);
 		});
 	};
 
 	useMakeState(onState, (): MakeState<ProxmoxClusterInput> => {
-		if (draftHold.kind === "loading" || testAction.pending) {
+		if (draftHold.kind === "loading" || stageAction.pending) {
 			return { kind: "waiting", name: proposedName };
 		}
 		if (!normalizedUrl) {
@@ -223,41 +199,38 @@ export function ProxmoxClusterMake({ onState, blocked, prefill }: MakeProps<Prox
 		if (!staged && !secretInput.trim()) {
 			return { kind: "missing", line: t("makeMissingSecret"), name: proposedName };
 		}
-		if (staged && (testResult?.ok === true || saveAnyway)) {
+		if (staged) {
 			return {
 				kind: "ready",
 				name: proposedName,
 				input: {
 					baseUrl: normalizedUrl,
 					tokenId: staged.tokenId,
-					allowInsecureTls,
 					readOnly,
 					allowDestructive,
 					tokenHandle: staged.handle,
 				},
 			};
 		}
-		return { kind: "missing", line: t("makeTestFirst"), name: proposedName };
+		return { kind: "missing", line: t("makeStageFirst"), name: proposedName };
 	}, [
 		draftHold.kind,
-		testAction.pending,
+		stageAction.pending,
 		normalizedUrl,
 		proposedName,
 		staged,
 		parsedCandidate,
 		secretInput,
-		testResult,
-		saveAnyway,
-		allowInsecureTls,
 		readOnly,
 		allowDestructive,
 		t,
 	]);
 
-	const busy = blocked || testAction.pending;
+	const busy = blocked || stageAction.pending;
 
 	return (
 		<div className={styles.settingsWrap} data-proxmox-make="">
+			<RowNote>{t("makeConnectionNext")}</RowNote>
 			<div className={styles.fieldGrid}>
 				<Field.Root disabled={busy}>
 					<Field.Label>{t("hostOrUrlLabel")}</Field.Label>
@@ -266,7 +239,7 @@ export function ProxmoxClusterMake({ onState, blocked, prefill }: MakeProps<Prox
 						data-proxmox-input="make-url"
 						onValueChange={(next) => {
 							setHostInput(next);
-							invalidateDraftTest();
+							staging.reset();
 						}}
 						placeholder={t("hostOrUrlPlaceholder")}
 						value={hostInput}
@@ -279,7 +252,7 @@ export function ProxmoxClusterMake({ onState, blocked, prefill }: MakeProps<Prox
 						data-proxmox-input="make-token-id"
 						onValueChange={(next) => {
 							setTokenIdInput(next);
-							invalidateDraftTest();
+							staging.reset();
 						}}
 						placeholder={t("tokenIdPlaceholder")}
 						value={tokenIdInput}
@@ -292,7 +265,7 @@ export function ProxmoxClusterMake({ onState, blocked, prefill }: MakeProps<Prox
 						data-proxmox-input="make-secret"
 						onValueChange={(next) => {
 							setSecretInput(next);
-							invalidateDraftTest();
+							staging.reset();
 						}}
 						placeholder={t("tokenSecretPlaceholder")}
 						type="password"
@@ -308,17 +281,6 @@ export function ProxmoxClusterMake({ onState, blocked, prefill }: MakeProps<Prox
 			) : null}
 
 			<RowList>
-				<CheckRow
-					checked={allowInsecureTls}
-					data={{ "data-proxmox-make-insecure-tls": "" }}
-					description={t("allowInsecureTlsDescription")}
-					disabled={busy}
-					label={t("allowInsecureTlsLabel")}
-					onChange={(next) => {
-						setAllowInsecureTls(next);
-						invalidateDraftTest();
-					}}
-				/>
 				<CheckRow
 					checked={readOnly}
 					data={{ "data-proxmox-make-readonly": "" }}
@@ -338,44 +300,19 @@ export function ProxmoxClusterMake({ onState, blocked, prefill }: MakeProps<Prox
 			</RowList>
 
 			<div className={styles.rowActions}>
-				{staged && testResult && !testResult.ok && !saveAnyway ? (
-					<span data-proxmox-save-anyway="" style={{ display: "contents" }}>
-						<Button
-							density="compact"
-							disabled={busy}
-							hierarchy="tertiary"
-							onClick={() => setSaveAnyway(true)}
-							type="button"
-						>
-							{t("saveAnywayButton")}
-						</Button>
-					</span>
-				) : null}
-				<span data-proxmox-make-test="" style={{ display: "contents" }}>
-					<Button
-						density="compact"
-						disabled={busy || !draftClient || !normalizedUrl || !parsedCandidate?.secret}
-						hierarchy="secondary"
-						onClick={handleTestConnection}
-						type="button"
-					>
-						{testAction.pending ? t("testingConnection") : t("testConnectionButton")}
-					</Button>
-				</span>
-			</div>
-
-			<ErrorLine text={testAction.error} />
-
-			{testResult ? (
-				<p
-					className={testResult.ok ? styles.noticeOk : styles.noticeErr}
-					data-proxmox-test-result={testResult.ok ? "ok" : "error"}
+				<Button
+					density="compact"
+					disabled={busy || !draftClient || !normalizedUrl || Boolean(staged) || !parsedCandidate?.secret}
+					hierarchy="secondary"
+					pending={stageAction.pending}
+					onClick={stageCredential}
+					type="button"
 				>
-					{testResult.ok
-						? `Connected (${testResult.latencyMs} ms)${testResult.pveVersion ? ` · PVE ${testResult.pveVersion}` : ""} · ${testResult.nodeCount} node${testResult.nodeCount === 1 ? "" : "s"} · ${testResult.guestCount} guest${testResult.guestCount === 1 ? "" : "s"}`
-						: `Connection test failed — ${testResult.error ?? "unreachable"}`}
-				</p>
-			) : null}
+					{t("stageCredentialButton")}
+				</Button>
+			</div>
+			{staged && <RowNote>{t("credentialStaged", staged.tokenHint)}</RowNote>}
+			<ErrorLine text={stageAction.error} />
 		</div>
 	);
 }
@@ -384,6 +321,8 @@ export function ProxmoxClusterMake({ onState, blocked, prefill }: MakeProps<Prox
 
 export function ProxmoxClusterSettings({
 	held,
+	workspace,
+	thing,
 	readOnly: viewReadOnly,
 }: ThingSettingsProps<typeof ClusterKind, typeof SUMMARY_READ>) {
 	const { t } = useMessages(messages);
@@ -398,11 +337,9 @@ export function ProxmoxClusterSettings({
 	const connAction = useAction(editing);
 	const tokenAction = useAction(editing);
 	const safetyAction = useAction(editing);
-	const testAction = useAction(editing);
 
 	const [baseUrlInput, setBaseUrlInput] = useState(config?.baseUrl ?? summary.baseUrlHost);
 	const [tokenIdInput, setTokenIdInput] = useState(config?.tokenId ?? summary.tokenId);
-	const [allowInsecureTls, setAllowInsecureTls] = useState(config?.allowInsecureTls ?? summary.allowInsecureTls);
 	const [dirtyConn, setDirtyConn] = useState(false);
 
 	// Ephemeral write-only secret input (immediately cleared after sealing in `pi.secrets`).
@@ -413,7 +350,6 @@ export function ProxmoxClusterSettings({
 		if (!config || dirtyConn) return;
 		setBaseUrlInput(config.baseUrl);
 		setTokenIdInput(config.tokenId);
-		setAllowInsecureTls(config.allowInsecureTls);
 	}, [config, dirtyConn]);
 
 	if (!canEdit || !config) {
@@ -436,7 +372,7 @@ export function ProxmoxClusterSettings({
 						label={t("credentialsHeading")}
 						value={summary.tokenConfigured ? (summary.tokenHint ?? t("tokenStored")) : t("tokenMissing")}
 					/>
-					<ValueRow label={t("allowInsecureTlsLabel")} value={summary.allowInsecureTls ? "On" : "Off"} />
+					<ValueRow label={t("connectionSkipVerification")} value={summary.allowInsecureTls ? "On" : "Off"} />
 					<ValueRow label={t("readOnlyModeLabel")} value={summary.readOnly ? "On" : "Off"} />
 					<ValueRow
 						label={t("allowDestructiveLabel")}
@@ -447,12 +383,10 @@ export function ProxmoxClusterSettings({
 		);
 	}
 
-	const busy = connAction.pending || tokenAction.pending || safetyAction.pending || testAction.pending;
+	const busy = connAction.pending || tokenAction.pending || safetyAction.pending;
 	const previewNormalizedUrl = tryNormalizeProxmoxBaseUrl(baseUrlInput);
 	const originChanging =
-		previewNormalizedUrl !== null &&
-		config.tokenConfigured &&
-		extractProxmoxOrigin(previewNormalizedUrl) !== config.origin;
+		previewNormalizedUrl !== null && config.tokenConfigured && previewNormalizedUrl !== config.baseUrl;
 
 	const handleSaveConnection = (e: FormEvent) => {
 		e.preventDefault();
@@ -477,7 +411,6 @@ export function ProxmoxClusterSettings({
 				{
 					baseUrl: baseUrlInput.trim(),
 					tokenId: effectiveTokenId,
-					allowInsecureTls,
 					...(stagedHandle !== undefined ? { tokenHandle: stagedHandle } : {}),
 				},
 				ctx,
@@ -520,24 +453,6 @@ export function ProxmoxClusterSettings({
 		});
 	};
 
-	const handleTestConnection = () => {
-		setNotice(null);
-		void testAction.run(async (ctx) => {
-			const res = await editing.testConnection({}, ctx);
-			if (res.ok) {
-				setNotice({
-					ok: true,
-					text: `Connected (${res.latencyMs} ms)${res.pveVersion ? ` · PVE ${res.pveVersion}` : ""} · ${res.nodeCount} node${res.nodeCount === 1 ? "" : "s"} · ${res.guestCount} guest${res.guestCount === 1 ? "" : "s"}`,
-				});
-			} else {
-				setNotice({
-					ok: false,
-					text: `Connection test failed — ${res.error ?? "unreachable"}`,
-				});
-			}
-		});
-	};
-
 	return (
 		<div className={styles.settingsWrap} data-proxmox-settings="editable">
 			<header className={styles.bar}>
@@ -546,19 +461,14 @@ export function ProxmoxClusterSettings({
 					{config.tokenConfigured ? (config.tokenHint ?? t("tokenStored")) : t("tokenMissing")}
 				</span>
 
-				<div className={styles.headTools}>
-					<span data-proxmox-test-connection="" style={{ display: "contents" }}>
-						<Button
-							density="compact"
-							disabled={busy || !config.tokenConfigured}
-							hierarchy="secondary"
-							onClick={handleTestConnection}
-							type="button"
-						>
-							{testAction.pending ? t("testingConnection") : t("testConnectionButton")}
-						</Button>
-					</span>
-				</div>
+				<ConnectionPreferencesAction
+					section="proxmox"
+					kind={ClusterKind}
+					workspace={workspace}
+					thing={thing}
+					label={t("connectionPreferences")}
+					disabled={busy}
+				/>
 			</header>
 
 			{notice ? (
@@ -570,9 +480,9 @@ export function ProxmoxClusterSettings({
 				</p>
 			) : null}
 
-			<ErrorLine text={connAction.error ?? tokenAction.error ?? safetyAction.error ?? testAction.error} />
+			<ErrorLine text={connAction.error ?? tokenAction.error ?? safetyAction.error} />
 
-			{/* 1. Connection URL, Token ID & TLS policy */}
+			{/* 1. Connection URL and token ID */}
 			<form className={styles.section} onSubmit={handleSaveConnection}>
 				<h3 className={styles.sectionHeading}>
 					<span>{t("connectionHeading")}</span>
@@ -608,19 +518,7 @@ export function ProxmoxClusterSettings({
 				</div>
 				{previewNormalizedUrl ? <p className={styles.urlPreview}>{previewNormalizedUrl}</p> : null}
 				{originChanging ? <RowNote>{t("tokenRequiredForNewOrigin")}</RowNote> : null}
-				<RowList>
-					<CheckRow
-						checked={allowInsecureTls}
-						data={{ "data-proxmox-settings-insecure-tls": "" }}
-						description={t("allowInsecureTlsDescription")}
-						disabled={busy}
-						label={t("allowInsecureTlsLabel")}
-						onChange={(next) => {
-							setAllowInsecureTls(next);
-							setDirtyConn(true);
-						}}
-					/>
-				</RowList>
+
 				<div className={styles.rowActions}>
 					<span data-proxmox-save-connection="" style={{ display: "contents" }}>
 						<Button
@@ -739,6 +637,8 @@ export function ProxmoxClusterDashboard({
 	const canEdit = held.can.edit !== undefined;
 	const me = useMe();
 	const machineLinkEdit = me?.kind === "person" ? held.can.edit : undefined;
+	const readinessEdit = me?.kind === "person" && me.owner ? held.can.edit : undefined;
+	const readinessSource = useWatch(readinessEdit?.guestReadinessSource);
 
 	const layout = useDashboardLayout(
 		ProxmoxDashboardPreference,
@@ -752,8 +652,18 @@ export function ProxmoxClusterDashboard({
 	const interval = refreshInterval(timeframe, refreshMinutes);
 	const panel = useRef<HTMLElement>(null);
 	const request = useRef<AbortController | null>(null);
-	const [overview, setOverview] = useState<ProxmoxClusterOverview | null>(null);
+	const [inventory, setInventory] = useState<{
+		access: NonNullable<typeof useAccess>;
+		overview: ProxmoxClusterOverview;
+		sourceRevision: typeof readinessSource;
+	} | null>(null);
+	// Never render inventory from a superseded source, even before effect cleanup runs.
+	const overview =
+		inventory && inventory.access === useAccess && inventory.sourceRevision === readinessSource
+			? inventory.overview
+			: null;
 	const [historyRefresh, setHistoryRefresh] = useState(0);
+	const [readinessRefresh, setReadinessRefresh] = useState(0);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | undefined>(undefined);
 
@@ -762,18 +672,19 @@ export function ProxmoxClusterDashboard({
 			if (!useAccess || !summary.tokenConfigured || request.current) return;
 			const running = new AbortController();
 			request.current = running;
+			setReadinessRefresh((r) => r + 1);
 			setBusy(true);
 			setError(undefined);
 			try {
 				const next = await overviewReads.consume(
 					useAccess,
-					JSON.stringify([thing, refresh]),
+					JSON.stringify([thing, refresh, readinessSource !== undefined, readinessSource]),
 					(signal) => useAccess.overview({ refresh }, withAbortSignal(signal, BACKGROUND_CONTEXT)),
 					pendingOnly,
 					running.signal,
 				);
-				if (running.signal.aborted) return;
-				setOverview(next);
+				if (running.signal.aborted || request.current !== running) return;
+				setInventory({ access: useAccess, overview: next, sourceRevision: readinessSource });
 				if (refresh) setHistoryRefresh((r) => r + 1);
 			} catch (err) {
 				if (!running.signal.aborted) setError(err instanceof Error ? err.message : String(err));
@@ -784,11 +695,11 @@ export function ProxmoxClusterDashboard({
 				}
 			}
 		},
-		[useAccess, summary.tokenConfigured, thing],
+		[useAccess, summary.tokenConfigured, thing, readinessSource],
 	);
 
 	useEffect(() => {
-		setOverview(null);
+		setInventory(null);
 		setBusy(false);
 		setError(undefined);
 		void loadOverview(false);
@@ -882,6 +793,17 @@ export function ProxmoxClusterDashboard({
 				</span>
 
 				<div className={styles.headTools}>
+					{summaryButton}
+					<span data-proxmox-refresh="" style={{ display: "contents" }}>
+						<RefreshAction
+							label={t("refreshButton")}
+							onClick={() => {
+								void loadOverview(true);
+							}}
+							busy={busy}
+							disabled={!useAccess || !summary.tokenConfigured}
+						/>
+					</span>
 					{canEdit ? (
 						<DashboardAction
 							label={t("commandOpenSettings")}
@@ -890,19 +812,6 @@ export function ProxmoxClusterDashboard({
 							<SettingsIcon />
 						</DashboardAction>
 					) : null}
-
-					{summaryButton}
-					<span data-proxmox-refresh="" style={{ display: "contents" }}>
-						<DashboardAction
-							label={t("refreshButton")}
-							disabled={busy || !useAccess || !summary.tokenConfigured}
-							onClick={() => {
-								void loadOverview(true);
-							}}
-						>
-							<RefreshIcon />
-						</DashboardAction>
-					</span>
 				</div>
 			</header>
 
@@ -949,11 +858,60 @@ export function ProxmoxClusterDashboard({
 							busy={busy}
 							access={useAccess}
 							refresh={historyRefresh}
+							guestControls={
+								readinessEdit && readinessSource !== undefined && overview
+									? (guest) => {
+											const selected = {
+												type: guest.type,
+												vmid: guest.vmid,
+												name: guest.name,
+												node: guest.node,
+											};
+											const key = JSON.stringify([
+												readinessSource,
+												me?.kind === "person" ? me.person : "",
+												workspace,
+												thing,
+												selected,
+											]);
+											const consoleAllowed =
+												overview.summary.tokenConfigured &&
+												!overview.summary.readOnly &&
+												overview.summary.allowDestructive;
+											return (
+												<>
+													{consoleAllowed && guest.type === "qemu" && guest.status === "running" && (
+														<EnrolProxmoxGuest
+															key={`enrol:${key}`}
+															workspace={workspace}
+															source={thing}
+															guest={{ ...selected, type: "qemu" }}
+															busy={busy}
+														/>
+													)}
+													{consoleAllowed && guest.status === "running" && (
+														<GuestConsole
+															access={readinessEdit}
+															busy={busy}
+															guest={selected}
+															sourceRevision={readinessSource}
+															key={`console:${key}`}
+														/>
+													)}
+												</>
+											);
+										}
+									: undefined
+							}
 							machineLink={
 								machineLinkEdit &&
-								((guest) => (
+								((guest, render) => (
 									<GuestMachineLink
 										access={machineLinkEdit}
+										busy={busy}
+										refresh={readinessRefresh}
+										readiness={readinessEdit ? readinessSource : undefined}
+										render={render}
 										guest={{ type: guest.type, vmid: guest.vmid, name: guest.name, node: guest.node }}
 										key={JSON.stringify([
 											me?.kind === "person" ? me.person : "",
@@ -963,6 +921,7 @@ export function ProxmoxClusterDashboard({
 											guest.vmid,
 											guest.node,
 											guest.name,
+											readinessSource,
 										])}
 										workspace={workspace}
 									/>
@@ -1066,10 +1025,6 @@ export function ProxmoxSidePane({ session, conversation }: SidePartProps<Convers
 		return (
 			<div className={styles.view} data-proxmox-pane="empty">
 				<header className={styles.bar}>
-					<span className={styles.summaryText}>
-						<ProxmoxIcon size={16} />
-						<span>{t("paneTitle")}</span>
-					</span>
 					<div className={styles.headTools}>
 						<DashboardAction
 							label={t("commandOpenSettings")}

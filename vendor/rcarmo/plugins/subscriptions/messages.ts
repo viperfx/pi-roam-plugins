@@ -67,5 +67,8 @@ export const messages = subscriptionsPlugin.messages({
 		monthlyCreditsCapped: (used: string, limit: string) => `${used} of ${limit}`,
 		availableCreditLabel: "Available",
 		monthSpendLabel: "This month",
+		viaStewardLabel: (name: string, exposed: number, masked: number, unavailable: number) =>
+			`Via Steward ${name} · ${exposed} exposed · ${masked} masked${unavailable > 0 ? ` · ${unavailable} unavailable` : ""}`,
+		viaStewardHeading: "Steward",
 	},
 });

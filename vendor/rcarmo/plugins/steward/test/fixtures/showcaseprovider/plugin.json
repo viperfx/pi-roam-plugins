@@ -1,0 +1,8 @@
+{
+	"name": "example.stewardshowcase",
+	"title": "Steward showcase provider",
+	"description": "Synthetic model catalogue for Steward's Settings screenshot",
+	"version": "0.1.0",
+	"default": "off",
+	"requires": ["pi.providers"]
+}

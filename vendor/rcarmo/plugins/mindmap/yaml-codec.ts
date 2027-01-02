@@ -1,4 +1,15 @@
-import { Document, isAlias, isMap, isPair, isScalar, isSeq, LineCounter, parseAllDocuments, type YAMLMap } from "yaml";
+import {
+	Document,
+	isAlias,
+	isMap,
+	isPair,
+	isScalar,
+	isSeq,
+	LineCounter,
+	parseAllDocuments,
+	Scalar,
+	type YAMLMap,
+} from "yaml";
 
 export const MINDMAP_LAYOUTS = ["horizontal-tree", "vertical-tree", "radial", "force-directed"] as const;
 export type MindmapLayout = (typeof MINDMAP_LAYOUTS)[number];
@@ -10,7 +21,21 @@ export interface MindmapPosition {
 	readonly y: number;
 }
 
+type SourceQuote = "QUOTE_SINGLE" | "QUOTE_DOUBLE";
+
+function sourceQuote(node: unknown): SourceQuote | undefined {
+	return isScalar(node) && (node.type === "QUOTE_SINGLE" || node.type === "QUOTE_DOUBLE") ? node.type : undefined;
+}
+
+function quoted(value: string, style?: SourceQuote): string | Scalar<string> {
+	if (!style) return value;
+	const scalar = new Scalar(value);
+	scalar.type = style;
+	return scalar;
+}
+
 export interface MindmapNode {
+	readonly textQuote?: SourceQuote | undefined;
 	readonly id: string;
 	readonly text: string;
 	readonly children: readonly MindmapNode[];
@@ -26,6 +51,7 @@ export interface MindmapNode {
 }
 
 export interface MindmapLink {
+	readonly labelQuote?: SourceQuote | undefined;
 	readonly from: string;
 	readonly to: string;
 	readonly label?: string | undefined;
@@ -99,13 +125,14 @@ const NODE_KEYS = new Set(["id", "text", "title", "children", "position", "image
 const POSITION_KEYS = new Set(["x", "y"]);
 const LINK_KEYS = new Set(["from", "to", "label"]);
 
-/** True when `nameOrPath` ends with `.mindmap.yaml` or `.mindmap.yml` (case-insensitive) with a non-empty stem. */
+/** True when `nameOrPath` ends with `.myaml`, `.mindmap.yaml` or `.mindmap.yml` (case-insensitive) with a non-empty stem. */
 export function isMindmapPath(nameOrPath: string): boolean {
 	const trimmed = nameOrPath.trim();
 	if (!trimmed) return false;
 	const slash = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
 	const base = slash >= 0 ? trimmed.slice(slash + 1) : trimmed;
 	const lower = base.toLowerCase();
+	if (lower.endsWith(".myaml")) return base.length > ".myaml".length;
 	if (lower.endsWith(".mindmap.yaml")) {
 		return base.length > ".mindmap.yaml".length;
 	}
@@ -841,6 +868,7 @@ export function parseMindmapYaml(rawText: string): MindmapParseResult {
 			}
 		}
 
+		const textQuote = sourceQuote((textEntry ?? titleEntry)?.valueNode);
 		return {
 			id,
 			text,
@@ -849,6 +877,7 @@ export function parseMindmapYaml(rawText: string): MindmapParseResult {
 			...(collapsed !== undefined ? { collapsed } : {}),
 			...(image !== undefined ? { image } : {}),
 			...(position ? { position } : {}),
+			...(textQuote ? { textQuote } : {}),
 			...(nodeTextKey ? { textKey: nodeTextKey } : {}),
 			...(explicitEmptyChildren ? { explicitEmptyChildren: true } : {}),
 			...(idEntry ? { sourceExplicitId: true as const } : {}),
@@ -1001,10 +1030,12 @@ export function parseMindmapYaml(rawText: string): MindmapParseResult {
 					}
 				}
 
+				const labelQuote = sourceQuote(labelEntry?.valueNode);
 				links.push({
 					from,
 					to,
 					...(label !== undefined ? { label } : {}),
+					...(labelQuote ? { labelQuote } : {}),
 				});
 			}
 		}
@@ -1273,8 +1304,10 @@ export function serializeMindmapYaml(doc: MindmapDocument): string {
 		referencedIds.add(link.to);
 	}
 
+	// Preserve omissions in mixed document envelopes, as in shorthand. Linked endpoints still require IDs.
 	const includeAllIds =
-		dialect === "document" || (format?.hasImplicitIds === undefined && (format?.explicitIds ?? false));
+		(dialect === "document" && !format?.hasImplicitIds) ||
+		(format?.hasImplicitIds === undefined && (format?.explicitIds ?? false));
 
 	function serializeNode(node: MindmapNode, isRoot: boolean): Record<string, unknown> {
 		const out: Record<string, unknown> = {};
@@ -1284,7 +1317,7 @@ export function serializeMindmapYaml(doc: MindmapDocument): string {
 		// Canonical `document` dialect always writes `text` for PiClaw compatibility;
 		// `shorthand` preserves per-node `title` vs `text`.
 		const keyForText = dialect === "document" ? "text" : (node.textKey ?? defaultTextKey);
-		out[keyForText] = node.text;
+		out[keyForText] = quoted(node.text, node.textQuote);
 		if (node.side) out.side = node.side;
 		if (node.collapsed !== undefined) out.collapsed = node.collapsed;
 		if (node.image !== undefined) out.image = node.image;
@@ -1305,7 +1338,7 @@ export function serializeMindmapYaml(doc: MindmapDocument): string {
 	const serializedLinks = doc.links.map((link) => ({
 		from: link.from,
 		to: link.to,
-		...(link.label !== undefined ? { label: link.label } : {}),
+		...(link.label !== undefined ? { label: quoted(link.label, link.labelQuote) } : {}),
 	}));
 
 	const emitLinks = serializedLinks.length > 0 || Boolean(format?.hasEmptyLinks);

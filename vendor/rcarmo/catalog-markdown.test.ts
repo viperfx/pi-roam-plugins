@@ -7,6 +7,24 @@ function render(markdown: string) {
 }
 
 describe("catalogue Markdown rendering", () => {
+	test("omits inline and block author comments from the HTML without dropping adjacent prose", () => {
+		const html = catalogMarkdown.parse(
+			"<!-- author-only\n\nsecond line -->\n\nKeep <!-- aside -->**this**.\n\n<!-- note -->Visible <!-- another -->text.",
+			{ async: false },
+		);
+		expect(html).not.toMatch(/author-only|second line|aside|note|another|<!--|&lt;!--/);
+		expect(html).toContain("Keep <strong>this</strong>.");
+		expect(html).toContain("Visible text.");
+	});
+
+	test("keeps comment examples in code and escapes markup beside comments", () => {
+		const doc = render("`<!-- inline -->`\n\n```html\n<!-- block -->\n```\n\n<!-- omit --><script>unsafe()</script><!-- omit -->");
+		expect(doc.querySelector("script")).toBeNull();
+		expect(doc.body.textContent).not.toContain("omit");
+		expect(doc.body.textContent).toContain("<script>unsafe()</script>");
+		expect([...doc.querySelectorAll("code")].map((node) => node.textContent?.trim())).toEqual(["<!-- inline -->", "<!-- block -->"]);
+	});
+
 	test("shows inline and block raw HTML as text while preserving Markdown and code", () => {
 		const doc = render('**Bold** <em>literal</em> and `a < b`.\n\n<div class="example">Block & text</div>');
 		expect(doc.querySelector("strong")?.textContent).toBe("Bold");

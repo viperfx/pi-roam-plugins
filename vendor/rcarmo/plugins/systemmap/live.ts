@@ -31,14 +31,14 @@ export const Live = systemmapPlugin.local("live", {
 const GUIDE = "guide";
 const TTL = 30_000;
 const GUIDE_TTL = 300_000;
-/** How many cursor motion events one caller may emit per second on one map (matching Canvas). */
+/** How many cursor moves and stage previews one caller may emit per second on one map (matching Canvas). */
 export const MOTION_PER_SECOND = 60;
 
-function motionBudget(): (value: Motion) => boolean {
+export function motionBudget(): (value: Motion) => boolean {
 	const spent = new Map<string, { second: number; sent: number }>();
 	return (value) => {
-		// Clearing the cursor or updating an edit-checked stage preview always goes through.
-		if (value.stage !== undefined || value.at === null || value.at === undefined) return true;
+		// Never drop a clear: the viewer must not keep showing a stale cursor or preview.
+		if (value.stage == null && value.at == null) return true;
 		const now = Math.floor(Date.now() / 1000);
 		for (const [key, one] of spent) if (one.second !== now) spent.delete(key);
 		const key = callerKeyOf(value.who);

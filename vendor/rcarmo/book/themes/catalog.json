@@ -1,0 +1,149 @@
+{
+ "name": "Pi Mosaic & Wire",
+ "renderer": "catalog",
+ "brand": {
+  "mark": "pi"
+ },
+ "palette": {
+  "light": {
+   "tileBg": "#f7f7f5",
+   "frame": "#d4d7df",
+   "wire": "#1d2330",
+   "coral": "#e26b63",
+   "blue": "#3683aa",
+   "yellow": "#dc9d26",
+   "cyan": "#45a3ae",
+   "green": "#469b6e",
+   "violet": "#8471be",
+   "claw": "#d64d3b"
+  },
+  "dark": {
+   "tileBg": "#16181f",
+   "frame": "#2b3240",
+   "wire": "#b8c4d6",
+   "coral": "#f08f88",
+   "blue": "#4d9abf",
+   "yellow": "#f1be58",
+   "cyan": "#83ccd2",
+   "green": "#6ab98e",
+   "violet": "#a798d6",
+   "claw": "#e05a47"
+  },
+  "surface": {
+   "bg": "#fcfcfa",
+   "surface": "#f4f4f0",
+   "card": "#ffffff",
+   "border": "#e3e3de",
+   "borderStrong": "#c5c5bd",
+   "fg": "#171716",
+   "muted": "#575752",
+   "subtle": "#767670",
+   "linkRule": "#b8c7d4",
+   "linkHover": "#296482",
+   "peleNode": "#f6f6f2",
+   "peleCluster": "#eaeae3"
+  },
+  "darkSurface": {
+   "bg": "#161615",
+   "surface": "#1d1d1c",
+   "card": "#20201f",
+   "border": "#3d3d3a",
+   "borderStrong": "#72726e",
+   "fg": "#f2f2ee",
+   "muted": "#cfcfcb",
+   "subtle": "#b5b5b1",
+   "linkRule": "#607280",
+   "linkHover": "#a2d9dd"
+  },
+  "badge": {
+   "coral": "#b85751",
+   "blue": "#32799e",
+   "yellow": "#a0721c",
+   "cyan": "#37818a",
+   "green": "#327553",
+   "violet": "#7a69b0",
+   "claw": "#c14635"
+  },
+  "tint": {
+   "neutral": "#f4f4f0",
+   "blue": "#edf4f8",
+   "cyan": "#ecf5f6",
+   "violet": "#f2f0f9",
+   "yellow": "#fbf5e8",
+   "green": "#edf6f1",
+   "coral": "#fbf0ef"
+  }
+ },
+ "logo": {
+  "dark": {
+   "coral": "#f08f88",
+   "blue": "#4d9abf",
+   "yellow": "#f1be58"
+  },
+  "light": {
+   "coral": "#e26b63",
+   "blue": "#3683aa",
+   "yellow": "#dc9d26"
+  },
+  "badge": {
+   "coral": "#b85751",
+   "blue": "#32799e",
+   "yellow": "#a0721c"
+  }
+ },
+ "art": {
+  "coverGrid": "#1d1d1c",
+  "coverGridMajor": "#242423",
+  "coverBox": "#5b6577",
+  "coverSkeleton": "#353c4a",
+  "nodeFill": "#1a1c22",
+  "quietCell": "#1e2129",
+  "partRule": "#2a2a28",
+  "vignetteBox": "#4a5262",
+  "vignetteFill": "#1a1c22",
+  "vignetteSkel": "#2e3440",
+  "vignetteWire": "#7d889b"
+ },
+ "cover": {
+  "subtitle": "#e0e0dc",
+  "codeBg": "#262624",
+  "chipRule": "#2e2e2c"
+ },
+ "darkMode": {
+  "accent": "#91c1d8",
+  "logoCoral": "#f3a9a3",
+  "logoBlue": "#91c1d8",
+  "tintCoral": "#33211f",
+  "tintBlue": "#1c2a33",
+  "tintYellow": "#30291a",
+  "secCoral": "#f3a9a3",
+  "secGreen": "#8cc9a7",
+  "secBlue": "#91c1d8",
+  "tocNumInk": "#fff",
+  "tocNumPaper": "#000",
+  "backdrop": "rgb(22 22 21 / 82%)"
+ },
+ "scene": {
+  "barTrack": "#faf8f3",
+  "barTrackStroke": "#e3e3de",
+  "dark": {
+   "blue": "#91c1d8",
+   "cyan": "#83ccd2",
+   "violet": "#c0b6e2",
+   "yellow": "#f1be58",
+   "green": "#8cc9a7",
+   "coral": "#f3a9a3",
+   "tint-blue": "#1c2a33",
+   "tint-cyan": "#1b2d2f",
+   "tint-violet": "#26233a",
+   "tint-yellow": "#30291a",
+   "tint-green": "#1c2c23",
+   "tint-coral": "#33211f"
+  }
+ },
+ "toc": {
+  "ink": "#000",
+  "paper": "#fff",
+  "_note": "Contents part numerals: text in ink on paper, screen-blended with the logo zones; ink must stay black and paper white for the blend to show the zones."
+ }
+}

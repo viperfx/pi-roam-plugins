@@ -1,7 +1,8 @@
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT, contribute, defineFacet, reportError } from "@earendil-works/pi-roam/v1";
 import { admitOwner, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
-import { type Snapshot, Tracker } from "./contract.ts";
+import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
+import { FreshnessPreference, freshness, type Snapshot, Tracker, TrackerHistory } from "./contract.ts";
 import { githubPlugin } from "./plugin.ts";
 import { Store } from "./store.ts";
 
@@ -11,7 +12,8 @@ function stopped(signal?: AbortSignal) {
 		else signal?.addEventListener("abort", () => resolve(), { once: true });
 	});
 }
-export default defineFacet((host) => {
+export default defineFacet((host, self) => {
+	self.contribute(Preferences, [FreshnessPreference]);
 	let store: Store | undefined;
 	const ensure = (dir: string) => {
 		store ??= new Store(join(dir, "github"));
@@ -63,6 +65,26 @@ export default defineFacet((host) => {
 				configure: async (settings) => service.configure(settings),
 				refresh: (_, ctx) => service.refresh(true, ctx.abortSignal),
 			};
+		},
+		{ admit: admitOwner },
+	);
+	host.serve(
+		TrackerHistory,
+		({ window }, _principal, _admitted, self) => {
+			const service = ensure(self.registry(ServerRuntime).value.dataDir);
+			const read = () => service.rowsFor(Date.now(), freshness[window]);
+			const cell = self.writable(read());
+			self.onLive(async (ctx) => {
+				const sync = () => cell.set(read());
+				service.listeners.add(sync);
+				sync();
+				try {
+					await stopped(ctx.abortSignal);
+				} finally {
+					service.listeners.delete(sync);
+				}
+			});
+			return { rows: self.derive([cell], ([rows]) => rows) };
 		},
 		{ admit: admitOwner },
 	);

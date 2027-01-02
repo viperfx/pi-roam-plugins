@@ -1,0 +1,8 @@
+{
+	"name": "example.rotatingfixture",
+	"title": "Rotating fixture",
+	"description": "Synthetic provider for the native broker test",
+	"version": "0.1.0",
+	"default": "off",
+	"requires": ["pi.harness", "pi.providers"]
+}

@@ -35,6 +35,8 @@ export function ResourceSection<T>({
 	loading = false,
 	unavailable,
 	pageSize = 12,
+	stablePaging = false,
+	onQueryChange,
 	searchData,
 	listData,
 	layout,
@@ -53,6 +55,9 @@ export function ResourceSection<T>({
 	loading?: boolean;
 	unavailable?: string | undefined;
 	pageSize?: number;
+	/** Keep pager controls in place and focusable at page boundaries in anchored pickers. */
+	stablePaging?: boolean;
+	onQueryChange?: ((query: string) => void) | undefined;
 	searchData?: Data;
 	listData?: Data;
 	layout?: ResourceSectionLayout | undefined;
@@ -148,7 +153,7 @@ export function ResourceSection<T>({
 		);
 	};
 	return (
-		<section className={styles.section}>
+		<section className={styles.section} data-stable-paging={stablePaging || undefined}>
 			<div className={styles.filterRow}>
 				<DashboardAction
 					label={collapsed ? labels.expand : labels.collapse}
@@ -183,6 +188,7 @@ export function ResourceSection<T>({
 								{...(searchData ? { data: searchData } : {})}
 								onChange={(value) => {
 									setQuery(value);
+									onQueryChange?.(value);
 									changePage(0);
 								}}
 								placeholder={placeholder}
@@ -195,7 +201,12 @@ export function ResourceSection<T>({
 			<div className={styles.sectionBody} id={id} hidden={collapsed}>
 				{collapsed ? null : pages > 1 && !loading && !unavailable ? (
 					<div className={styles.pager}>
-						<DashboardAction label={labels.previous} disabled={!current} onClick={() => changePage(current - 1)}>
+						<DashboardAction
+							label={labels.previous}
+							focusableWhenDisabled={stablePaging}
+							disabled={!current}
+							onClick={() => changePage(current - 1)}
+						>
 							<ChevronLeftIcon />
 						</DashboardAction>
 						<span>
@@ -203,6 +214,7 @@ export function ResourceSection<T>({
 						</span>
 						<DashboardAction
 							label={labels.next}
+							focusableWhenDisabled={stablePaging}
 							disabled={current === pages - 1}
 							onClick={() => changePage(current + 1)}
 						>

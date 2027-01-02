@@ -233,10 +233,58 @@
 	color: var(--semantic-color-text-secondary);
 }
 
+.proposal {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-small);
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+	overflow-wrap: anywhere;
+}
+
+.review {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-medium);
+	max-block-size: 75%;
+	padding: var(--semantic-dimension-space-padding-small);
+	background-color: var(--semantic-color-background-surface);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	overflow: auto;
+	overflow-wrap: anywhere;
+}
+
+.orders {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+	gap: var(--semantic-dimension-space-gap-small);
+	overflow: auto;
+	min-block-size: 5em;
+	max-block-size: 24dvh;
+}
+
+.orders ol {
+	margin: 0;
+	padding-inline-start: 2.5em;
+	font-variant-numeric: tabular-nums;
+}
+
+.orders li {
+	white-space: pre-wrap;
+}
+
 /* Full-size Markdown source editor host. */
 .source {
 	position: relative;
 	flex: 1 1 0;
 	min-block-size: 50dvh;
 	margin-block: var(--semantic-dimension-space-padding-x-small);
+}
+
+.review + .source {
+	min-block-size: 0;
 }

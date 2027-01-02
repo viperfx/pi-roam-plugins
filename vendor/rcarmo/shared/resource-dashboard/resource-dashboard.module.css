@@ -70,6 +70,14 @@
 	flex: 1 1 12rem;
 	min-inline-size: 0;
 }
+/* A wider range or match count must not move an anchored picker's controls. */
+.section[data-stable-paging] .pager > span {
+	flex: 0 1 19ch;
+	text-align: center;
+}
+.section[data-stable-paging] .searchSlot {
+	flex-basis: 100%;
+}
 .cards {
 	list-style: none;
 	margin: 0;

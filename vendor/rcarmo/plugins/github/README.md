@@ -1,6 +1,6 @@
 # GitHub Tracker
 
-Choose **+ → GitHub Tracker** in a session to see open issues and pull requests updated in the last 24 hours. Repositories appear in order of latest activity. Each shows up to five changes. Use the button below the list to see the rest. Follow a repository name or an item title to open it on GitHub.
+Keep up with the issues and pull requests that changed across your GitHub repositories, without visiting each one. The tracker is for Pi owners and only reads from GitHub.
 
 [![Open issues and pull requests with daily stars and activity grouped by repository.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/github-pane.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/github-pane.png)
 
@@ -12,13 +12,17 @@ Open **Your preferences → GitHub Tracker**. Search **Available repositories** 
 
 Double-click a repository to move it to **Tracked repositories**. To move several, select them or choose **Select visible**, then use the arrow. Moving a repository back stops tracking it and deletes its cached data.
 
+Choose **+ → GitHub Tracker** in a session to see open issues and pull requests updated in the last 24 hours by default. Repositories appear in order of latest activity. Each shows up to five changes. Use the button below the list to see the rest. Follow a repository name or an item title to open it on GitHub.
+
+Under **Your preferences → GitHub Tracker**, use **Show activity from** to choose a rolling window from one hour to seven days. This is a personal preference. Changing it uses the existing cache and leaves the shared refresh schedule, tracked repositories and 30-day charts unchanged. If a longer window is loading or unavailable, the pane shows up to 24 hours of cached activity.
+
 ## Use the tracker with an agent
 
 An agent can use `rcarmo__github__pane__open` and `rcarmo__github__pane__close` to show or close GitHub Tracker tabs for current viewers of its session. The tools do not read tracker data. The pane still requires Pi ownership, even in a shared session.
 
 Hover over an issue or pull request, or move keyboard focus to its row, to find the **Send to Agent** bubble at the right. On touch screens it stays visible. Open it to review the URL and add an optional note. The URL and note go to the pane’s conversation after you confirm. You need permission to send to that conversation.
 
-The bubble is available on visible items from repositories verified public by a successful check on this Pi less than an hour ago. If the check or item expires, the item leaves the visible list, or its repository refresh fails, the action and any open preview disappear. After a server restart, sharing needs a new successful check. Visibility can change between checks. Use **Refresh now** to check it again.
+The bubble is available for visible items updated in the last 24 hours, even in a longer view. The item must match the latest tracker data, and a successful check on this Pi must have verified the repository as public less than an hour ago. If the item no longer qualifies, the action and any open preview disappear. After a server restart, sharing needs a new successful check. Visibility can change between checks. Use **Refresh now** to check it again.
 
 ## Set the schedule
 
@@ -28,7 +32,7 @@ Opening the pane reads the cache without contacting GitHub. The server checks up
 
 ## Read the charts
 
-The pane hides repositories without a push, an issue or pull request update, a new star or an observed fall in stars in the last 24 hours. A closed issue can make a repository active, but only open work appears in the table. **New** means the item was created in that window. The age beside each title shows how long ago it changed.
+The pane hides repositories without a push, an issue or pull request update, a new star or an observed fall in stars in the selected activity window. A closed issue can make a repository active, but only open work appears in the table. **New** means the item was created in that window. The age beside each title shows how long ago it changed.
 
 Each repository shows its 30-day charts above its issue and pull request list. The charts use UTC days and include today. Hover or tap a chart to see the date, value and scale. With the chart focused, use the arrow keys to move a day at a time, Home and End to jump to either end, and Escape to dismiss the tooltip. Stars show the latest total for each day. Before the first observation, the tracker estimates totals from the dates when current stargazers added their stars. GitHub omits people who later removed their stars. The other charts count issues and pull requests opened each day, including those since closed.
 

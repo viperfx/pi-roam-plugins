@@ -9,6 +9,12 @@
 	background: var(--semantic-color-background-canvas);
 }
 
+.inputLabel {
+	display: block;
+	margin-block-end: var(--semantic-dimension-space-gap-x-small, 4px);
+	font: var(--semantic-typography-ui-secondary);
+}
+
 .inputShell {
 	flex: 1;
 	min-block-size: var(--semantic-dimension-size-small);

@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.5.4] - 2027-01-01
+
+- Disable zoom steps at the document zoom limits and use host spacing in the toolbar.
+
+## [0.5.3] - 2027-01-01
+
+- Turn to any slide while a search is active. The viewer no longer jumps back to the first match.
+
+## [0.5.2] - 2027-01-01
+
+- Read a saved worksheet as bounded CSV or typed JSON rows from Code Mode.
+
+## [0.5.1] - 2026-12-29
+
+- Use the same zoom controls as the map panes while keeping each document’s Fit and reset behaviour.
+
+## [0.5.0] - 2026-12-29
+
+- Version milestone for document previews and structured Office file tools. File support and behaviour are unchanged.
+
 ## [0.1.12] - 2026-12-27
 
 - Release old Office code after plugin updates. Word and PowerPoint previews now load their rendering libraries only when needed, outside the main page.

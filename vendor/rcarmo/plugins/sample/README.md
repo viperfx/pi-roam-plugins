@@ -12,9 +12,11 @@ An editor can create a counter. Each counter starts at zero and the server saves
 
 Open a counter that belongs to the current Coding session and choose **Send to Agent**. The preview captures the counter’s name and current value. Check the preview and add an optional note. **Send** asks the agent; **Post to chat** shares the reading without starting a turn. Chat can appear in the agent’s next digest. You need permission to send in the session.
 
-### Open or close a tab from Code Mode
+### Use the counter from Code Mode
 
 Use `pi__things__workspace__things` to find the counter’s `thing` ID. Call `pi__things__workspace__open({ thing })` to show it beside the conversation. `rcarmo__sample__counter__close({ thing })` requests closing its tab if the counter lives in the current session. It returns `{ requested: true }` once the request is sent. A detached view or a tab that has not mounted does not act on it. Closing leaves the counter and its value intact.
+
+With Read on the Thing, use `rcarmo__sample__counter__read({ thing })` for the saved count. With Write, `rcarmo__sample__counter__increment({ thing })` adds one, like pressing **+1**. It returns `{ incremented: true }`.
 
 ## Where to look in the source
 

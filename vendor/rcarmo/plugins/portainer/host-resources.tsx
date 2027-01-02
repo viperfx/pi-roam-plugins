@@ -61,6 +61,11 @@ function ResourceName({
 	);
 }
 
+function possibleMachineHost(host: PortainerEnvironmentSummary) {
+	// Overview does not include TLS or environment type. The Make form verifies both.
+	return host.status === "online" && host.url?.startsWith("tcp://") === true;
+}
+
 export function HostCards({
 	reference,
 	layout,
@@ -69,6 +74,7 @@ export function HostCards({
 	loading,
 	onSelect,
 	detailId,
+	onCreateSandbox,
 }: {
 	reference: ResourceReference;
 	layout: ResourceSectionLayout | undefined;
@@ -77,6 +83,7 @@ export function HostCards({
 	loading: boolean;
 	onSelect: (id: number) => void;
 	detailId: string;
+	onCreateSandbox?: (environment: number) => void;
 }) {
 	const { t } = useMessages(messages);
 	const title = t("hostsHeading");
@@ -140,6 +147,18 @@ export function HostCards({
 								{t(active ? "selectedHost" : "viewHost")}
 							</Button>
 						</div>
+						{onCreateSandbox && possibleMachineHost(host) && (
+							<div>
+								<Button
+									density="compact"
+									hierarchy="tertiary"
+									aria-label={t("machineLaunchSandboxFor", host.name)}
+									onClick={() => onCreateSandbox(host.id)}
+								>
+									{t("machineLaunchSandbox")}
+								</Button>
+							</div>
+						)}
 						{host.snapshotAt ? (
 							<Freshness at={host.snapshotAt} label={(age) => t("hostSnapshotAge", age)} />
 						) : null}
@@ -157,6 +176,7 @@ export function HostResources({
 	host,
 	access,
 	refresh,
+	onEnrol,
 }: {
 	reference: ResourceReference;
 	layout: DashboardLayout<"hosts" | "stacks" | "containers" | "disk">;
@@ -164,6 +184,7 @@ export function HostResources({
 	host: PortainerEnvironmentSummary;
 	access: EndpointUse;
 	refresh: number;
+	onEnrol?: (container: string) => void;
 }) {
 	const { t } = useMessages(messages);
 	const [prefFilter, setPrefFilter] = usePreference(PortainerDefaultFilterPreference);
@@ -283,6 +304,14 @@ export function HostResources({
 						refresh={refresh}
 						open={expanded === container.id}
 						toggle={() => setExpanded(expanded === container.id ? undefined : container.id)}
+						onEnrol={
+							onEnrol &&
+							possibleMachineHost(host) &&
+							container.state === "running" &&
+							/^[a-f0-9]{64}$/.test(container.id)
+								? () => onEnrol(container.id)
+								: undefined
+						}
 					/>
 				)}
 			/>
@@ -328,6 +357,7 @@ function ContainerCard({
 	refresh,
 	open,
 	toggle,
+	onEnrol,
 }: {
 	action: ReactNode;
 	container: PortainerContainerOverviewRow;
@@ -336,6 +366,7 @@ function ContainerCard({
 	refresh: number;
 	open: boolean;
 	toggle: () => void;
+	onEnrol?: () => void;
 }) {
 	const { t } = useMessages(messages);
 	const detailsId = useId();
@@ -360,6 +391,18 @@ function ContainerCard({
 					{t(open ? "hideDetails" : "showDetails")}
 				</Button>
 			</div>
+			{onEnrol && (
+				<div>
+					<Button
+						density="compact"
+						hierarchy="tertiary"
+						aria-label={t("machineLaunchEnrolFor", container.name)}
+						onClick={onEnrol}
+					>
+						{t("machineLaunchEnrol")}
+					</Button>
+				</div>
+			)}
 			<div id={detailsId} hidden={!open} className={styles.containerDetails}>
 				{open ? (
 					<>

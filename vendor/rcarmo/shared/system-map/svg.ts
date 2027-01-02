@@ -588,7 +588,15 @@ function sanitizeSvgId(raw: string): string {
 }
 
 function escXml(str: string): string {
-	return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+	// Strip characters XML 1.0 forbids outright (C0 controls other than tab/newline/CR, and U+FFFE/U+FFFF).
+	// biome-ignore lint/suspicious/noControlCharactersInRegex: stripping control characters is the point.
+	const forbidden = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g;
+	return str
+		.replace(forbidden, "")
+		.replace(/&/g, "&amp;")
+		.replace(/</g, "&lt;")
+		.replace(/>/g, "&gt;")
+		.replace(/"/g, "&quot;");
 }
 
 function escAttr(str: string): string {

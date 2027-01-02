@@ -1,6 +1,7 @@
 // Shared schemas, constants, preferences, and contracts for `rcarmo.usage` (#5).
 
 import {
+	arr,
 	bool,
 	int,
 	method,
@@ -17,11 +18,14 @@ import {
 import {
 	type CacheRebillEvent,
 	type TokenUsage,
+	UsageDayBucketSchema,
 	type UsageReport,
 	UsageReportSchema,
 	type UsageScope,
 	UsageScopeSchema,
 	type UsageSourceBackend,
+	UsageSourceBackendSchema,
+	UsageTotalsSchema,
 	type UsageWindowDays,
 	UsageWindowDaysSchema,
 } from "../../shared/usage-contract.ts";
@@ -91,6 +95,25 @@ export const UsageAdmin = usagePlugin.remote("admin", {
 			UsageReportSchema,
 		),
 	},
+});
+
+const usageDate = str({ min: 10, max: 10, pattern: "^\\d{4}-\\d{2}-\\d{2}$" });
+export const FleetUsageArgs = obj({ windowDays: UsageWindowDaysSchema });
+export const FleetUsageReport = obj({
+	source: UsageSourceBackendSchema,
+	windowDays: UsageWindowDaysSchema,
+	startDate: usageDate,
+	endDate: usageDate,
+	days: arr(UsageDayBucketSchema, { min: 1, max: 30 }),
+	totals: UsageTotalsSchema,
+});
+export const UsageFleet = usagePlugin.remote("fleet", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server({}),
+	admission: obj({}),
+	state: {},
+	methods: { report: method(FleetUsageArgs, FleetUsageReport) },
 });
 
 // A live request, not saved layout state. Reopening later cannot replay a close.

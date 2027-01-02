@@ -90,12 +90,19 @@ export function sameGoalIdentity(
 }
 
 /** Live-cell publication guard: a delayed refresh must not undo a newer revision. */
-export function shouldPublishGoalSnapshot(currentRevision: number, nextRevision: number): boolean {
-	return nextRevision > currentRevision;
+export function shouldPublishGoalSnapshot(
+	currentRevision: number,
+	nextRevision: number,
+	currentTokens = 0,
+	nextTokens = 0,
+): boolean {
+	return nextRevision > currentRevision || (nextRevision === currentRevision && nextTokens > currentTokens);
 }
 
 export type StoredGoalState = {
 	revision: number;
+	/** Continuation admission is session-wide, while Durable deduplicates request IDs per conversation. */
+	lastAdmittedRevision?: number;
 	objective: string;
 	rubric: string | null;
 	status: GoalStatus;
@@ -112,6 +119,8 @@ export type StoredGoalState = {
 	maxNoProgressStrikes: number;
 	lastSeenPlanRevision: number;
 	lastSeenPlanCompleted: number;
+	/** Older documents lack evidence of an unfinished baseline and start unproven. */
+	planEligible?: boolean;
 	turnCheckpointProgress: boolean;
 	startedAtMs: number | null;
 	updatedAtMs: number | null;
@@ -231,18 +240,29 @@ export function evaluateTurnBoundary(
 
 	// Keep the high-water mark: rewording or rechecking a completed item is not forward progress.
 	let planProgressed = false;
-	if (plan?.adopted) {
-		planProgressed = plan.completed > doc.lastSeenPlanCompleted;
+	const stalePlan = plan !== null && plan.revision < doc.lastSeenPlanRevision;
+	if (isUnadoptedPlan(plan) && doc.lastSeenPlanRevision === 0) {
+		// This is the unadopted template, not stored work. It proves an empty baseline.
+		doc.planEligible = true;
+	} else if (plan?.adopted && plan.revision > doc.lastSeenPlanRevision) {
 		doc.lastSeenPlanRevision = plan.revision;
-		doc.lastSeenPlanCompleted = Math.max(doc.lastSeenPlanCompleted, plan.completed);
-
-		// If all adopted plan checklist steps are complete, complete the goal cleanly!
-		if (plan.total > 0 && plan.completed >= plan.total) {
-			doc.status = "complete";
-			doc.stopReason = "All session Plan checklist steps completed.";
-			doc.consecutiveNoProgress = 0;
-			doc.turnCheckpointProgress = false;
-			return { shouldContinue: false, nextStatus: "complete", stopReason: doc.stopReason };
+		const finished = isPlanFinished(plan);
+		if (!doc.planEligible) {
+			// A save can bump the revision without changing the checklist. A finished-only Plan proves nothing.
+			if (!finished) {
+				doc.planEligible = true;
+				doc.lastSeenPlanCompleted = Math.max(doc.lastSeenPlanCompleted, plan.completed);
+			}
+		} else {
+			planProgressed = plan.completed > doc.lastSeenPlanCompleted;
+			doc.lastSeenPlanCompleted = Math.max(doc.lastSeenPlanCompleted, plan.completed);
+			if (finished) {
+				doc.planEligible = false;
+				doc.status = "complete";
+				doc.stopReason = "All session Plan checklist steps completed.";
+				doc.consecutiveNoProgress = 0;
+				return { shouldContinue: false, nextStatus: "complete", stopReason: doc.stopReason };
+			}
 		}
 	}
 
@@ -262,7 +282,7 @@ export function evaluateTurnBoundary(
 
 	if (planProgressed) {
 		doc.consecutiveNoProgress = 0;
-	} else if (!options.planUnknown) {
+	} else if (!options.planUnknown && !stalePlan) {
 		doc.consecutiveNoProgress += 1;
 	}
 
@@ -366,19 +386,36 @@ export function applyPaneSetGoalMutation(
 	doc.turnsUsed = 0;
 	doc.consecutiveNoProgress = 0;
 	doc.maxNoProgressStrikes = DEFAULT_MAX_NO_PROGRESS_STRIKES;
-	doc.lastSeenPlanRevision = plan?.adopted ? plan.revision : 0;
-	doc.lastSeenPlanCompleted = plan?.adopted ? plan.completed : 0;
+	startPlanBaseline(doc, plan);
 	doc.turnCheckpointProgress = false;
 	doc.startedAtMs = Math.max(nowMs, (doc.startedAtMs ?? 0) + 1);
 	doc.updatedAtMs = nowMs;
 	doc.revision += 1;
 }
 
+function isPlanFinished(plan: LinkedPlanProgress): boolean {
+	return plan.total > 0 && plan.completed >= plan.total;
+}
+
+function isUnadoptedPlan(plan: LinkedPlanProgress | null): boolean {
+	return plan?.adopted === false && plan.revision === 0;
+}
+
+/**
+ * Where a new goal starts counting Plan progress. Steps of an already finished Plan belong to earlier work, so they do
+ * not raise the bar for the checklist that replaces it.
+ */
+function startPlanBaseline(doc: StoredGoalState, plan: LinkedPlanProgress | null): void {
+	const unfinished = plan?.adopted === true && !isPlanFinished(plan);
+	doc.planEligible = unfinished || isUnadoptedPlan(plan);
+	doc.lastSeenPlanRevision = plan?.adopted ? plan.revision : 0;
+	doc.lastSeenPlanCompleted = unfinished ? plan.completed : 0;
+}
+
 function startGoalClock(doc: StoredGoalState, plan: LinkedPlanProgress | null, nowMs: number): void {
 	if (doc.startedAtMs !== null) return;
 	doc.startedAtMs = nowMs;
-	doc.lastSeenPlanRevision = plan?.adopted ? plan.revision : 0;
-	doc.lastSeenPlanCompleted = plan?.adopted ? plan.completed : 0;
+	startPlanBaseline(doc, plan);
 }
 
 /** Agent `goal__resume`: only a paused goal resumes; terminal states are pane-only. */
@@ -395,6 +432,29 @@ export function applyAgentResumeMutation(
 	doc.revision += 1;
 }
 
+/** `pause`: only an active goal pauses; terminal states must not become agent-resumable. */
+export function applyPauseMutation(doc: StoredGoalState, nowMs = Date.now()): void {
+	if (doc.status !== "active") return;
+	doc.status = "paused";
+	doc.updatedAtMs = nowMs;
+	doc.revision += 1;
+}
+
+/** Pane `resume` can reactivate a stopped goal, but only editing starts a new allocation. */
+export function applyPaneResumeMutation(
+	doc: StoredGoalState,
+	plan: LinkedPlanProgress | null,
+	nowMs = Date.now(),
+): void {
+	if (!doc.objective.trim() || doc.status === "active") return;
+	doc.status = "active";
+	doc.stopReason = null;
+	doc.consecutiveNoProgress = 0;
+	startGoalClock(doc, plan, nowMs);
+	doc.updatedAtMs = nowMs;
+	doc.revision += 1;
+}
+
 export function applyCheckpointMutation(
 	doc: StoredGoalState,
 	input: CheckpointGoalInput,
@@ -404,7 +464,9 @@ export function applyCheckpointMutation(
 ): void {
 	const progressMade = input.progressMade === true;
 	// A checkpoint is a note, not proof of progress or authority to clear a stop condition.
-	if (input.status !== undefined && (authority === "operator" || !AGENT_TERMINAL_STATUSES.has(doc.status))) {
+	const canChangeStatus =
+		!AGENT_TERMINAL_STATUSES.has(doc.status) || (authority === "operator" && input.status !== "active");
+	if (input.status !== undefined && canChangeStatus) {
 		if (input.status !== "active" || doc.objective.trim()) {
 			doc.status = input.status;
 			doc.stopReason = input.status === "active" ? null : input.note.trim();
@@ -437,16 +499,15 @@ export function buildGoalContinuationPrompt(
 	if (doc.rubric) {
 		lines.push(`Acceptance rubric: ${doc.rubric}`);
 	}
-	if (plan?.adopted) {
+	const actionable = plan?.adopted && !isPlanFinished(plan) && plan.nextStep;
+	if (actionable) {
 		lines.push(
-			`Session Plan progress: ${plan.completed}/${plan.total} (${plan.percent}%)${
-				plan.nextStep ? ` — next step: "${plan.nextStep}"` : ""
-			}`,
+			`Session Plan progress: ${plan.completed}/${plan.total} (${plan.percent}%) — next step: "${actionable}"`,
 		);
 	}
 	lines.push(
 		"",
-		"Continue concrete work toward the objective. Advance `rcarmo__plan` items as steps complete, call `rcarmo__goals__goal__checkpoint` to record verified progress or mark `status: 'complete'` when the acceptance rubric is satisfied, or `status: 'blocked'` if human input is required.",
+		`Continue concrete work toward the objective. ${actionable ? "Advance `rcarmo__plan` items as steps complete. " : ""}Call \`rcarmo__goals__goal__checkpoint\` to record verified progress or mark \`status: 'complete'\` when the acceptance rubric is satisfied, or \`status: 'blocked'\` if human input is required.`,
 	);
 	return lines.join("\n");
 }

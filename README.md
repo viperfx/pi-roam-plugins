@@ -20,6 +20,7 @@ Plugins in [`plugins/`](plugins) — authored or modified here.
 | [PowerToys](plugins/powertoys) | Timeline previews, model-picker filter, resource meters, session timing, pane and composer tweaks | Vendored from [rcarmo](https://github.com/rcarmo/pi-roam-plugins) |
 | [Subscriptions](plugins/subscriptions) | Provider subscription, pacing and prepaid-credit meters with a sidebar dock and session pane | Vendored from [rcarmo](https://github.com/rcarmo/pi-roam-plugins) |
 | [Goals](plugins/goals) | Bounded autonomous session goal-continuation loops with per-goal model overrides, token/turn/time budgets and a 3-strike no-progress breaker; composes with Plan | Vendored from [rcarmo](https://github.com/rcarmo/pi-roam-plugins) |
+| [Kanban](plugins/kanban) | Edit native Kanban board Things and `.kanban.md` files in a session pane, with revision-checked saves, keyboard navigation and live guidance | Vendored from [rcarmo](https://github.com/rcarmo/pi-roam-plugins) |
 | [Primitives](plugins/primitives) | Shared buttons, dialogs, menus and tabs other plugins draw with (dependency of the two below) | Vendored from [jal-co](https://github.com/jal-co/pi-roam-stuff) |
 | [1Password](plugins/onepassword) | Agents use what's in your 1Password without seeing it — name an item, allow it once, the value goes into the command | Vendored from [jal-co](https://github.com/jal-co/pi-roam-stuff) |
 | [Roam Secrets](plugins/roam-secrets) | An agent asks for a password or token in a dialog and uses it without ever seeing it | Vendored from [jal-co](https://github.com/jal-co/pi-roam-stuff) |
@@ -28,8 +29,8 @@ Plugins in [`plugins/`](plugins) — authored or modified here.
 Vendored suites are **pulled whole** under [`vendor/`](vendor) (git subtree, pinned) and enabled by symlinking the
 folders I want into [`plugins/`](plugins) — the symlink is the switch; the rest sit inert.
 
-- [`vendor/rcarmo/`](vendor/rcarmo) — [rcarmo/pi-roam-plugins](https://github.com/rcarmo/pi-roam-plugins) @ `f75585c0`;
-  enabled: drawio, plan, powertoys, subscriptions, scheduler, goals.
+- [`vendor/rcarmo/`](vendor/rcarmo) — [rcarmo/pi-roam-plugins](https://github.com/rcarmo/pi-roam-plugins) @ `c45fe3d`;
+  enabled: drawio, plan, powertoys, subscriptions, scheduler, goals, kanban.
 - [`vendor/jalco/`](vendor/jalco) — [jal-co/pi-roam-stuff](https://github.com/jal-co/pi-roam-stuff) @ `dc007ca`;
   enabled: primitives, onepassword, roam-secrets. (1Password and Roam Secrets both require Primitives.)
 - [`vendor/benv/`](vendor/benv) — [benvinegar/pi-roam-projects](https://github.com/benvinegar/pi-roam-projects) @ `2cbbdaaf` (0.9.1),

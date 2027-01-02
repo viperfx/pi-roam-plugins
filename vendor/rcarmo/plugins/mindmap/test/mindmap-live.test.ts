@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs, { mkdir, readFile, symlink, unlink, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
-import { join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { it } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -35,6 +35,7 @@ import {
 	type MindmapGuide,
 	MindmapRoom,
 	MindmapService,
+	MindmapStarter,
 	MindmapToolsKind,
 	parseMindmapYaml,
 } from "../contract.ts";
@@ -378,10 +379,33 @@ it("uses live session grants for Mindmap multiplayer and attributes watcher chan
 
 					assert.deepEqual(await until(separate.here, () => true, scoped(call)), []);
 					await extra(true);
+					const starter = { ...spot, path: join(dirname(path), "starter.myaml"), title: "Roadmap: next" };
+					const create = (path = starter.path) =>
+						worker(async (agent) => (await agent.get(MindmapStarter, {})).create({ ...starter, path }, agent));
 					const directChange = () =>
 						worker(async (agent) => (await agent.get(MindmapService, {})).changeMap(change, agent));
 					await assert.rejects(directChange(), /switched off/);
+					await assert.rejects(create(), /switched off/);
 					await flip("change", true);
+					const outsideDir = join(server.home, "other-maps");
+					const outsideChild = join(outsideDir, "child");
+					const createAlias = join(folder, "create-alias");
+					await mkdir(outsideChild, { recursive: true });
+					await symlink(outsideChild, createAlias, "dir");
+					// Use the original spelling, not join(), which would remove the parent step.
+					const name = "refused.myaml";
+					await assert.rejects(create(`${createAlias}${sep}..${sep}${name}`), /normalized Mindmap path/);
+					await assert.rejects(readFile(join(outsideDir, name)), { code: "ENOENT" });
+					await assert.rejects(readFile(join(folder, name)), { code: "ENOENT" });
+					await assert.rejects(create(join(folder, "nul\0.myaml")), /normalized Mindmap path/);
+					await assert.rejects(create(join(path, name)), /existing parent folder/);
+					const created = await create();
+					const seeded = await worker(async (agent) =>
+						(await agent.get(MindmapService, {})).readFile({ ...spot, path: created.path }, agent),
+					);
+					assert.equal(seeded.revision, created.revision);
+					assert.match(seeded.content, /title: "Roadmap: next"/);
+					await assert.rejects(create(), /already exists/);
 					await worker(async (agent) => {
 						const svc = await agent.get(MindmapService, {});
 						await assert.rejects(
@@ -464,23 +488,27 @@ it("uses live session grants for Mindmap multiplayer and attributes watcher chan
 					});
 					assert.equal((await until(shared.activity, () => true, scoped(call))).length, 1);
 
-					const trivia = `${committed.replace("title: Edited by agent", "title: 'External label'")}\n`;
+					const trivia = `${committed.replace("title: Edited by agent", "title:    External label")}\n`;
 					await writeFile(path, trivia);
 					const [, fileChange] = await until(shared.activity, (list) => list.length === 2, scoped(call));
 					assert.equal(fileChange?.actor.kind, "external");
 					await worker(async (agent) => {
 						const svc = await agent.get(MindmapService, {});
-						await assert.rejects(
-							svc.changeMap({ ...change, expectedRevision: fileChange!.revision }, agent),
-							/formatting.*Edit it in Files/,
+						const request = { ...change, expectedRevision: fileChange!.revision };
+						const unchanged = await svc.changeMap(
+							{ ...request, operations: [{ op: "updateNode", id: "leaf", text: "External label" }] },
+							agent,
 						);
+						assert.ok(unchanged.ok && unchanged.revision === fileChange!.revision);
+						assert.equal(await readFile(path, "utf8"), trivia);
+						const result = await svc.changeMap(request, agent);
+						assert.ok(result.ok);
 					});
-					assert.equal(await readFile(path, "utf8"), trivia);
-					await writeFile(path, committed);
+					assert.equal(await readFile(path, "utf8"), committed);
 					const restored = await until(shared.activity, (list) => list.length === 3, scoped(call));
 					assert.deepEqual(
 						restored.map(({ actor }) => actor.kind),
-						["agent", "external", "external"],
+						["agent", "external", "agent"],
 					);
 					assert.equal(restored.at(-1)?.revision, own?.revision);
 					await worker(async (agent) => {

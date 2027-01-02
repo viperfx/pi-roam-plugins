@@ -1,6 +1,6 @@
-import { Button } from "@earendil-works/elanor-react";
+import { Button, IconButton } from "@earendil-works/elanor-react";
 import { callerKeyOf } from "@earendil-works/pi-roam/v1";
-import { Popover, RowNote, useMessages, usePopup } from "@earendil-works/pi-roam/v1/web";
+import { GroupIcon, HistoryIcon, Popover, RowNote, useMessages, usePopup } from "@earendil-works/pi-roam/v1/web";
 import { PresenceCursor } from "../../shared/presence-cursor/presence-cursor.tsx";
 import { type MindmapChangeRecord, type MindmapPoint, type MindmapViewer, messages } from "./contract.ts";
 import type { MindmapLayoutResult, MindmapViewportTransform } from "./layout.ts";
@@ -38,8 +38,19 @@ export function MindmapLiveControls({
 	return (
 		<div className={styles.toolbarGroup} data-mindmap-live-controls="">
 			<Popover.Root popup={participants}>
-				<Popover.Trigger render={<Button density="compact" hierarchy="secondary" data-mindmap-people="" />}>
-					{t("participantsCount", people.length)}
+				<Popover.Trigger
+					render={
+						<Button
+							density="compact"
+							hierarchy="tertiary"
+							title={t("participantsCount", people.length)}
+							aria-label={t("participantsCount", people.length)}
+							data-mindmap-people=""
+						/>
+					}
+				>
+					<GroupIcon />
+					{people.length}
 				</Popover.Trigger>
 				<Popover.Portal>
 					<Popover.Positioner align="start" side="bottom" sideOffset={4}>
@@ -59,7 +70,10 @@ export function MindmapLiveControls({
 													density="compact"
 													hierarchy="secondary"
 													data-mindmap-follow={key}
-													onClick={() => onFollow(key === following ? null : key)}
+													onClick={() => {
+														participants.onOpenChange(false);
+														onFollow(key === following ? null : key);
+													}}
 												>
 													{key === following
 														? t("followingParticipant", one.name)
@@ -80,8 +94,12 @@ export function MindmapLiveControls({
 				</Button>
 			) : null}
 			<Popover.Root popup={changes}>
-				<Popover.Trigger render={<Button density="compact" hierarchy="secondary" data-mindmap-activity="" />}>
-					{t("activityButton")}
+				<Popover.Trigger
+					render={
+						<IconButton aria-label={t("activityButton")} title={t("activityButton")} data-mindmap-activity="" />
+					}
+				>
+					<HistoryIcon />
 				</Popover.Trigger>
 				<Popover.Portal>
 					<Popover.Positioner align="start" side="bottom" sideOffset={4}>

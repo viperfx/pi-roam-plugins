@@ -38,17 +38,21 @@ const grouped = [
 	"## Investigate",
 	"- [x] Same label",
 	"- [ ] Same label",
+	"- [ ] Omitted setup",
 	`- [ ] ${longStep}`,
 	"- [ ] <img src=x onerror=alert(1)>",
-	"- [ ] Check assumptions",
-	"",
-	"## Omitted section",
-	"- [x] This completed step still counts",
 	"",
 	"Fix and verify",
 	"--------------",
 	"- [-] Run the final check",
+	"- [x] Completed checkpoint",
 	"- [ ] Report back",
+	"- [ ] Check assumptions",
+	"",
+	"## Follow-up",
+	"- [ ] Hidden follow-up",
+	"- [ ] Another hidden follow-up",
+	"- [ ] Last follow-up",
 ].join("\n");
 
 async function checkTheme(browser: Browser, viewport: typeof DESKTOP, opposite: "light" | "dark") {
@@ -153,6 +157,11 @@ it(
 						"Branch ready.",
 						scriptCall(`return tools.rcarmo__plan__write({ markdown: '- [-] Other conversation now' });`),
 						"Branch plan saved.",
+						scriptCall(`
+							const base = await tools.rcarmo__plan__write({ markdown: '- [ ] Alpha\\n- [ ] Bravo' });
+							return tools.rcarmo__plan__plan({ action: "propose", order: [2,1], expectedRevision: base.revision });
+						`),
+						"Branch order proposed.",
 					],
 				},
 				ctx,
@@ -174,6 +183,10 @@ it(
 					await tools.rcarmo__plan__plan({ action: 'get' });
 				`),
 						"Grouped plan saved.",
+						scriptCall(
+							`return tools.rcarmo__plan__plan({ action: "propose", order: [9,8], expectedRevision: 2 });`,
+						),
+						"Suggested order.",
 						scriptCall(
 							`return tools.rcarmo__plan__update({ plan: [{ step: 'Start a flat plan', status: 'pending' }] });`,
 						),
@@ -249,18 +262,20 @@ it(
 			);
 			assert.deepEqual(
 				await browser.evaluate(`[...document.querySelectorAll('${result} h4')].map(e => e.textContent)`),
-				["Investigate", "Omitted section", "Fix and verify"],
+				["Investigate", "Fix and verify"],
 			);
 			assert.deepEqual(
 				await browser.evaluate(
 					`[...document.querySelectorAll('${result} li')].map(e => e.getAttribute('data-checklist-status'))`,
 				),
-				["pending", "pending", "pending", "completed", "in_progress", "pending"],
+				["pending", "pending", "in_progress", "completed", "pending", "pending"],
 			);
 			assert.equal(
-				await browser.evaluate(`${find(result)}.textContent.includes('2/8 completed') &&
-			${find(result)}.textContent.includes('2 earlier steps in Plan') &&
+				await browser.evaluate(`${find(result)}.textContent.includes('2/12 completed') &&
+			${find(result)}.textContent.includes('3 earlier steps in Plan') &&
+			${find(result)}.textContent.includes('3 later steps in Plan') &&
 			!${find(result)}.textContent.includes('Same label') &&
+			!${find(result)}.textContent.includes('Hidden follow-up') &&
 			${find(result)}.textContent.includes('Pending Report back') &&
 			${find(result)}.textContent.includes('<img src=x onerror=alert(1)>') && !${find(`${result} img`)} &&
 			!document.body.innerText.includes('Current session Plan checklist:')`),
@@ -268,7 +283,8 @@ it(
 			);
 			assert.equal(
 				await browser.evaluate(
-					`${find(result)}.textContent.indexOf("2 earlier steps in Plan") < ${find(result)}.textContent.indexOf("Investigate")`,
+					`${find(result)}.textContent.indexOf("3 earlier steps in Plan") < ${find(result)}.textContent.indexOf("Investigate") &&
+					${find(result)}.textContent.indexOf("3 later steps in Plan") > ${find(result)}.textContent.indexOf("Check assumptions")`,
 				),
 				true,
 			);
@@ -283,9 +299,27 @@ it(
 			);
 			await browser.size(DESKTOP);
 
+			// The settled Code Mode call, not its raw arguments, offers a private review in this area only.
+			const offer = "[data-plan-proposal] button";
+			await ask("Suggest moving a task");
+			await sawAnswer("Suggested order.");
+			await browser.wait(`!!${find(offer)} && !${find(offer)}.disabled`);
+			await browser.click(offer);
+			await browser.wait(`!!${find("[data-choice='Proposed order']")} && !!${find(source)}`);
+			await browser.click("[data-choice='Proposed order']");
+			await browser.click("[data-kurowire-send]");
+			await browser.wait(`(() => {
+				const text = ${find(source)}?.shadowRoot?.querySelector('.cm-content')?.textContent;
+				return text && text.includes('Check assumptions') && text.indexOf('Check assumptions') < text.indexOf('Report back');
+			})()`);
+			assert.equal(await browser.evaluate(`${find(offer)}.disabled`), true);
+			await browser.click("[data-plan-cancel] button");
+			await browser.wait(`!${find(source)} && !!${find(offer)}`);
+
 			// An existing tab can point to a different conversation. Opening from the result should focus it in place.
 			await page.open(address(["~side", "rcarmo.plan.pane", other]));
 			await browser.wait(`!!${find(planPane)} && !!${find(openButton)}`);
+			await browser.wait(`!!${find(offer)}?.disabled`);
 			await browser.click("[data-plan-edit] button");
 			const editor = `${find(source)}?.shadowRoot?.querySelector('.cm-content')`;
 			await browser.wait(`!!${editor}`);
@@ -348,6 +382,32 @@ it(
 			await ask("Write in branch", other);
 			await browser.wait(`!${find(result)} && ${find(planPane)}?.textContent.includes('Other conversation now')`);
 			assert.equal(await browser.evaluate(`document.body.innerText.includes('Main plan saved.')`), true);
+			// The branch transcript and Plan share a side stack. Opening a new Plan tab hides
+			// the source card before the destination mounts. The private review must survive.
+			const closePlan = 'button[aria-label="Close Plan"]';
+			await browser.wait(`!!${find(closePlan)}`);
+			await browser.evaluate(`${find(closePlan)}.click()`);
+			await browser.wait(`!${find(planPane)}`);
+			const showBranch = async () => {
+				await browser.evaluate(`${find(openBranch)}.click()`);
+				await browser.wait(`${find("[data-subagents-pane]")}?.getAttribute("data-subagents-pane") === "${other}"`);
+			};
+			await showBranch();
+			await ask("Suggest a different order in the branch", other);
+			await sawAnswer("Branch order proposed.");
+			const fromBranch = `[data-subagents-pane] ${offer}`;
+			await browser.wait(`!!${find(fromBranch)} && !${find(fromBranch)}.disabled`);
+			await browser.click(fromBranch);
+			const branchRoute = `location.pathname.endsWith('/rcarmo.plan.pane/${other}')`;
+			await browser.wait(`${branchRoute} && !!${find("[data-choice='Proposed order']")} && !!${editor}`);
+			await browser.click("[data-choice='Proposed order']");
+			await browser.click("[data-kurowire-send]");
+			const staged = `${editor}?.textContent.includes('Bravo- [ ] Alpha')`;
+			await browser.wait(staged);
+			await showBranch();
+			await browser.wait(`${find(fromBranch)}?.disabled`);
+			await browser.click(`[data-subagents-pane] ${openButton}`);
+			await browser.wait(`${branchRoute} && ${staged}`);
 			assert.deepEqual(browser.errors, []);
 		} finally {
 			await page.close(ctx);

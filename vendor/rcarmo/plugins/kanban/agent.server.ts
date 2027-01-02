@@ -36,6 +36,7 @@ import { kanbanPlugin } from "./plugin.ts";
 const switches = kanbanPlugin.thingValue(KanbanToolsKind, "switches", switchesValue(KANBAN_SWITCHES));
 export function serveAgent(host: FacetHost<PiRoamPrincipal>, guard: FileRevisionGuard, rooms: Rooms) {
 	serveToolSwitches(host, KanbanToolsKind, KANBAN_SWITCHES, switches);
+	const creating = new Set<string>();
 	host.serve(
 		KanbanAgentService,
 		({ session }, p, _admitted, self) => {
@@ -97,6 +98,45 @@ export function serveAgent(host: FacetHost<PiRoamPrincipal>, guard: FileRevision
 					ctx.abortSignal?.throwIfAborted();
 					room.guide(who, guide);
 					return { guided: true as const, machine: spot.machine, path, revision: guide.revision };
+				},
+				createBoard: async ({ lanes, ...spot }, ctx) => {
+					rooms.budget(who.by, 24);
+					const { result } = await authorizeAgent(
+						session,
+						spot,
+						"change",
+						things,
+						keep.value,
+						ctx,
+						async ({ env }, path) => {
+							const key = `${env.id}\0${path}`;
+							if (creating.has(key)) throw invalid("args", "This board is already being created.");
+							creating.add(key);
+							try {
+								let markdown: string;
+								try {
+									markdown = applyKanbanOperations(
+										parseKanbanMarkdown(""),
+										fileRevision(path, new Uint8Array()),
+										lanes.map((title) => ({ op: "add_lane", title })),
+									).markdown;
+								} catch (error) {
+									throw invalid("args", error instanceof Error ? error.message : "Invalid starter lanes.");
+								}
+								const bytes = new TextEncoder().encode(markdown);
+								const found = await env.fileInfo(path, ctx);
+								if (found.ok || found.error.code !== "not_found")
+									throw invalid("args", "The board already exists or cannot be inspected.");
+								const wrote = await env.writeFile(path, bytes, ctx);
+								if (!wrote.ok) throw invalid("args", wrote.error.message);
+								return { machine: spot.machine, path, revision: fileRevision(path, bytes) };
+							} finally {
+								creating.delete(key);
+							}
+						},
+						true,
+					);
+					return result!;
 				},
 				changeBoard: async ({ expectedRevision, operations, ...spot }, ctx) => {
 					rooms.budget(who.by, 24);

@@ -1,6 +1,17 @@
 # PowerToys
 
-Use PowerToys to find slow steps in a session, monitor the Pi server or preview links and images beside messages. In **Your preferences → PowerToys**, you can also filter the model picker and customise panes, terminals and the compose box.
+Find out why a reply was slow, see whether the Pi is running short of disk or memory, or get previews beside chat messages. Each feature is separate, so you turn on only the ones you want.
+
+## Pick the features you need
+
+Several features are off until you turn them on in **Your preferences → PowerToys**, where you can also customise panes, terminals and the compose box.
+
+- To check whether the Pi is short of disk or memory, look at **System** at the bottom of the sidebar. Only Pi owners see it.
+- To find why a reply was slow, choose **Timing** from a session’s **+** menu.
+- To see thumbnails of images in chat, turn on **Preview local images in the timeline**. Owners can also turn on **Preview remote links in the timeline**; the Pi server then visits public links in visible messages (see [Preview links and images](#preview-links-and-images)).
+- To dictate a message, turn on **Enable voice dictation** and press **Dictate** beside Send.
+- To see which chats have agents working, turn on **Show active agents in the sidebar footer**.
+- To shorten the model picker, add models to **Allowed models** under **Active model allowlist** and turn on **Filter model pickers and subagent tool choices**.
 
 ## Global settings
 
@@ -42,7 +53,7 @@ PowerToys carries the initiating selection through subagent replies and worker r
 
 ## Monitor the Pi server
 
-Owners can see **System** at the bottom of the sidebar, below **Subscriptions** if present. Each graph keeps 30 samples. You can compare CPU use, system memory, free disk space, I/O and the Pi server’s own memory use. GPU and swap readings depend on the host. The sidebar polls for samples only while the section is expanded and visible.
+Owners can see **System** at the bottom of the sidebar, below **Subscriptions** if present. Each graph keeps 30 samples. You can compare CPU use, system memory, free disk space, I/O, primary network interface traffic on Linux and the Pi server’s own memory use. GPU and swap readings depend on the host. The sidebar polls for samples only while the section is expanded and visible.
 
 [![System graphs below Subscriptions, with CPU, memory, storage, server process and GPU readings open.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/powertoys-meters.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/powertoys-meters.png)
 
@@ -60,6 +71,18 @@ Turn on **Show active agents in the sidebar footer** in **Your preferences → P
 Each agent has one row. Select the machine icon beside the chat name to read its working folder and machine, if you have access. The compact **Last confirmed context** meter sits at the right and matches the one below the composer. Hover over it to see the last committed response’s token count and the model’s context capacity. The meter keeps that reading while tools run or new messages arrive. A model change, reset or compaction clears it until another response confirms both values. It does not estimate the next request’s size.
 
 The indicator updates as work starts or stops and disappears when no readable chats are working. It requires access to the Pi-wide session list. A sign-in with access only to an individual session can still open that session, but won’t see the indicator.
+
+## Be reminded of waiting questions
+
+Turn on **Remind me of questions waiting in this chat** in **Your preferences → PowerToys**. The setting is off by default and is personal. When an agent in the chat you are in asks you a Pi Question, a note under the message box says so and links to the question in the conversation. Answer it there, with the form Pi already shows. The note does not copy or send your draft.
+
+With the setting on, PowerToys reads one page of your actionable Pi Inbox requests at a time, up to five pages of 100, and again whenever Pi reports that the Inbox changed. It keeps only Questions that name this readable chat. It links to a Question once Pi has a committed transcript entry. Requests from other plugins, approvals and chats you can't read are ignored. If more than the cap is waiting, the note says “at least” and gives the count it found. The note disappears when you sign out, disconnect or lose access to the conversation. It sends nothing, polls nothing and adds no agent tool.
+
+## Draft a handoff request
+
+Turn on **Show a handoff request in the compose box** in **Your preferences → PowerToys**. This personal setting is off by default. In a writable main conversation in Coding, choose **Draft handoff request**. PowerToys adds an editable request on a new line after your draft, leaving existing text and mentions intact. Review or change it before you choose **Send**, or discard it.
+
+The shortcut sends nothing itself and does not change automatic compaction. A handoff continues the same conversation in a fresh model context with its transcript intact. The agent can perform it only if the native handoff tool is available there and you send an explicit request.
 
 ## Find slow steps in a session
 
@@ -131,8 +154,8 @@ Double-click the handle to restore automatic sizing. With the handle focused, us
 
 - **Show quick pane zoom and split controls** adds buttons to desktop pane tabs. Use `Shift+Mod+Enter` to zoom or restore a pane. Use the arrows to move a pane. You can split a group to the right or below when it contains at least two tabs.
 - **Hide "Invite people" from the compose box** removes the invitation when you work alone. You still see who is present in shared sessions.
-- **Use the Hydra icon in the compose box** replaces the computer glyph when the open conversation works on a Hydra machine. It leaves the native location button and its tooltip in place. Off by default.
-- **Update browser title with current focus** puts the session name and focused pane in the browser tab. It also shows the parent project where applicable, the active view or dialog and the turn status: `⟳` working, `●` needs attention or `!` failed. Turn it off to restore Pi Roam’s title.
+- **Show the machine icon in the compose box** puts the machine type’s icon in the location button, for example Hydra or Portainer. SSH uses a terminal and Radius uses a cloud. The computer icon stays in forced colours mode, on **This device**, and for machines you cannot read or that have no distinct icon. The tooltip and location picker work as before. Off by default.
+- **Update browser title with current focus** puts the session name and focused pane in the browser tab. It also shows the parent project where applicable, the active view or dialog and the turn status: a six-position Braille spinner for working (updated every half second), `●` needs attention or `!` failed. Turn it off to restore Pi Roam’s title.
 
 ## Drop files or paste images into a terminal
 

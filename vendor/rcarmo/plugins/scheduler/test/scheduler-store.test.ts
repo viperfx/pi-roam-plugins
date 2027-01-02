@@ -826,6 +826,16 @@ it("enforces script and bridge permissions, executes only in the target environm
 				assert.equal(run.status, "succeeded", String(run.error));
 				assert.equal(run.exitCode, 0);
 				assert.equal(run.outputSummary, folder);
+				// The time limit is in seconds all the way to the environment.
+				const { task: slow } = await svc.make(
+					{ ...cronTask, session: harness.session, command: "sleep 20", timeoutSec: 1 },
+					call,
+				);
+				const startedMs = Date.now();
+				const late = await svc.runNow({ id: slow.id, force: true }, call);
+				assert.equal(late.run.status, "failed");
+				assert.match(late.run.error ?? "", /timeout/);
+				assert.ok(Date.now() - startedMs < 15_000, "the script was stopped at its limit");
 				const missingEnv = await svc.runNow({ id: ownerTasks.nowhere.id, force: true }, call);
 				assert.equal(missingEnv.run.status, "failed");
 				assert.match(missingEnv.run.error ?? "", /no working location/);

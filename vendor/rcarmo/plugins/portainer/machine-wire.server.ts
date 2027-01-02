@@ -5,7 +5,7 @@ import type { TLSSocket } from "node:tls";
 import type { Transport, TransportEvents } from "@earendil-works/pi-roam/v1/server";
 import type { PortainerAuthConfig } from "./client.ts";
 import { normalizePortainerBaseUrl } from "./contract.ts";
-import { fullId, refused } from "./machine-policy.ts";
+import { fullId, MachineConnectionError, refused } from "./machine-policy.ts";
 
 const MEDIA = "application/vnd.docker.multiplexed-stream";
 const MAX_FRAME = 16 * 1024 * 1024;
@@ -51,7 +51,12 @@ export class DockerStdout extends Transform {
 }
 
 export function verifiedBase(auth: PortainerAuthConfig) {
-	const base = new URL(normalizePortainerBaseUrl(auth.baseUrl));
+	let base: URL;
+	try {
+		base = new URL(normalizePortainerBaseUrl(auth.baseUrl));
+	} catch (error) {
+		throw new MachineConnectionError(error);
+	}
 	if (
 		base.protocol !== "https:" ||
 		auth.allowInsecureTls !== false ||
@@ -59,7 +64,7 @@ export function verifiedBase(auth: PortainerAuthConfig) {
 		auth.allowDestructive !== true ||
 		!auth.apiKey.trim()
 	)
-		throw refused("verified Portainer HTTPS and an exec-enabled source are required");
+		throw new MachineConnectionError();
 	return base.href;
 }
 

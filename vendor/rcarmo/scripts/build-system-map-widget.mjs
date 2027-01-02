@@ -22,6 +22,7 @@ const face = async (name, file, weights) =>
 	`@font-face{font-family:"Niphra ${name}";src:url(data:font/woff2;base64,${await readFile(`${fonts}/files/Niphra${file}.woff2`, "base64")}) format('woff2');font-weight:${weights};font-display:swap}`;
 const notices = await Promise.all(
 	[
+		"shared/kurowire-MIT.txt",
 		`${fonts}/licenses/niphra-sans.txt`,
 		`${fonts}/licenses/niphra-mono.txt`,
 		...["react", "react-dom", "@base-ui/react", "@earendil-works/elanor-react"].map(

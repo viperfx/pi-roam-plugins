@@ -10,7 +10,12 @@ import { Theme as ChromeTheme } from "@earendil-works/pi-roam/v1/web/chrome";
 import { PageRoot } from "@earendil-works/pi-roam/v1/web/kit";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { fixturePage } from "../../../shared/test/component.ts";
-import { PalettePreference, StripedTablesPreference, TintPreference } from "../contract.ts";
+import {
+	IgnoreFolderThemesPreference,
+	PalettePreference,
+	StripedTablesPreference,
+	TintPreference,
+} from "../contract.ts";
 import { THEME_HEAD_SCRIPT } from "../head-script.ts";
 import { REMEMBERED_KEY, readRememberedTheme } from "../remembered.ts";
 import themesWeb from "../web.tsx";
@@ -34,6 +39,8 @@ async function openGallery(test: TestContext) {
 			preferences: [
 				[PalettePreference, "default"],
 				[TintPreference, ""],
+				[StripedTablesPreference, false],
+				[IgnoreFolderThemesPreference, false],
 				[ChromeTheme, "system"],
 			],
 			serve: [
@@ -61,11 +68,17 @@ async function openGallery(test: TestContext) {
 it("renders the Themes swatch gallery, switches palettes live, and supports Default accent tinting", async (test) => {
 	const page = await openGallery(test);
 	page.render(<Root />);
+	await page.loaded();
 	await waitFor(() => assert.ok(document.querySelector("[data-themes-gallery]") !== null, "renders Themes gallery"));
 	assert.ok(document.querySelector("[data-themes-icon]") !== null, "renders the Pi Mosaic & Wire ThemesIcon");
 	assert.equal(document.querySelectorAll("[data-theme-card]").length, 56, "renders all 56 theme cards");
 
-	const draculaCard = document.querySelector<HTMLButtonElement>('[data-theme-card="dracula"]');
+	assert.ok(document.querySelector("[data-themes-folder-themes]") !== null, "renders folder themes entry point");
+	assert.ok(
+		document.querySelector('[data-theme-duplicate="dracula"]') !== null,
+		"offers an inactive copy to the current folder",
+	);
+	const draculaCard = document.querySelector<HTMLButtonElement>('[data-theme-pick="dracula"]');
 	assert.ok(draculaCard !== null);
 	await page.user.click(draculaCard);
 
@@ -95,11 +108,16 @@ it("renders the Themes swatch gallery, switches palettes live, and supports Defa
 it("combines the palette query and mode, retaining mode and focus when clearing the query", async (test) => {
 	const page = await openGallery(test);
 	page.render(<Root />);
+	await page.loaded();
 	const { screen, user } = page;
 	const search = await screen.findByRole<HTMLInputElement>("searchbox", { name: "Palette name or ID…" });
 	const modes = within(screen.getByRole("group", { name: "Palette mode" }));
 	const cards = within(document.querySelector<HTMLElement>("[data-themes-grid]")!);
-	const visible = () => cards.queryAllByRole("button").map((card) => card.getAttribute("data-theme-card"));
+	const visible = () =>
+		cards
+			.queryAllByRole("button")
+			.map((card) => card.getAttribute("data-theme-pick"))
+			.filter(Boolean);
 	const all = modes.getByRole("button", { name: "All", pressed: true });
 	const dark = modes.getByRole("button", { name: "Dark", pressed: false });
 	const light = modes.getByRole("button", { name: "Light", pressed: false });
@@ -163,6 +181,7 @@ it("combines the palette query and mode, retaining mode and focus when clearing 
 it("persists the Striped tables checkbox independently of the palette", async (test) => {
 	const page = await openGallery(test);
 	page.render(<Root />);
+	await page.loaded();
 	const root = document.documentElement;
 	const checkbox = await page.screen.findByRole("checkbox", { name: "Striped tables" });
 	const stripesWrites = () =>
@@ -187,13 +206,13 @@ it("persists the Striped tables checkbox independently of the palette", async (t
 	});
 	assert.deepEqual(stripesWrites(), [{ version: 1, value: true }]);
 
-	await page.user.click(await page.screen.findByRole("button", { name: /Dracula/ }));
+	await page.user.click(document.querySelector<HTMLButtonElement>('[data-theme-pick="dracula"]')!);
 	await waitFor(() => assert.equal(root.dataset.piTheme, "dracula"));
 	assert.equal(checkbox.getAttribute("aria-checked"), "true");
 	assert.equal(root.hasAttribute(STRIPES_ATTR), true);
 	assert.equal(readRememberedTheme().stripedTables, true);
 
-	await page.user.click(await page.screen.findByRole("button", { name: /^Default/ }));
+	await page.user.click(document.querySelector<HTMLButtonElement>('[data-theme-pick="default"]')!);
 	await waitFor(() => assert.equal(root.dataset.piTheme, undefined));
 	assert.equal(checkbox.getAttribute("aria-checked"), "true");
 	assert.equal(root.hasAttribute(STRIPES_ATTR), true);
@@ -241,6 +260,7 @@ it("applies remembered stripes before live preferences arrive and removes the at
 	} finally {
 		page.frames.release();
 	}
+	await page.loaded();
 	const checkbox = await page.screen.findByRole("checkbox", { name: "Striped tables" });
 	await waitFor(() => {
 		assert.equal(checkbox.getAttribute("aria-checked"), "false");

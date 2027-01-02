@@ -30,14 +30,17 @@ import facet, { admitSubscriptions, resolveScopedAccounts } from "../server.ts";
 
 const direct = "direct" as ProviderId;
 const codex = "codex" as ProviderId;
-const mistral = "mistral" as ProviderId;
 const work = "work" as SessionId;
 const home = "home" as SessionId;
 const types = new Map([
 	[direct, "openai"],
 	[codex, "openai-codex"],
 	["key", "openrouter"],
-	[mistral, "mistral"],
+	["mistral", "mistral"],
+	["minimax", "minimax"],
+	["minimax-cn", "minimax-cn"],
+	["zai", "zai"],
+	["zai-coding-cn", "zai-coding-cn"],
 	["radius", "radius"],
 ]);
 const rows = [...types].map(([thing, type]) => ({
@@ -104,7 +107,8 @@ function providers() {
 						},
 					},
 				};
-			if (contract === Secrets)
+			if (contract === Secrets) {
+				calls.push("secrets");
 				return {
 					get: async ({ thing }: { thing: string }) => {
 						calls.push(`vault:${thing}`);
@@ -118,6 +122,7 @@ function providers() {
 						);
 					},
 				};
+			}
 			const providerType = types.get(thing);
 			if (providerType && contract === builtInKindOf(providerType)?.contract) {
 				calls.push(`metadata:${thing}`);
@@ -129,7 +134,8 @@ function providers() {
 					get source() {
 						return state.source === "missing" ? undefined : constant({ kind: state.source, where: state.where });
 					},
-					authorize: async () => {
+					authorize: async (target: object) => {
+						assert.deepEqual(target, {});
 						calls.push(`authorize:${thing}`);
 						state.refresh();
 						return { auth: { apiKey: "configured-key" } };
@@ -237,26 +243,38 @@ it("retains key-based adapters and resolves the singleton Radius account only wi
 	);
 });
 
-it("only gets a Mistral inference API key for a session granted Use", async () => {
-	const { calls, server, grants, state } = providers();
-	assert.deepEqual(await resolveSessionAccounts(server, work, mistral), []);
-	assert.ok(!calls.includes(`metadata:${mistral}`));
-	grants.set(work, [mistral]);
-	assert.deepEqual(await resolveSessionAccounts(server, work, mistral), [], "never uses an OAuth token");
-	assert.ok(!calls.some((entry) => entry.startsWith("authorize:") || entry.startsWith("vault:")));
-	state.method = "api_key";
-	const [account] = await resolveSessionAccounts(server, work, mistral);
-	assert.ok(account && account.provider === "mistral");
-	assert.equal(account.token, "configured-key");
-	assert.ok(!calls.some((entry) => entry.startsWith("vault:")));
-	state.refresh = () => {
-		throw new Error("This key requires a model binding");
-	};
-	assert.deepEqual(await resolveSessionAccounts(server, work, mistral), []);
-	assert.ok(!calls.some((entry) => entry.startsWith("vault:")));
-	state.refresh = () => grants.set(work, []);
-	assert.deepEqual(await resolveSessionAccounts(server, work, mistral), []);
-});
+for (const provider of ["mistral", "minimax", "minimax-cn", "zai", "zai-coding-cn"] as const) {
+	it(`only authorizes the effective ${provider} API key with Use and without opening Secrets`, async () => {
+		const { calls, server, grants, state } = providers();
+		const id = provider as ProviderId;
+		const inspect = ["scope:work:own", `kind:${id}`, `metadata:${id}`];
+		const authorize = [...inspect, `authorize:${id}`];
+		state.method = "api_key";
+		assert.deepEqual(await resolveSessionAccounts(server, work, id), []);
+		assert.deepEqual(calls.splice(0), ["scope:work:own"]);
+
+		grants.set(work, [id]);
+		state.method = "oauth";
+		assert.deepEqual(await resolveSessionAccounts(server, work, id), [], "never uses an OAuth token");
+		assert.deepEqual(calls.splice(0), inspect);
+
+		state.method = "api_key";
+		const [account] = await resolveSessionAccounts(server, work, id);
+		assert.ok(account && account.provider === provider);
+		assert.equal(account.token, "configured-key");
+		assert.deepEqual(calls.splice(0), authorize);
+
+		state.refresh = () => {
+			throw new Error("This key requires a model binding");
+		};
+		assert.deepEqual(await resolveSessionAccounts(server, work, id), []);
+		assert.deepEqual(calls.splice(0), authorize);
+
+		state.refresh = () => grants.set(work, []);
+		assert.deepEqual(await resolveSessionAccounts(server, work, id), []);
+		assert.deepEqual(calls, authorize);
+	});
+}
 
 function workerReader(server: Ctx<PiRoamPrincipal>) {
 	type Reader = {

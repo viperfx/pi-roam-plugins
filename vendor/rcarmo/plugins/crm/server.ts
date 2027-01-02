@@ -34,6 +34,7 @@ import {
 	type RowTarget,
 } from "./contract.ts";
 import { CrmStore } from "./crm-store.ts";
+import { MailBrowse } from "./mail-browse.ts";
 import * as op from "./operations.ts";
 import { crmPlugin } from "./plugin.ts";
 
@@ -134,10 +135,30 @@ export default defineFacet((host) => {
 		};
 	});
 	thingServer(host, ArchiveKind, {
-		implement: ({ thing, self }) => {
+		accepts: { 1: {}, 2: {} },
+		implement: ({ thing, workspace, caller, self }) => {
 			const runtime = self.registry(ServerRuntime);
 			const book = () => archiveDirectory(runtime.value.dataDir, thing);
+			// The Thing gates each method. Check the same grant again after asynchronous MIME
+			// parsing too, so no result is released if permission was withdrawn in flight.
+			const browse =
+				<A, T>(call: (mail: MailBrowse, args: A) => T) =>
+				async (args: A, ctx: Ctx<PiRoamPrincipal>): Promise<Awaited<T>> => {
+					await admitted(workspace, thing, caller, ctx);
+					const answer = await withBook(book, ctx, (crm) =>
+						call(new MailBrowse(crm, JSON.stringify([workspace, thing])), args),
+					);
+					await admitted(workspace, thing, caller, ctx);
+					ctx.abortSignal?.throwIfAborted();
+					return answer;
+				};
 			return {
+				browseMessages: browse((mail, args: Parameters<MailBrowse["search"]>[0]) => mail.search(args)),
+				browseContactMail: browse((mail, args: Parameters<MailBrowse["contact"]>[0]) => mail.contact(args)),
+				browseThread: browse((mail, args: Parameters<MailBrowse["thread"]>[0]) => mail.thread(args)),
+				browseBody: browse((mail, args: Parameters<MailBrowse["body"]>[0]) => mail.body(args)),
+				browseAttachments: browse((mail, args: Parameters<MailBrowse["files"]>[0]) => mail.files(args)),
+				browseAttachment: browse((mail, args: Parameters<MailBrowse["file"]>[0]) => mail.file(args)),
 				stats: bookMethod(book, op.stats),
 				stages: async () => result(op.stages()),
 				identities: bookMethod(book, (crm) => ({ identities: crm.identities() })),
@@ -174,6 +195,10 @@ export default defineFacet((host) => {
 				attachment: (args, ctx) => withBook(book, ctx, (crm) => op.attachment(crm, args)),
 				importMail: (args, ctx) =>
 					withBook(book, ctx, async (crm, root) => result(await op.importMail(crm, root, args, ctx.abortSignal))),
+				importUploads: (args, ctx) => {
+					if (caller.kind !== "agent") throw forbidden("Only session agents can import CRM uploads");
+					return withBook(book, ctx, async (crm) => result(await op.importUploads(crm, args, ctx.abortSignal)));
+				},
 				graphSync: async (args, ctx) => {
 					if (graphInProgress.has(thing))
 						throw invalid("args", "A Graph sync is already running for this archive");

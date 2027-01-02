@@ -1,0 +1,576 @@
+{
+  "id": "fig-lifecycle-scene",
+  "title": "Worker, Durable call and terminal state machines",
+  "description": "State transitions for per-session worker processes across crashes, link drops and explicit stops, checkpointed Durable tool calls separating running, parked and interrupted states, and detached pi-env terminals separating browser view revocation from PTY termination.",
+  "width": 960,
+  "height": 826,
+  "panels": [
+    {
+      "x": 24,
+      "y": 34,
+      "w": 912,
+      "h": 242,
+      "title": "Session worker process · pi.runner"
+    },
+    {
+      "x": 24,
+      "y": 292,
+      "w": 912,
+      "h": 226,
+      "title": "Durable tool-call recovery · pi-durable"
+    },
+    {
+      "x": 24,
+      "y": 534,
+      "w": 912,
+      "h": 246,
+      "title": "Terminal PTY & browser attachment · pi.terminals"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "sm-w-idle",
+      "x": 36,
+      "y": 104,
+      "w": 204,
+      "h": 106,
+      "title": "Idle (no worker)",
+      "lines": [
+        "no worker needed",
+        "sidebar reads server"
+      ],
+      "role": "neutral"
+    },
+    {
+      "id": "sm-w-live",
+      "x": 264,
+      "y": 104,
+      "w": 204,
+      "h": 106,
+      "title": "Active worker",
+      "lines": [
+        "process group",
+        "start ≤ 60 s"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "sm-w-fail",
+      "x": 492,
+      "y": 104,
+      "w": 204,
+      "h": 106,
+      "title": "Failed (backoff)",
+      "lines": [
+        "1 s → 10 min wait",
+        "retry or Apply"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "sm-w-stop",
+      "x": 720,
+      "y": 104,
+      "w": 204,
+      "h": 106,
+      "title": "Stopped",
+      "lines": [
+        "explicit stop",
+        "waits for retry"
+      ],
+      "role": "error"
+    },
+    {
+      "id": "sm-d-intent",
+      "x": 36,
+      "y": 360,
+      "w": 204,
+      "h": 106,
+      "title": "Intent stored",
+      "lines": [
+        "committed before",
+        "execute() runs"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "sm-d-run",
+      "x": 264,
+      "y": 360,
+      "w": 204,
+      "h": 106,
+      "title": "Running",
+      "lines": [
+        "safe cut resumes",
+        "result commits"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "sm-d-park",
+      "x": 492,
+      "y": 360,
+      "w": 204,
+      "h": 106,
+      "title": "Parked",
+      "lines": [
+        "holds no process",
+        "survives restart"
+      ],
+      "role": "effect"
+    },
+    {
+      "id": "sm-d-err",
+      "x": 720,
+      "y": 360,
+      "w": 204,
+      "h": 106,
+      "title": "Interrupted / Limit",
+      "lines": [
+        "unsafe cut or",
+        "restart limit"
+      ],
+      "role": "error"
+    },
+    {
+      "id": "sm-t-pty",
+      "x": 36,
+      "y": 610,
+      "w": 162,
+      "h": 106,
+      "title": "Held PTY",
+      "lines": [
+        "pi-env daemon",
+        "keeps shell up"
+      ],
+      "role": "effect"
+    },
+    {
+      "id": "sm-t-use",
+      "x": 218,
+      "y": 610,
+      "w": 162,
+      "h": 106,
+      "title": "Interactive",
+      "lines": [
+        "Use: keys",
+        "& resize"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "sm-t-see",
+      "x": 400,
+      "y": 610,
+      "w": 162,
+      "h": 106,
+      "title": "Read-only",
+      "lines": [
+        "See: watch",
+        "no keys"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "sm-t-vend",
+      "x": 582,
+      "y": 610,
+      "w": 162,
+      "h": 106,
+      "title": "View ended",
+      "lines": [
+        "access lost",
+        "PTY stays up"
+      ],
+      "role": "neutral"
+    },
+    {
+      "id": "sm-t-kill",
+      "x": 764,
+      "y": 610,
+      "w": 160,
+      "h": 106,
+      "title": "PTY killed",
+      "lines": [
+        "close or",
+        "archive"
+      ],
+      "role": "error"
+    }
+  ],
+  "edges": [
+    {
+      "id": "sm-we1",
+      "points": [
+        [
+          240,
+          140
+        ],
+        [
+          264,
+          140
+        ]
+      ],
+      "kind": "flow",
+      "from": "sm-w-idle",
+      "to": "sm-w-live"
+    },
+    {
+      "id": "sm-we2",
+      "points": [
+        [
+          264,
+          174
+        ],
+        [
+          240,
+          174
+        ]
+      ],
+      "kind": "flow",
+      "from": "sm-w-live",
+      "to": "sm-w-idle",
+      "label": {
+        "x": 252,
+        "y": 230,
+        "text": "5 min idle / link lost"
+      }
+    },
+    {
+      "id": "sm-we3",
+      "points": [
+        [
+          468,
+          156
+        ],
+        [
+          492,
+          156
+        ]
+      ],
+      "kind": "error",
+      "from": "sm-w-live",
+      "to": "sm-w-fail",
+      "label": {
+        "x": 480,
+        "y": 96,
+        "text": "crash / repeat loss ≤60 s"
+      }
+    },
+    {
+      "id": "sm-we4",
+      "points": [
+        [
+          594,
+          210
+        ],
+        [
+          594,
+          234
+        ],
+        [
+          390,
+          234
+        ],
+        [
+          390,
+          210
+        ]
+      ],
+      "kind": "optional",
+      "from": "sm-w-fail",
+      "to": "sm-w-live",
+      "label": {
+        "x": 492,
+        "y": 230,
+        "text": "backoff · retry · Apply"
+      }
+    },
+    {
+      "id": "sm-we5",
+      "points": [
+        [
+          696,
+          156
+        ],
+        [
+          720,
+          156
+        ]
+      ],
+      "kind": "error",
+      "from": "sm-w-fail",
+      "to": "sm-w-stop",
+      "label": {
+        "x": 708,
+        "y": 96,
+        "text": "stop suspends"
+      }
+    },
+    {
+      "id": "sm-we6",
+      "points": [
+        [
+          822,
+          210
+        ],
+        [
+          822,
+          258
+        ],
+        [
+          342,
+          258
+        ],
+        [
+          342,
+          210
+        ]
+      ],
+      "kind": "optional",
+      "from": "sm-w-stop",
+      "to": "sm-w-live",
+      "label": {
+        "x": 640,
+        "y": 254,
+        "text": "retry"
+      }
+    },
+    {
+      "id": "sm-de1",
+      "points": [
+        [
+          240,
+          412
+        ],
+        [
+          264,
+          412
+        ]
+      ],
+      "kind": "flow",
+      "from": "sm-d-intent",
+      "to": "sm-d-run"
+    },
+    {
+      "id": "sm-de2",
+      "points": [
+        [
+          468,
+          396
+        ],
+        [
+          492,
+          396
+        ]
+      ],
+      "kind": "flow",
+      "from": "sm-d-run",
+      "to": "sm-d-park",
+      "label": {
+        "x": 480,
+        "y": 352,
+        "text": "park"
+      }
+    },
+    {
+      "id": "sm-de3",
+      "points": [
+        [
+          492,
+          428
+        ],
+        [
+          468,
+          428
+        ]
+      ],
+      "kind": "optional",
+      "from": "sm-d-park",
+      "to": "sm-d-run"
+    },
+    {
+      "id": "sm-de4",
+      "points": [
+        [
+          366,
+          466
+        ],
+        [
+          366,
+          498
+        ],
+        [
+          822,
+          498
+        ],
+        [
+          822,
+          466
+        ]
+      ],
+      "kind": "error",
+      "from": "sm-d-run",
+      "to": "sm-d-err",
+      "label": {
+        "x": 594,
+        "y": 494,
+        "text": "unsafe interruption or restart limit"
+      }
+    },
+    {
+      "id": "sm-te1",
+      "points": [
+        [
+          198,
+          662
+        ],
+        [
+          218,
+          662
+        ]
+      ],
+      "kind": "flow",
+      "from": "sm-t-pty",
+      "to": "sm-t-use"
+    },
+    {
+      "id": "sm-te2",
+      "points": [
+        [
+          117,
+          610
+        ],
+        [
+          117,
+          584
+        ],
+        [
+          481,
+          584
+        ],
+        [
+          481,
+          610
+        ]
+      ],
+      "kind": "flow",
+      "from": "sm-t-pty",
+      "to": "sm-t-see",
+      "label": {
+        "x": 300,
+        "y": 580,
+        "text": "See attach"
+      }
+    },
+    {
+      "id": "sm-te3",
+      "points": [
+        [
+          380,
+          646
+        ],
+        [
+          400,
+          646
+        ]
+      ],
+      "kind": "optional",
+      "from": "sm-t-use",
+      "to": "sm-t-see"
+    },
+    {
+      "id": "sm-te4",
+      "points": [
+        [
+          400,
+          678
+        ],
+        [
+          380,
+          678
+        ]
+      ],
+      "kind": "optional",
+      "from": "sm-t-see",
+      "to": "sm-t-use"
+    },
+    {
+      "id": "sm-te5",
+      "points": [
+        [
+          562,
+          662
+        ],
+        [
+          582,
+          662
+        ]
+      ],
+      "kind": "error",
+      "from": "sm-t-see",
+      "to": "sm-t-vend"
+    },
+    {
+      "id": "sm-te6",
+      "points": [
+        [
+          299,
+          716
+        ],
+        [
+          299,
+          740
+        ],
+        [
+          663,
+          740
+        ],
+        [
+          663,
+          716
+        ]
+      ],
+      "kind": "error",
+      "from": "sm-t-use",
+      "to": "sm-t-vend",
+      "label": {
+        "x": 481,
+        "y": 736,
+        "text": "access lost"
+      }
+    },
+    {
+      "id": "sm-te7",
+      "points": [
+        [
+          117,
+          716
+        ],
+        [
+          117,
+          764
+        ],
+        [
+          844,
+          764
+        ],
+        [
+          844,
+          716
+        ]
+      ],
+      "kind": "error",
+      "from": "sm-t-pty",
+      "to": "sm-t-kill",
+      "label": {
+        "x": 481,
+        "y": 760,
+        "text": "close terminal or archive/remove session"
+      }
+    }
+  ],
+  "notes": [
+    "Normal tool completion commits a result from Running; parked calls survive restarts without running tool code."
+  ]
+}

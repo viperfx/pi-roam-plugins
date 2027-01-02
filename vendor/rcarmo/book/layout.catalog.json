@@ -1,0 +1,16 @@
+{
+ "generated": "scripts/autolayout.ts",
+ "fingerprint": "6141610fb7f81ecf041355c39e96c380573bf6176111206bd8477bec82d7c8ec",
+ "score": 212.1,
+ "pages": 66,
+ "sparse": [],
+ "short": [
+  46
+ ],
+ "figures": {
+  "fig-auth": {
+   "after": 3
+  }
+ },
+ "sections": {}
+}

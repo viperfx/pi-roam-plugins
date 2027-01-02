@@ -6,9 +6,18 @@ import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, it } from "node:test";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import { fauxAssistantMessage } from "@earendil-works/pi-roam/v1/server";
-import { owner, TEST_MODEL_PROVIDER, testHarness, testPlugin, testServer } from "@earendil-works/pi-roam/v1/testing";
+import {
+	owner,
+	person,
+	TEST_MODEL_PROVIDER,
+	testHarness,
+	testPlugin,
+	testServer,
+	thingsStore,
+	within,
+} from "@earendil-works/pi-roam/v1/testing";
 import { stagePlugin } from "../../../scripts/lib/stage-plugin.ts";
 import {
 	counterDelta,
@@ -20,6 +29,7 @@ import {
 	parseTelemetryConfig,
 	TelemetryAdmin,
 	type TelemetryConfig,
+	TelemetryHardware,
 	type TokenUsage,
 } from "../contract.ts";
 import {
@@ -546,5 +556,42 @@ it("loads alongside rcarmo.usage and exports real session worker turns end-to-en
 	assert.match(lines, /piroam\.e2e-box\.usage\.faux\.[a-z0-9_-]+\.tokens\.total [1-9][0-9]* /);
 	assert.match(lines, /piroam\.e2e-box\.usage\.faux\.[a-z0-9_-]+\.tokens\.prompt [1-9][0-9]* /);
 	assert.deepEqual(harness.errors, []);
+	assert.deepEqual(server.errors, []);
+});
+
+it("denies the real hardware remote to non-owners and withdraws a live hold when ownership is revoked", async () => {
+	const isolated = await tempDir("telemetry-hardware-admission-");
+	await stagePlugin(isolated, "telemetry");
+	await stagePlugin(isolated, "usage");
+	const server = await testServer({ plugins: [isolated] }, context);
+	cleanups.push(() => server.close(context));
+	const viewer = await person(server, { name: "Hardware viewer" }, context);
+	const client = await server.client(viewer, context);
+	const store = await thingsStore(server.host, context);
+	const holdHardware = () => client.hold(TelemetryHardware, {}, context);
+	const waitDenied = (remote: ReturnType<typeof holdHardware>) =>
+		until(
+			remote.state,
+			(state) => state.kind === "failed" && state.cause.kind === "denied",
+			within("hardware admission", context),
+		);
+	const denied = holdHardware();
+	try {
+		await waitDenied(denied);
+	} finally {
+		denied.release();
+	}
+	await store.setOwner({ person: viewer.person, owner: true }, context);
+	const live = holdHardware();
+	try {
+		const snapshot = await until(live.snapshot, (value) => value !== null, within("first hardware sample", context));
+		assert.ok(snapshot);
+		assert.equal(snapshot.history.length, 1);
+		assert.equal(snapshot.cpuPercent, null);
+		await store.setOwner({ person: viewer.person, owner: false }, context);
+		await waitDenied(live);
+	} finally {
+		live.release();
+	}
 	assert.deepEqual(server.errors, []);
 });

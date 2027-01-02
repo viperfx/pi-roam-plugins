@@ -1,0 +1,41 @@
+.bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small, 8px);
+	padding: var(--semantic-dimension-space-padding-small, 6px) var(--semantic-dimension-space-padding-medium, 10px);
+	border: 1px solid var(--semantic-color-border-primary, light-dark(#d5d8de, #3a3f4a));
+	border-radius: var(--semantic-dimension-radius-medium, 8px);
+	background: var(--semantic-color-background-surface, light-dark(#fff, #1d2026));
+	color: var(--semantic-color-text-primary, light-dark(#1d2330, #e6e9ef));
+	font: var(--semantic-typography-ui-secondary, 13px / 1.4 system-ui, sans-serif);
+	color-scheme: light dark;
+}
+/* The live region stays in the page; the bar draws nothing while there is nothing to say. */
+.bar[data-empty] {
+	display: block;
+	padding: 0;
+	border: 0;
+	background: none;
+}
+.bar:not([data-empty]) .actions:empty {
+	display: none;
+}
+.text {
+	flex: 1 1 14em;
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+.bar[data-empty] .text {
+	position: absolute;
+	inline-size: 1px;
+	block-size: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-x-small, 6px);
+}

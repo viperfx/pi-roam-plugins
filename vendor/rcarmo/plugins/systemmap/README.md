@@ -1,6 +1,6 @@
 # System Map
 
-Choose **+ New → System Map** in a session to trace requests between services. Use the charts to spot bottlenecks and follow the same path with a colleague or the session’s agent.
+See where requests slow down between your services on a map with charts, and walk through the same path with a colleague or the session’s agent.
 
 [![The agent traces 36 photos from upload to the gallery. The Resize worker’s queue falls to zero as the Burst worker helps process the previews.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/systemmap-demo.webp)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/systemmap-demo.mp4)
 
@@ -8,17 +8,17 @@ Choose **+ New → System Map** in a session to trace requests between services.
 
 ## Trace a path
 
-You need **Editor** access to the place to create a map. Under **Start with**, choose one of five examples or select **Custom JSON** to paste your own map. All five examples, including the default **Photo service**, use sample data.
+Choose **+ New → System Map** in a session. You need **Editor** access to the place to create a map. Under **Start with**, choose one of five examples or select **Custom JSON** to paste your own map. All five examples, including the default **Photo service**, use sample data.
 
 Select a card to highlight its immediate neighbours, or choose a path above the diagram to follow a series of connections. For example, in **Billing**, select **Webhook retry storm** to see how a database lock delays webhook acknowledgements and triggers retries.
 
 [![The Billing map highlights the webhook consumer, the row lock on the primary database and the dead-letter queue.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/systemmap-billing.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/systemmap-billing.png)
 
-Drag to pan and scroll to zoom. Double-click the background or choose **Fit** (`0`) to see the whole map. From the keyboard, use `+` and `-` to zoom, then tab to a card and press `Enter` or `Space` to select it. **Export SVG** saves the diagram with the selected card or path.
+Drag to pan and scroll to zoom. Double-click the background or choose **Fit** (`0`) to see the whole map. From the keyboard, use `+` and `-` to zoom, then tab to a card and press `Enter` or `Space` to select it. Choose **Find a card** to bring it into view, and **Fit path** to frame the selected path without clearing it. On a wider pane, drag the overview or focus it and use the arrow keys to pan. **Export SVG** saves the diagram with the selected card or path.
 
 ## Share and edit a map
 
-Use Pi Roam’s **Share** controls to grant access. Viewers can inspect the map and see each other’s cursors. Select a person’s name to follow their selection and view. Pan or zoom to stop following. Participants can also edit the map.
+Use Pi Roam’s **Share** controls to grant access. Viewers can inspect the map and see each other’s cursors. Select a person’s name to follow their selection and view. Pan or zoom to stop following. A view following someone else does not lead another viewer. **Show guide** frames an agent's marked cards, and **Back to previous view** restores your earlier view. Participants can also edit the map.
 
 Open **Map spec** to edit the JSON. A map can contain up to 128 KiB of JSON, 20 zones, 64 cards and 100 connections. Choose **Save** (`Cmd/Ctrl+S`) to publish a new revision.
 

@@ -21,7 +21,7 @@ import {
 import { MeModalRoute } from "@earendil-works/pi-roam/v1/web/chrome";
 import { useSessionTabs } from "@earendil-works/pi-roam/v1/web/coding";
 import { openModalRoute } from "@earendil-works/pi-roam/v1/web/kit";
-import { preferenceSection } from "@earendil-works/pi-roam/v1/web/preferences";
+import { preferenceSection, usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import {
 	SessionParts,
 	type SideCommandsProps,
@@ -30,12 +30,19 @@ import {
 	sidePart,
 } from "@earendil-works/pi-roam/v1/web/transcript";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LoadingStatus } from "../../shared/loading-status/loading-status.tsx";
 import { closableSidePaneIds } from "../../shared/pane-close/pane-close.ts";
+import { DashboardAction } from "../../shared/resource-dashboard/dashboard-action.tsx";
+import { RefreshAction } from "../../shared/resource-dashboard/refresh-action.tsx";
 import { type SendTarget, usePaneSend } from "../../shared/send-to-agent/send-to-agent.tsx";
 import { usePaneSendDeadline } from "../../shared/send-to-agent/use-deadline.ts";
 import { TransferPicker } from "../../shared/transfer-picker/transfer-picker.tsx";
 import {
 	DAY,
+	DEFAULT_FRESHNESS,
+	type Freshness,
+	FreshnessPreference,
+	freshness,
 	GithubPaneClose,
 	type Item,
 	LIMIT,
@@ -44,6 +51,7 @@ import {
 	type Settings,
 	type Snapshot,
 	Tracker,
+	TrackerHistory,
 } from "./contract.ts";
 import { GithubPane } from "./contract.web.ts";
 import { History } from "./history.tsx";
@@ -105,13 +113,23 @@ export function TrackerPane({ preferences = false, target }: { preferences?: boo
 	const { t } = useMessages(messages);
 	const hold = useHeld(Tracker, {}, read);
 	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
-	if (hold.kind !== "ready") return <RowNote>{hold.kind === "loading" ? t("loading") : t("owner")}</RowNote>;
+	if (hold.kind === "loading") return <LoadingStatus label={t("loading")} />;
+	if (hold.kind !== "ready") return <RowNote>{t("owner")}</RowNote>;
 	const props = { client: hold.held.plain, state: hold.held.data.snapshot };
 	return preferences ? <Preferences {...props} /> : <Dashboard {...props} target={target} />;
 }
 const stamp = (time: number) =>
 	new Date(time).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const PREVIEW = 5;
+const historyMembers = ["rows"] as const;
+const freshnessLabels = {
+	"1h": "lastHour",
+	"6h": "lastSixHours",
+	"12h": "lastTwelveHours",
+	"24h": "lastDay",
+	"3d": "lastThreeDays",
+	"7d": "lastWeek",
+} as const satisfies Record<Freshness, string>;
 const VISIBILITY_MAX_AGE = 3_600_000;
 const visibleItems = (row: Repo, expanded: boolean) => (expanded ? row.items : row.items.slice(0, PREVIEW));
 const itemUrl = (repo: string, item: Item) =>
@@ -119,6 +137,20 @@ const itemUrl = (repo: string, item: Item) =>
 
 export function Dashboard({ client, state, target }: Props & { target?: SendTarget | undefined }) {
 	const { t } = useMessages(messages);
+	const [window] = usePreference(FreshnessPreference);
+	const longer = window === "3d" || window === "7d";
+	const history = useHeld(
+		TrackerHistory,
+		longer && state.settings.repos.length ? { window } : undefined,
+		historyMembers,
+	);
+	const extended = longer && history.kind === "ready";
+	const displayedWindow = longer && !extended ? DEFAULT_FRESHNESS : window;
+	const duration = freshness[displayedWindow];
+	const label = t(freshnessLabels[displayedWindow]);
+	const rows = extended ? history.held.data.rows : state.rows;
+	const loadingHistory = longer && state.settings.repos.length > 0 && history.kind === "loading";
+	const missingHistory = longer && (history.kind === "failed" || history.kind === "unavailable");
 	const action = useAction();
 	const [now, setNow] = useState(Date.now);
 	const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
@@ -126,7 +158,10 @@ export function Dashboard({ client, state, target }: Props & { target?: SendTarg
 		const timer = setInterval(() => setNow(Date.now()), 30_000);
 		return () => clearInterval(timer);
 	}, []);
-	const active = useMemo(() => recent(state.rows, now), [state.rows, now]);
+	const active = useMemo(
+		() => recent(extended ? rows.filter((row) => state.settings.repos.includes(row.name)) : rows, now, duration),
+		[extended, rows, state.settings.repos, now, duration],
+	);
 	const toggle = useCallback((name: string) => {
 		setExpanded((current) => {
 			const next = new Set(current);
@@ -135,14 +170,26 @@ export function Dashboard({ client, state, target }: Props & { target?: SendTarg
 		});
 	}, []);
 	const send = usePaneSend(target);
+	// History can lag a refresh. Only the live 24-hour snapshot can establish sharing eligibility.
+	const verifiedRows = useMemo(
+		() =>
+			new Map(
+				state.rows
+					.filter(
+						(row) =>
+							row.public === true && state.settings.repos.includes(row.name) && !state.failed.includes(row.name),
+					)
+					.map((row) => [row.name, row]),
+			),
+		[state.rows, state.settings.repos, state.failed],
+	);
 	useEffect(() => {
+		if (loadingHistory) return;
 		setExpanded((current) => {
-			const keep = [...current].filter((name) =>
-				state.rows.some((row) => row.name === name && row.active >= now - DAY),
-			);
+			const keep = [...current].filter((name) => active.some((row) => row.name === name));
 			return keep.length === current.size ? current : new Set(keep);
 		});
-	}, [state.rows, now]);
+	}, [active, loadingHistory]);
 	const changes = active.flatMap((row) => row.items);
 	const pulls = changes.filter((item) => item.pr).length;
 	const selected = state.settings.repos.length > 0;
@@ -151,30 +198,33 @@ export function Dashboard({ client, state, target }: Props & { target?: SendTarg
 		? t("setup")
 		: !state.last && !pending
 			? t("waiting")
-			: !active.length && !state.failed.length && !pending
-				? t("quiet")
+			: !active.length && !state.failed.length && !pending && !loadingHistory && !missingHistory
+				? t("quiet", label)
 				: null;
 	return (
 		<div className={styles.view}>
 			<div className={styles.bar}>
-				<strong>{t("work")}</strong>
+				<strong>{label}</strong>
 				{changes.length > 0 && <span>{t("totals", changes.length - pulls, pulls)}</span>}
 				<output>
 					{pending ? t("checking") : state.last ? t("checked", stamp(state.last)) : null}
 					{!state.settings.enabled ? ` · ${t("paused")}` : null}
 				</output>
-				<IconButton
-					aria-label={t("refresh")}
-					disabled={!selected || pending}
+				<RefreshAction
+					label={t("refresh")}
 					onClick={() => void action.run((ctx) => client.refresh({}, ctx))}
-				>
-					<RefreshIcon />
-				</IconButton>
-				<IconButton aria-label={t("settings")} onClick={() => openModalRoute(MeModalRoute, ["github"])}>
+					busy={pending}
+					disabled={!selected}
+				/>
+				<DashboardAction label={t("settings")} onClick={() => openModalRoute(MeModalRoute, ["github"])}>
 					<SettingsIcon />
-				</IconButton>
+				</DashboardAction>
 			</div>
 			<ErrorLine text={action.error} />
+			<LoadingStatus
+				label={loadingHistory ? t("loadingHistory") : !state.last && pending ? t("loading") : undefined}
+			/>
+			{missingHistory && <ErrorLine text={t("historyUnavailable")} />}
 			{state.failed.length > 0 && <ErrorLine text={t("failed", state.failed.join(", "))} />}
 			<div data-selectable="" className={styles.body}>
 				{empty && <RowNote>{empty}</RowNote>}
@@ -183,8 +233,11 @@ export function Dashboard({ client, state, target }: Props & { target?: SendTarg
 						key={row.name}
 						row={row}
 						now={now}
+						duration={duration}
+						label={label}
 						stale={state.failed.includes(row.name)}
-						send={target && row.public === true && state.settings.repos.includes(row.name) ? send : undefined}
+						verified={target ? verifiedRows.get(row.name) : undefined}
+						send={send}
 						expanded={expanded.has(row.name)}
 						onToggle={toggle}
 					/>
@@ -196,32 +249,51 @@ export function Dashboard({ client, state, target }: Props & { target?: SendTarg
 const Repository = memo(function Repository({
 	row,
 	now,
+	duration,
+	label,
 	stale,
+	verified,
 	send,
 	expanded,
 	onToggle,
 }: {
 	row: Repo;
 	now: number;
+	duration: number;
+	label: string;
 	stale: boolean;
-	send: ReturnType<typeof usePaneSend> | undefined;
+	verified: Repo | undefined;
+	send: ReturnType<typeof usePaneSend>;
 	expanded: boolean;
 	onToggle: (name: string) => void;
 }) {
 	const { t } = useMessages(messages);
-	const items = visibleItems(row, expanded);
 	const checkedAt = Date.now();
-	const repoExpiry = send && !stale ? Math.min(row.at + VISIBILITY_MAX_AGE, row.active + DAY) : 0;
+	const shareDuration = Math.min(duration, DAY);
+	const shareRepo =
+		verified && row.at === verified.at && row.active === verified.active && row.public === verified.public
+			? verified
+			: undefined;
+	const shareItems = useMemo(
+		() => shareRepo && new Map(shareRepo.items.map((item) => [item.number, item])),
+		[shareRepo],
+	);
+	const repoExpiry = shareRepo ? Math.min(shareRepo.at + VISIBILITY_MAX_AGE, shareRepo.active + shareDuration) : 0;
 	let nextExpiry = Infinity;
-	const expiry = (item: Item) => Math.min(repoExpiry, item.updated + DAY);
-	for (const item of items) {
-		const end = expiry(item);
-		if (end > checkedAt) nextExpiry = Math.min(nextExpiry, end);
-	}
+	const items = visibleItems(row, expanded).map((item) => {
+		const proof = shareItems?.get(item.number);
+		const expiresAt =
+			proof && proof.pr === item.pr && proof.created === item.created && proof.updated === item.updated
+				? Math.min(repoExpiry, proof.updated + shareDuration)
+				: 0;
+		if (expiresAt > checkedAt) nextExpiry = Math.min(nextExpiry, expiresAt);
+		return { item, expiresAt };
+	});
 	usePaneSendDeadline(nextExpiry);
 	const age = (at: number) => {
 		const minutes = Math.max(0, Math.floor((now - at) / 60_000));
-		return minutes < 60 ? t("ageMinutes", minutes) : t("ageHours", Math.floor(minutes / 60));
+		if (minutes < 60) return t("ageMinutes", minutes);
+		return minutes < 1440 ? t("ageHours", Math.floor(minutes / 60)) : t("ageDays", Math.floor(minutes / 1440));
 	};
 	return (
 		<section className={styles.group} aria-label={row.name}>
@@ -241,11 +313,10 @@ const Repository = memo(function Repository({
 			</div>
 			<History name={row.name} days={row.days} />
 			{row.items.length > 0 && (
-				<table className={styles.work} aria-label={t("table", row.name)}>
+				<table className={styles.work} aria-label={t("table", row.name, label)}>
 					<tbody>
-						{items.map((item) => {
+						{items.map(({ item, expiresAt }) => {
 							const url = itemUrl(row.name, item);
-							const expiresAt = expiry(item);
 							const kind = t(item.pr ? "pr" : "issue");
 							return (
 								<tr key={url}>
@@ -257,13 +328,13 @@ const Repository = memo(function Repository({
 											<span className={styles.title}>{item.title}</span>
 										</a>
 									</td>
-									<td>{item.created >= now - DAY && <small>{t("fresh")}</small>}</td>
+									<td>{item.created >= now - duration && <small>{t("fresh")}</small>}</td>
 									<td className={styles.age}>
 										<time dateTime={new Date(item.updated).toISOString()}>{age(item.updated)}</time>
 									</td>
 									<td className={styles.shareSlot}>
 										{expiresAt > checkedAt &&
-											send?.({
+											send({
 												t,
 												source: t("title"),
 												context: url,
@@ -294,6 +365,32 @@ const Repository = memo(function Repository({
 	);
 });
 const hours = Array.from({ length: 24 }, (_, n) => ({ value: String(n), label: `${String(n).padStart(2, "0")}:00` }));
+function FreshnessPicker() {
+	const { t } = useMessages(messages);
+	const [window, setWindow] = usePreference(FreshnessPreference);
+	const save = useAction();
+	return (
+		<>
+			<RowList>
+				<PickRow
+					label={t("freshness")}
+					presentation="dropdown"
+					pending={save.pending}
+					value={window}
+					options={Object.keys(freshnessLabels).map((value) => ({
+						value,
+						label: t(freshnessLabels[value as Freshness]),
+					}))}
+					onPick={(value) => {
+						if (Object.hasOwn(freshnessLabels, value)) void save.run((ctx) => setWindow(value as Freshness, ctx));
+					}}
+				/>
+			</RowList>
+			<RowNote>{t("freshnessNote")}</RowNote>
+			<ErrorLine text={save.error} />
+		</>
+	);
+}
 const fullName = (name: string) => name;
 function owners(repos: readonly string[]) {
 	return [...Map.groupBy(repos, (name) => name.slice(0, name.indexOf("/")))].map(([owner, items]) => ({
@@ -329,6 +426,7 @@ function Preferences({ client, state }: Props) {
 	}, [client, load]);
 	return (
 		<div className={styles.prefs}>
+			<FreshnessPicker />
 			<RowList>
 				<CheckRow
 					label={t("schedule")}

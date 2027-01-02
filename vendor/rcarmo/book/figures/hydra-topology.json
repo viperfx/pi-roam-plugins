@@ -1,0 +1,325 @@
+{
+  "id": "fig-hydra-topology-scene",
+  "title": "Hydra two-host topology, channel brokering and guest privilege split",
+  "description": "Top: on the Pi host, the server MachineHosts connector dials the Hydra parent socket directly, session workers obtain single-use sockets from the worker channel broker, and local diagnostics send non-hex queries (?, !, H/T/W) without starting pi-env. Bottom: the guest dials outbound over Iroh under pi-hydra-link while the parent opens execution streams into pi-hydra-env.socket, starting per-stream pi-env serve units under the non-root execution user.",
+  "width": 960,
+  "height": 896,
+  "panels": [
+    {
+      "x": 24,
+      "y": 34,
+      "w": 912,
+      "h": 414,
+      "title": "Pi server host · MachineHosts, worker channel broker and parent sidecar"
+    },
+    {
+      "x": 24,
+      "y": 508,
+      "w": 912,
+      "h": 340,
+      "title": "Outbound Iroh link & Linux guest · two-account systemd privilege split"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "ht-srv",
+      "x": 36,
+      "y": 84,
+      "w": 232,
+      "h": 112,
+      "title": "Server MachineHosts",
+      "lines": [
+        "writes <slot><token>",
+        "1 shared MachineHost"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "ht-wrk",
+      "x": 36,
+      "y": 210,
+      "w": 232,
+      "h": 112,
+      "title": "Worker MachineEnvs",
+      "lines": [
+        "≤ 32 pooled Targets",
+        "writes <token> only"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "ht-brk",
+      "x": 320,
+      "y": 210,
+      "w": 248,
+      "h": 112,
+      "title": "Worker channel broker",
+      "lines": [
+        "single-use socket",
+        "checks Work + pin"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "ht-met",
+      "x": 36,
+      "y": 336,
+      "w": 232,
+      "h": 96,
+      "title": "Local diagnostics",
+      "lines": [
+        "?, !, H/T/W · no pi-env"
+      ],
+      "role": "value"
+    },
+    {
+      "id": "ht-par",
+      "x": 672,
+      "y": 144,
+      "w": 248,
+      "h": 164,
+      "title": "pi-roam-hydra parent",
+      "lines": [
+        "0700 state dir",
+        "32 QUIC · 16+16 admit",
+        "250 ms sweep (≤ 128)",
+        "15 s history.v1"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "ht-iroh",
+      "x": 36,
+      "y": 580,
+      "w": 200,
+      "h": 136,
+      "title": "Iroh QUIC link",
+      "lines": [
+        "guest dials parent",
+        "Pi opens streams",
+        "QUIC or relay"
+      ],
+      "role": "effect"
+    },
+    {
+      "id": "ht-agt",
+      "x": 258,
+      "y": 580,
+      "w": 208,
+      "h": 136,
+      "title": "pi-hydra.service",
+      "lines": [
+        "user: pi-hydra-link",
+        "guest private key",
+        "pins parent key"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "ht-sck",
+      "x": 488,
+      "y": 580,
+      "w": 204,
+      "h": 136,
+      "title": "env.socket (0600)",
+      "lines": [
+        "user: pi-hydra-link",
+        "Accept=yes",
+        "1 unit / stream"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "ht-env",
+      "x": 714,
+      "y": 580,
+      "w": 210,
+      "h": 136,
+      "title": "pi-hydra-env@",
+      "lines": [
+        "default: pi-hydra",
+        "32-hex · uid ≠ 0",
+        "ExitType=cgroup"
+      ],
+      "role": "code"
+    }
+  ],
+  "edges": [
+    {
+      "id": "ht-e1",
+      "points": [
+        [
+          268,
+          140
+        ],
+        [
+          636,
+          140
+        ],
+        [
+          636,
+          184
+        ],
+        [
+          672,
+          184
+        ]
+      ],
+      "kind": "flow",
+      "from": "ht-srv",
+      "to": "ht-par",
+      "label": {
+        "x": 452,
+        "y": 134,
+        "text": "slot + token"
+      }
+    },
+    {
+      "id": "ht-e2",
+      "points": [
+        [
+          268,
+          266
+        ],
+        [
+          320,
+          266
+        ]
+      ],
+      "kind": "flow",
+      "from": "ht-wrk",
+      "to": "ht-brk",
+      "label": {
+        "x": 294,
+        "y": 260,
+        "text": "token"
+      }
+    },
+    {
+      "id": "ht-e3",
+      "points": [
+        [
+          568,
+          266
+        ],
+        [
+          672,
+          266
+        ]
+      ],
+      "kind": "flow",
+      "from": "ht-brk",
+      "to": "ht-par",
+      "label": {
+        "x": 620,
+        "y": 260,
+        "text": "slot + stream"
+      }
+    },
+    {
+      "id": "ht-e4",
+      "points": [
+        [
+          268,
+          384
+        ],
+        [
+          760,
+          384
+        ],
+        [
+          760,
+          308
+        ]
+      ],
+      "kind": "flow",
+      "from": "ht-met",
+      "to": "ht-par",
+      "label": {
+        "x": 522,
+        "y": 378,
+        "text": "query (no pi-env)"
+      }
+    },
+    {
+      "id": "ht-e5",
+      "points": [
+        [
+          258,
+          648
+        ],
+        [
+          236,
+          648
+        ]
+      ],
+      "kind": "flow",
+      "from": "ht-agt",
+      "to": "ht-iroh"
+    },
+    {
+      "id": "ht-e6",
+      "points": [
+        [
+          466,
+          648
+        ],
+        [
+          488,
+          648
+        ]
+      ],
+      "kind": "flow",
+      "from": "ht-agt",
+      "to": "ht-sck"
+    },
+    {
+      "id": "ht-e7",
+      "points": [
+        [
+          692,
+          648
+        ],
+        [
+          714,
+          648
+        ]
+      ],
+      "kind": "flow",
+      "from": "ht-sck",
+      "to": "ht-env"
+    },
+    {
+      "id": "ht-e8",
+      "points": [
+        [
+          136,
+          580
+        ],
+        [
+          136,
+          480
+        ],
+        [
+          860,
+          480
+        ],
+        [
+          860,
+          308
+        ]
+      ],
+      "kind": "flow",
+      "from": "ht-iroh",
+      "to": "ht-par",
+      "label": {
+        "x": 498,
+        "y": 476,
+        "text": "guest connects · parent opens streams"
+      }
+    }
+  ],
+  "notes": [
+    "Same-user Pi processes share OS socket reach; on the guest, pi-hydra cannot read pi-hydra-link's keys."
+  ]
+}

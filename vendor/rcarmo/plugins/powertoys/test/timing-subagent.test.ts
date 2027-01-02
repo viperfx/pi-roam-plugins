@@ -11,6 +11,7 @@ import {
 	readSubagentToolTarget,
 	TIMING_ROW_HEIGHT,
 } from "../timing.ts";
+import { mergeTimingStates } from "../worker.ts";
 
 const spawn = "pi__subagents__tools__spawn";
 const call = (timestamp: number, tool?: string): Extract<RawStepMessage, { role: "assistant" }> => ({
@@ -225,4 +226,20 @@ it("keeps inline work unlinked when launch evidence is ambiguous, unrelated, or 
 	}
 	assert.ok(chartFor(parent, { ...child, senderConversation: "other" }).rows.every((row) => row.kind !== "subagent"));
 	assert.ok(chartFor(parent, { ...child, senderConversation: null }).rows.every((row) => row.kind !== "subagent"));
+});
+
+it("limits the combined live and saved nested timings without modifying the saved snapshot", () => {
+	const saved = emptyRecordedTimingState();
+	const live = emptyRecordedTimingState();
+	saved.nestedByParent.parent = Array.from({ length: 400 }, (_, i) => ({
+		callId: String(i),
+		name: "edit",
+		startMs: i,
+	}));
+	live.nestedByParent.parent = [{ callId: "400", name: "edit", startMs: 400 }];
+	const merged = mergeTimingStates(saved, live);
+	assert.equal(merged.nestedByParent.parent?.length, 400);
+	assert.equal(merged.nestedByParent.parent?.[0]?.callId, "1");
+	assert.equal(merged.nestedByParent.parent?.at(-1)?.callId, "400");
+	assert.equal(saved.nestedByParent.parent[0]?.callId, "0");
 });

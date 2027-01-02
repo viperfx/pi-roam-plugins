@@ -1,12 +1,12 @@
 # Dream
 
-Dream collects excerpts from agent replies in a daily Markdown journal. Open **+ → Dream** in a session to search the journal and other notes by keyword.
+Pick up earlier work without rereading whole conversations. Dream keeps a daily journal of what agents said, so you can search for a decision or detail from a past session.
 
 [![Dream search for “tile cache” showing file names, line ranges and revisions for three matches above the consolidation history.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/dream-pane.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/dream-pane.png)
 
 ## Find a note
 
-The pane and consolidation settings require Pi owner access. Agents in all sessions can search the same notes directory.
+The pane and consolidation settings require Pi owner access. Agents in all sessions can search the same notes directory. To write a first journal entry, choose **Consolidate now** or set up [nightly consolidation](#keep-a-daily-journal). You can search existing notes without waiting for a journal entry.
 
 1. Open **Your settings → Your preferences → Dream** or run **Open dream settings…** from the command palette. The default **Notes directory** is `dream/notes` under Pi Roam’s data directory. To use existing notes, change the directory (it must stay inside the `dream/` folder under Pi Roam’s data directory) and select **Save storage**.
 2. If Dream pauses an old location, it does not move your files. Review the proposed managed directory or copy only the notes you want Dream to index into a directory under `dream/`, then choose **Save storage**. Keep the Pi data directory writable only by trusted local accounts.

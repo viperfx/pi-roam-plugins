@@ -1,23 +1,29 @@
 // catalogue-test: preferences
+// roam-test: server shared/test/scheme.node.ts
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { redo, undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
-import { allow, constant, BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { allow, constant, BACKGROUND_CONTEXT as context, pathSegments } from "@earendil-works/pi-roam/v1";
 import { Machine } from "@earendil-works/pi-roam/v1/environments";
 import { MyPreferences } from "@earendil-works/pi-roam/v1/preferences";
-import { ids, ROOT_CONVERSATION } from "@earendil-works/pi-roam/v1/testing";
+import { DESKTOP, ids, PHONE, ROOT_CONVERSATION } from "@earendil-works/pi-roam/v1/testing";
 import { useHostedRoute, useRegistry } from "@earendil-works/pi-roam/v1/web";
 import { FilePane, FileViewers, type ViewerStatus } from "@earendil-works/pi-roam/v1/web/files";
 import { PageRoot } from "@earendil-works/pi-roam/v1/web/kit";
 import { PreferenceSections } from "@earendil-works/pi-roam/v1/web/preferences";
 import { type SessionSide, SessionSideProvider } from "@earendil-works/pi-roam/v1/web/transcript";
+import { getCM } from "@replit/codemirror-vim";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { assertSourceStyle } from "../../../shared/markdown-source/test/source-style.ts";
+import { assertTableParsing } from "../../../shared/markdown-source/test/table-parsing.ts";
 import { sidePaneId, TestSessionTabsProvider, tabArea } from "../../../shared/pane-close/test/tabs.tsx";
 import { sendStandIn } from "../../../shared/send-to-agent/test/stand-in.ts";
 import { fixturePage } from "../../../shared/test/component.ts";
+import { handledKey } from "../../../shared/test/handled-key.ts";
+import { machineDirectoryStandIn } from "../../../shared/test/machines.ts";
 import {
+	EditorCopilotPreference,
 	EditorFontSizePreference,
 	EditorPaneClose,
 	EditorPanePreference,
@@ -28,6 +34,7 @@ import {
 	EditorWhitespacePreference,
 } from "../contract.ts";
 import { EditorPane, editorPaneKey, editorPaneRoute, encodeShowPartSpot } from "../contract.web.ts";
+import { Copilot, type Status } from "../copilot.ts";
 import editorWeb, { EditorFileViewer, EditorIcon, EditorPaneCloseWatcher, EditorSidePane } from "../web.tsx";
 
 const pi = ids.workspace("pi");
@@ -37,12 +44,18 @@ const EMPTY_PIECE: readonly string[] = [];
 const NOOP = () => {};
 
 function ViewerTestHarness({
+	pane = undefined,
+	kept,
+	workspace = testSession,
 	hidden,
 	closeKey,
 	path,
 	name,
 	onStatus,
 }: {
+	readonly pane?: string;
+	readonly kept?: string;
+	readonly workspace?: typeof testSession;
 	readonly hidden?: boolean;
 	readonly closeKey?: string;
 	readonly path: string;
@@ -54,11 +67,20 @@ function ViewerTestHarness({
 	// Mirror `pi.files/file-view.tsx`'s exact DOM wrapper (`[data-files-shown] > div > <EditorFileViewer />`)
 	return (
 		<div
-			data-coding-session={testSession}
+			data-coding-session={workspace}
+			data-pane-body=""
+			data-pane={pane ?? sidePaneId(FilePane.part, [testMachine, ...pathSegments(path)])}
 			style={{ width: "560px", height: "420px", display: "flex", flexDirection: "column" }}
 		>
 			<span data-editor-registered={String(registered)} hidden />
-			<div data-files-shown="rcarmo.editor.edit" style={{ flex: "1 1 0", minBlockSize: 0 }}>
+			<div
+				data-pane-kept={kept}
+				data-coding-view={kept ?? pane ?? sidePaneId(FilePane.part, [testMachine, ...pathSegments(path)])}
+				data-files-file={path}
+				data-files-pane-file={path}
+				data-files-shown="rcarmo.editor.edit"
+				style={{ flex: "1 1 0", minBlockSize: 0 }}
+			>
 				<div data-files-viewer-wrapper="" hidden={hidden}>
 					<EditorFileViewer
 						closeKey={closeKey}
@@ -82,7 +104,7 @@ function ViewerTestHarness({
 function StandaloneEditorSidePane({ piece = EMPTY_PIECE }: { piece?: readonly string[] }) {
 	const route = useHostedRoute(editorPaneRoute, piece, NOOP);
 	return (
-		<div style={{ width: "560px", height: "480px", display: "flex" }}>
+		<div style={{ width: "560px", maxWidth: "100%", height: "480px", display: "flex" }}>
 			<EditorSidePane conversation={ROOT_CONVERSATION} route={route} session={testSession} />
 		</div>
 	);
@@ -121,6 +143,7 @@ it("registers FileViewer, toggles Wrap & Vim inline in the toolbar, detects conc
 				[EditorWhitespacePreference, true],
 			],
 			serve: [
+				machineDirectoryStandIn(),
 				{
 					serve: (host) => {
 						host.serve(
@@ -153,6 +176,7 @@ it("registers FileViewer, toggles Wrap & Vim inline in the toolbar, detects conc
 									size: 24,
 									base64: btoa('<svg viewBox="0 0 10 10"/>'),
 								}),
+								savePart: async () => ({ received: true as const }),
 								saveFile: async ({ path, content, expectedSha256 }) => {
 									if (expectedSha256 !== diskSha) {
 										return {
@@ -281,7 +305,7 @@ it("registers FileViewer, toggles Wrap & Vim inline in the toolbar, detects conc
 	assert.deepEqual(page.errors, []);
 });
 
-it("debounces workspace file typeahead, caches LRU queries, opens selected files and previews only an explicit source range", async () => {
+it("debounces workspace file typeahead, caches LRU queries, opens selected files and previews only an explicit source or Live preview range", async () => {
 	const slow = Promise.withResolvers<void>();
 	let resolving: AbortSignal | undefined;
 	const queriedStrings: string[] = [];
@@ -302,6 +326,7 @@ it("debounces workspace file typeahead, caches LRU queries, opens selected files
 				children: [{ workspace: testSession, kind: ids.kind("pi.sessions.session"), name: "Typeahead demo" }],
 			},
 			serve: [
+				machineDirectoryStandIn(),
 				sendStandIn(testSession),
 				{
 					session: testSession,
@@ -349,7 +374,7 @@ it("debounces workspace file typeahead, caches LRU queries, opens selected files
 								readFile: async ({ path }) => ({
 									machine: testMachine,
 									path,
-									content: "all:\n\t@echo ready\n",
+									content: path.endsWith(".md") ? "# Heading\n\nPlain paragraph\n" : "all:\n\t@echo ready\n",
 									size: 18,
 									mtimeMs: 1000,
 									sha256: "sha256_makefile_0001",
@@ -370,6 +395,7 @@ it("debounces workspace file typeahead, caches LRU queries, opens selected files
 									size: 0,
 									base64: "",
 								}),
+								savePart: async () => ({ received: true as const }),
 								saveFile: async () => {
 									throw new Error("unused");
 								},
@@ -482,6 +508,21 @@ it("debounces workspace file typeahead, caches LRU queries, opens selected files
 	emit?.({ id: 2 });
 	await waitFor(() => assert.deepEqual(closed, [[another], [bare, another]]));
 
+	const picker = document.querySelector<HTMLInputElement>("[data-workspace-finder-input]")!;
+	fireEvent.change(picker, { target: { value: "/workspace/notes.md" } });
+	await page.user.click(document.querySelector<HTMLButtonElement>("[data-workspace-finder-open] button")!);
+	const note = await waitFor(() => {
+		assert.equal(page.screen.getByRole("button", { name: "Live preview" }).getAttribute("aria-pressed"), "true");
+		const content = document.querySelector("[data-editor-cm]")?.shadowRoot?.querySelector<HTMLElement>(".cm-content");
+		const view = content && EditorView.findFromDOM(content);
+		assert.ok(view?.state.doc.toString().includes("Plain paragraph"));
+		return view!;
+	});
+	const line = note.state.doc.line(3);
+	note.dispatch({ selection: { anchor: line.from, head: line.to } });
+	await page.user.click(page.screen.getByRole("button", { name: "Send to Agent" }));
+	await waitFor(() => assert.equal(preview(), "File: /workspace/notes.md\nSelected text on line 3:\nPlain paragraph"));
+
 	assert.deepEqual(page.errors, []);
 });
 
@@ -496,8 +537,12 @@ it("falls back to Read-only mode when machine Use tick is absent and renders Edi
 				name: "Root",
 				children: [{ workspace: testSession, kind: ids.kind("pi.sessions.session"), name: "Readonly demo" }],
 			},
-			preferences: [[EditorVimPreference, false]],
+			preferences: [
+				[EditorVimPreference, false],
+				[EditorCopilotPreference, true],
+			],
 			serve: [
+				machineDirectoryStandIn(),
 				{
 					serve: (host) => {
 						host.serve(
@@ -530,6 +575,7 @@ it("falls back to Read-only mode when machine Use tick is absent and renders Edi
 									size: 0,
 									base64: "",
 								}),
+								savePart: async () => ({ received: true as const }),
 								saveFile: async () => {
 									throw new Error("forbidden");
 								},
@@ -572,6 +618,7 @@ it("falls back to Read-only mode when machine Use tick is absent and renders Edi
 	await waitFor(() => {
 		assert.equal(status.kind, "shown");
 		assert.equal(document.querySelector("[data-editor-status]")?.getAttribute("data-editor-status"), "readonly");
+		assert.ok(!document.querySelector("[data-editor-copilot]"));
 		assert.ok(document.querySelector("[data-editor-save]") === null, "hides Save button for Read-only viewer");
 		const settings = document.querySelector<HTMLElement>("[data-editor-settings]");
 		assert.ok(settings, "renders Editor preferences section");
@@ -596,6 +643,7 @@ function openEditorPreferences() {
 			facets: [{ name: "rcarmo.editor", facet: editorWeb }],
 			preferences: [[EditorProseFontPreference, "sans"]],
 			serve: [
+				machineDirectoryStandIn(),
 				{
 					serve: (host) =>
 						host.serve(
@@ -605,6 +653,7 @@ function openEditorPreferences() {
 								readFile: unexpectedFileOperation,
 								resolveMarkdownTarget: unexpectedFileOperation,
 								readMarkdownAsset: unexpectedFileOperation,
+								savePart: async () => ({ received: true as const }),
 								saveFile: unexpectedFileOperation,
 							}),
 							{ admit: () => constant(allow({})) },
@@ -742,6 +791,7 @@ it("switches one buffer between Source and Live preview, with editable propertie
 				children: [{ workspace: testSession, kind: ids.kind("pi.sessions.session"), name: "Markdown demo" }],
 			},
 			serve: [
+				machineDirectoryStandIn(),
 				{
 					serve: (host) => {
 						host.serve(
@@ -774,6 +824,7 @@ it("switches one buffer between Source and Live preview, with editable propertie
 									size: 28,
 									base64: btoa('<svg viewBox="0 0 20 20"/>'),
 								}),
+								savePart: async () => ({ received: true as const }),
 								saveFile: async () => {
 									throw new Error("unused");
 								},
@@ -946,6 +997,7 @@ it("resolves relative workspace links, #anchor headings, and relative embedded i
 				[EditorWhitespacePreference, false],
 			],
 			serve: [
+				machineDirectoryStandIn(),
 				{
 					serve: (host) => {
 						host.serve(
@@ -984,6 +1036,7 @@ it("resolves relative workspace links, #anchor headings, and relative embedded i
 										base64: btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40"></svg>'),
 									};
 								},
+								savePart: async () => ({ received: true as const }),
 								saveFile: async () => {
 									throw new Error("unused");
 								},
@@ -1081,6 +1134,7 @@ it("closes exact Editor paths once per area for each event ID and timestamp", as
 				children: [{ workspace: testSession, kind: ids.kind("pi.sessions.session"), name: "Close Editor" }],
 			},
 			serve: [
+				machineDirectoryStandIn(),
 				{
 					session: testSession,
 					serve: (host) =>
@@ -1147,7 +1201,12 @@ it("closes exact Editor paths once per area for each event ID and timestamp", as
 	assert.deepEqual(page.errors, []);
 });
 
-async function openMarkdownEditor(initial: string, writable = true, filesNavigation = false) {
+async function openMarkdownEditor(
+	initial: string,
+	writable = true,
+	filesNavigation = false,
+	onSend?: Parameters<typeof sendStandIn>[1],
+) {
 	const part = EditorPane.part;
 	const spot = { machine: testMachine, path: "/workspace/note.md" };
 	const note = sidePaneId(part, editorPaneRoute.format(spot));
@@ -1180,6 +1239,8 @@ async function openMarkdownEditor(initial: string, writable = true, filesNavigat
 				children: [{ workspace: testSession, kind: ids.kind("pi.sessions.session"), name: "Frontmatter demo" }],
 			},
 			serve: [
+				machineDirectoryStandIn(),
+				...(onSend ? [sendStandIn(testSession, onSend)] : []),
 				{
 					session: testSession,
 					serve: (host) =>
@@ -1225,6 +1286,7 @@ async function openMarkdownEditor(initial: string, writable = true, filesNavigat
 									size: 0,
 									base64: "",
 								}),
+								savePart: async () => ({ received: true as const }),
 								saveFile: async ({ path, content, expectedSha256, expectedMtimeMs }) => {
 									assert.equal(writable, true);
 									assert.equal(path, spot.path);
@@ -1273,14 +1335,18 @@ async function openMarkdownEditor(initial: string, writable = true, filesNavigat
 	};
 	page.render(
 		<TestSessionTabsProvider value={tabs}>
-			<SessionSideProvider value={filesNavigation ? side : undefined}>
-				<ViewerTestHarness closeKey={editorPaneKey(spot)} name="note.md" onStatus={onStatus} path={spot.path} />
-			</SessionSideProvider>
+			{onSend ? (
+				<StandaloneEditorSidePane piece={editorPaneRoute.format(spot)} />
+			) : (
+				<SessionSideProvider value={filesNavigation ? side : undefined}>
+					<ViewerTestHarness closeKey={editorPaneKey(spot)} name="note.md" onStatus={onStatus} path={spot.path} />
+				</SessionSideProvider>
+			)}
 			<EditorPaneCloseWatcher session={testSession} />
 		</TestSessionTabsProvider>,
 	);
 	await waitFor(() => {
-		assert.equal(status.kind, "shown");
+		if (!onSend) assert.equal(status.kind, "shown");
 		assert.ok(document.querySelector("[data-editor-mode='live']") !== null);
 	});
 	await waitFor(() => assert.ok(document.querySelector("[data-editor-live-properties]") !== null));
@@ -1376,9 +1442,15 @@ it("applies explicit property edits, preserves list and scalar tokens, then save
 	fireEvent.input(datetime, { target: { value: "2026-08-02T10:30" } });
 	await apply();
 
-	await user.click(propertyAction("values"));
-	await user.type(propertyInput('[data-editor-frontmatter-input="append"]'), "true, new");
+	const valuesAdd = propertyAction("values");
+	await user.click(valuesAdd);
+	const append = propertyInput('[data-editor-frontmatter-input="append"]');
+	const pills = valuesAdd.parentElement;
+	assert.ok(pills?.hasAttribute("data-editor-frontmatter-pills"));
+	assert.ok(pills?.contains(append) && valuesAdd.hidden && document.activeElement === append);
+	await user.type(append, "true, new");
 	await apply();
+	assert.equal(document.activeElement === valuesAdd && !valuesAdd.hidden, true);
 	await user.click(propertyAction("1", "item-index"));
 	await user.click(within(propertyForm()).getByRole("button", { name: "Cancel" }));
 	assert.equal(document.activeElement === propertyAction("1", "item-index"), true);
@@ -1749,6 +1821,8 @@ it("edits PiClaw tables in Live preview and preserves the source and undo histor
 	const changed = tableNote.replace("**Tea**", "A\\|B");
 	assert.equal(view.state.doc.toString(), changed);
 	assert.ok(input.isConnected && shadow.activeElement === input, "typing keeps the same focused input");
+	handledKey(input);
+	assert.ok(shadow.activeElement === input, "a handled Escape cannot move focus out of the cell");
 	fireEvent.keyDown(input, { key: "Tab" });
 	assert.ok(shadow.activeElement === cell(1, 1));
 	fireEvent.keyDown(cell(1, 1), { key: "Tab", shiftKey: true });
@@ -1783,6 +1857,216 @@ it("edits PiClaw tables in Live preview and preserves the source and undo histor
 	assert.deepEqual(page.errors, []);
 });
 
+it("shares raw Live preview selections without hidden properties, select-all or credential text", async () => {
+	const hidden = "title: Private fixture property";
+	const decorated = "**Bold** and [public label](https://example.test/public)";
+	const credential = "[another label](https://example.test/path?token=fixture-only)";
+	const initial = ["---", hidden, "---", "", decorated, "", credential, "", "Tail"].join("\n");
+	const submissions: unknown[] = [];
+	const { page, disk, saves } = await openMarkdownEditor(initial, true, false, (message) => {
+		submissions.push(message);
+	});
+	const { screen, user } = page;
+	const shadow = document.querySelector<HTMLElement>("[data-editor-cm]")!.shadowRoot!;
+	const view = EditorView.findFromDOM(shadow.querySelector<HTMLElement>(".cm-content")!)!;
+	const share = await screen.findByRole("button", { name: "Send to Agent" });
+	const preview = () => document.querySelector("[data-pane-send-preview]")?.textContent;
+	const reference = "File: /workspace/note.md";
+	const check = async (text: string) => {
+		await user.click(share);
+		await waitFor(() => assert.equal(preview(), text));
+		await user.keyboard("{Escape}");
+		await waitFor(() => assert.equal(preview(), undefined));
+	};
+	const selectLine = (number: number) => {
+		const line = view.state.doc.line(number);
+		view.dispatch({ selection: { anchor: line.from, head: line.to } });
+	};
+
+	assert.ok(screen.getByText("Private fixture property"));
+	assert.ok(shadow.querySelector('.cm-md-link[href="https://example.test/public"]'));
+	selectLine(5);
+	await check(`${reference}\nSelected text on line 5:\n${decorated}`);
+	selectLine(7);
+	await check(reference);
+
+	view.focus();
+	await user.keyboard("{Control>}a{/Control}");
+	assert.equal(view.state.selection.main.from, view.state.doc.line(4).from);
+	assert.equal(view.state.selection.main.to, view.state.doc.length);
+	await check(reference);
+
+	// A selection from before the live body floor can also come from a programmatic update.
+	const bodyEnd = view.state.doc.line(5).to;
+	view.dispatch({ selection: { anchor: bodyEnd, head: 0 }, filter: false });
+	await check(`${reference}\nSelected text on lines 4–5:\n\n${decorated}`);
+	view.dispatch({ selection: { anchor: 4, head: view.state.doc.line(2).to }, filter: false });
+	await check(reference);
+
+	const long = `${"a".repeat(1199)}🚀 beyond the cap`;
+	const line = view.state.doc.line(5);
+	view.dispatch({ changes: { from: line.from, to: line.to, insert: long } });
+	await waitFor(() => assert.ok(document.querySelector('[data-editor-status="dirty"]')));
+	selectLine(5);
+	await check(
+		`${reference}\nThis selection may include unsaved edits.\nSelected text on line 5:\n${"a".repeat(1199)}\nSelection shortened.`,
+	);
+
+	await user.click(screen.getByRole("button", { name: "Source" }));
+	selectLine(2);
+	await check(`${reference}\nThis selection may include unsaved edits.\nSelected text on line 2:\n${hidden}`);
+	assert.deepEqual(submissions, []);
+	assert.equal(disk(), initial);
+	assert.equal(saves(), 0);
+	assert.deepEqual(page.errors, []);
+});
+
+it("uses only the focused table cell selection and keeps the reviewed snapshot through theme changes", async () => {
+	const sent: string[] = [];
+	const { page } = await openMarkdownEditor(
+		tableNote.replace("**Tea**", "before **Tea** after"),
+		true,
+		false,
+		(message, conversation) => {
+			assert.equal(conversation, ROOT_CONVERSATION);
+			assert.equal(message.to, "agent");
+			sent.push(String(message.parts[0]));
+		},
+	);
+	const { screen, user } = page;
+	const shadow = document.querySelector<HTMLElement>("[data-editor-cm]")!.shadowRoot!;
+	const view = EditorView.findFromDOM(shadow.querySelector<HTMLElement>(".cm-content")!)!;
+	const input = () => shadow.querySelector<HTMLInputElement>('[data-table-editor] input[data-row="1"][data-col="0"]')!;
+	const share = await screen.findByRole("button", { name: "Send to Agent" });
+	const preview = () => document.querySelector("[data-pane-send-preview]")?.textContent;
+	const reference = "File: /workspace/note.md";
+	const excerpt = `${reference}\nSelected text on line 9:\n**Tea**`;
+	const close = async () => {
+		await user.keyboard("{Escape}");
+		await waitFor(() => assert.equal(preview(), undefined));
+		await waitFor(() => assert.equal(document.activeElement === share, true));
+	};
+	for (const viewport of [DESKTOP, PHONE]) {
+		await page.behavior.setViewport(viewport, "light");
+		const before = view.state.doc.line(5);
+		view.focus();
+		view.dispatch({ selection: { anchor: before.from, head: before.to } });
+		if (viewport === DESKTOP) {
+			const cell = input().closest("td")!;
+			fireEvent.mouseDown(cell, { button: 0 });
+			fireEvent.click(cell);
+		} else {
+			input().focus();
+		}
+		assert.equal(shadow.activeElement === input(), true);
+		assert.equal(view.state.selection.main.empty, true, "moving to a cell clears the document selection");
+		input().setSelectionRange(3, 3);
+		await user.click(share);
+		await waitFor(() => assert.equal(preview(), reference));
+		await close();
+
+		input().focus();
+		input().setSelectionRange(7, 14);
+		await user.click(share);
+		await waitFor(() => assert.equal(preview(), excerpt));
+		const note = screen.getByLabelText<HTMLTextAreaElement>("Optional note");
+		await user.type(note, "Keep the wording");
+		await page.behavior.setViewport(viewport, "dark");
+		assert.equal(document.activeElement === note, true);
+		assert.equal(note.value, "Keep the wording");
+		assert.equal(preview(), excerpt);
+		await close();
+
+		await user.keyboard("{Enter}");
+		await waitFor(() => assert.equal(preview(), reference));
+		assert.equal(screen.getByLabelText<HTMLTextAreaElement>("Optional note").value, "");
+		await close();
+	}
+	assert.equal(sent.length, 0);
+	input().focus();
+	input().setSelectionRange(7, 14);
+	await user.click(share);
+	await waitFor(() => assert.equal(preview(), excerpt));
+	await user.click(screen.getByRole("button", { name: /^Send$/ }));
+	await waitFor(() => assert.equal(sent.length, 1));
+	assert.deepEqual(JSON.parse(sent[0]!.split("\n")[1]!), { source: "Editor", context: excerpt });
+	assert.deepEqual(page.errors, []);
+});
+
+for (const interaction of ["toolbar", "right-click", "read-only"] as const) {
+	it(`does not share a stale body selection after ${interaction} table interaction`, async () => {
+		const { page } = await openMarkdownEditor(tableNote, interaction !== "read-only", false, () => {
+			assert.fail("The preview must not submit anything");
+		});
+		const { screen, user } = page;
+		const shadow = document.querySelector<HTMLElement>("[data-editor-cm]")!.shadowRoot!;
+		const view = EditorView.findFromDOM(shadow.querySelector<HTMLElement>(".cm-content")!)!;
+		const table = shadow.querySelector<HTMLElement>("[data-table-editor]")!;
+		const cell = table.querySelector<HTMLTableCellElement>("td")!;
+		const toolbarButton = table.querySelector<HTMLButtonElement>('[data-action="tableInsertRow"]');
+		const selectBody = () => {
+			const before = view.state.doc.line(5);
+			view.dispatch({ selection: { anchor: before.from, head: before.to } });
+			assert.equal(view.state.selection.main.empty, false);
+		};
+		const share = await screen.findByRole("button", { name: "Send to Agent" });
+		const preview = () => document.querySelector("[data-pane-send-preview]")?.textContent;
+		const checkReference = async () => {
+			await user.click(share);
+			await waitFor(() => assert.equal(preview(), "File: /workspace/note.md"));
+			await user.keyboard("{Escape}");
+			await waitFor(() => assert.equal(preview(), undefined));
+		};
+		view.focus();
+		selectBody();
+		if (interaction === "toolbar") {
+			assert.ok(toolbarButton);
+			fireEvent.mouseDown(toolbarButton, { button: 0 });
+			assert.equal(view.state.selection.main.empty, true, "toolbar press clears the document selection");
+			selectBody();
+			toolbarButton.focus();
+			assert.equal(shadow.activeElement === toolbarButton, true);
+			assert.equal(view.state.selection.main.empty, true, "toolbar focus clears the document selection");
+			// Even a new programmatic body selection must not win while the toolbar owns focus.
+			selectBody();
+			assert.equal(shadow.activeElement === toolbarButton, true);
+		} else if (interaction === "right-click") {
+			fireEvent.mouseDown(cell, { button: 2 });
+			assert.equal(view.state.selection.main.empty, true, "right-click clears the document selection");
+			fireEvent.contextMenu(cell);
+			assert.equal(shadow.activeElement === toolbarButton, true);
+		} else {
+			assert.ok(table.hasAttribute("data-readonly"));
+			assert.equal(table.querySelectorAll("input, button").length, 0);
+			fireEvent.mouseDown(cell, { button: 0 });
+			fireEvent.click(cell);
+			assert.equal(view.state.selection.main.empty, true, "read-only table clears the document selection");
+		}
+		await checkReference();
+		assert.deepEqual(page.errors, []);
+	});
+}
+
+it("refreshes tables after delimiter, fence and parser changes", async () => {
+	await openMarkdownEditor("");
+	const shadow = document.querySelector<HTMLElement>("[data-editor-cm]")!.shadowRoot!;
+	const view = EditorView.findFromDOM(shadow.querySelector<HTMLElement>(".cm-content")!)!;
+	await assertTableParsing(view);
+});
+
+it("normalises indented CRLF tables on edit without doubling CR", async () => {
+	const original = "   | A | B |\r\n   | --- | --- |\r\n   | x | y |\r\n\r\nMore\r\n";
+	const { page, disk } = await openMarkdownEditor(original);
+	const shadow = document.querySelector<HTMLElement>("[data-editor-cm]")!.shadowRoot!;
+	const cell = shadow.querySelector<HTMLInputElement>('[data-table-editor] input[data-row="1"][data-col="0"]')!;
+	assert.ok(cell);
+	cell.focus();
+	fireEvent.input(cell, { target: { value: "new" } });
+	fireEvent.keyDown(cell, { key: "s", ctrlKey: true, composed: true });
+	await waitFor(() => assert.equal(disk(), "| A | B |\r\n| --- | --- |\r\n| new | y |\r\n\r\nMore\r\n"));
+	assert.deepEqual(page.errors, []);
+});
+
 it("keeps tables read-only without Use and ignores fenced examples", async () => {
 	const { page } = await openMarkdownEditor(
 		`${tableNote}\n\n\`\`\`md\n| X | Y |\n| --- | --- |\n| 1 | 2 |\n\`\`\`\n`,
@@ -1791,5 +2075,363 @@ it("keeps tables read-only without Use and ignores fenced examples", async () =>
 	const shadow = document.querySelector<HTMLElement>("[data-editor-cm]")!.shadowRoot!;
 	assert.equal(shadow.querySelectorAll("[data-table-editor]").length, 1);
 	assert.ok(!shadow.querySelector("[data-table-editor] :is(button,input)"));
+	assert.deepEqual(page.errors, []);
+});
+
+for (const surface of ["Files", "Editor"])
+	it(`offers Copilot only in the active writable ${surface} source and preserves undo`, async () => {
+		const path = "/workspace/feature.ts";
+		const events: string[] = [];
+		const late = Promise.withResolvers<void>();
+		const retirement = Promise.withResolvers<void>();
+		let deviceStatus: ((value: Status) => void) | undefined;
+		const page = await fixturePage(
+			{
+				tree: {
+					workspace: pi,
+					kind: ids.kind("pi.things.pi"),
+					name: "Root",
+					children: [{ workspace: testSession, kind: ids.kind("pi.sessions.session"), name: "Synthetic" }],
+				},
+				preferences: [[EditorCopilotPreference, true]],
+				serve: [
+					machineDirectoryStandIn(),
+					sendStandIn(testSession),
+					{
+						serve(host) {
+							const unused = async () => {
+								throw new Error("unexpected operation");
+							};
+							host.serve(
+								EditorService,
+								() => ({
+									findFiles: async () => ({
+										machine: testMachine,
+										rootFolder: "/workspace",
+										items: [],
+										truncated: false,
+									}),
+									resolveMarkdownTarget: async () => ({
+										machine: testMachine,
+										resolvedPath: path,
+										kind: "file" as const,
+									}),
+									readMarkdownAsset: unused,
+									savePart: async () => ({ received: true as const }),
+									saveFile: unused,
+									readFile: async () => ({
+										machine: testMachine,
+										path,
+										content: "foo",
+										size: 3,
+										mtimeMs: 123,
+										sha256: "sha256_fixture_01234",
+										writable: true,
+									}),
+								}),
+								{ admit: () => constant(allow({})) },
+							);
+							host.serve(
+								Copilot,
+								(params, _principal, _admitted, self) => {
+									const status = self.writable<Status>({ kind: "ready" });
+									deviceStatus = (value) => status.set(value);
+									assert.equal(params.machine, testMachine);
+									assert.equal(params.workspace, testSession);
+									assert.equal(params.path, path);
+									return {
+										status: self.derive([status], ([value]) => value),
+										notice: constant(""),
+										control: async ({ action }) => {
+											assert.equal(action, "signOut");
+											const retry = status.value.kind === "signOutFailed";
+											status.set({ kind: "signingOut" });
+											await retirement.promise;
+											status.set({ kind: retry ? "idle" : "signOutFailed" });
+											return null;
+										},
+										suggest: async ({ source, cursor }) => {
+											events.push("asked");
+											if (source.endsWith("?")) await late.promise;
+											return {
+												id: 1,
+												from: cursor,
+												to: cursor,
+												text: source.endsWith("!") ? "ignored" : "ar\nnext",
+											};
+										},
+										feedback: async ({ event }) => {
+											events.push(event);
+											return null;
+										},
+									};
+								},
+								{ admit: () => constant(allow({ person: ids.person("reader") })) },
+							);
+						},
+					},
+				],
+				builtIns: [
+					"things",
+					"chrome",
+					"commands",
+					"preferences",
+					"sessions",
+					"transcript",
+					"mentions",
+					"layout",
+					"coding",
+					"files",
+				],
+				facets: [{ name: "rcarmo.editor", facet: editorWeb }],
+				address: "/",
+			},
+			context,
+		);
+		page.render(
+			surface === "Files" ? (
+				<ViewerTestHarness path={path} name="feature.ts" onStatus={NOOP} />
+			) : (
+				<StandaloneEditorSidePane piece={editorPaneRoute.format({ machine: testMachine, path })} />
+			),
+		);
+		await waitFor(() => assert.ok(document.querySelector("[data-editor-copilot]"), "Copilot toolbar"), {
+			timeout: 4000,
+		});
+		const cm = await waitFor(() => {
+			const content = document
+				.querySelector("[data-editor-cm]")
+				?.shadowRoot?.querySelector<HTMLElement>(".cm-content");
+			assert.ok(content);
+			const view = EditorView.findFromDOM(content);
+			assert.ok(view);
+			return view;
+		});
+		const ghost = () => cm.dom.querySelector(".cm-copilot")?.textContent;
+		const type = (insert: string) => {
+			cm.focus();
+			const from = cm.state.doc.length;
+			cm.dispatch({
+				changes: { from, insert },
+				selection: { anchor: from + insert.length },
+				userEvent: "input.type",
+			});
+		};
+		type("b");
+		await waitFor(() => assert.equal(ghost(), "ar\nnext"), { timeout: 3000 });
+		assert.equal(cm.state.doc.toString(), "foob");
+		const bar = document.querySelector<HTMLElement>("[data-editor-bar]")!;
+		for (const width of [390, 640])
+			for (const scheme of ["dark", "light"] as const) {
+				bar.parentElement!.style.width = `${width}px`;
+				bar.parentElement!.style.flex = "none";
+				await page.behavior.setViewport(width === 390 ? PHONE : DESKTOP, scheme);
+				assert.equal(cm.hasFocus, true);
+				assert.equal(ghost(), "ar\nnext");
+				assert.ok(bar.scrollWidth <= bar.clientWidth + 1);
+			}
+		fireEvent.keyDown(cm.contentDOM, { key: "Tab", code: "Tab", keyCode: 9 });
+		await waitFor(() => assert.deepEqual(events, ["asked", "shown", "accepted"]));
+		assert.equal(cm.state.doc.toString(), "foobar\nnext");
+		assert.ok(undo(cm));
+		assert.equal(cm.state.doc.toString(), "foob");
+		type("!");
+		await waitFor(() => assert.equal(ghost(), "ignored"));
+		fireEvent.keyDown(cm.contentDOM, { key: "Escape", code: "Escape", keyCode: 27 });
+		assert.equal(ghost(), undefined);
+		type("x");
+		cm.dispatch({ selection: { anchor: 0 } });
+		await new Promise((r) => setTimeout(r, 400));
+		assert.equal(ghost(), undefined);
+		assert.equal(events.filter((x) => x === "asked").length, 2);
+		type("?");
+		await waitFor(() => assert.equal(events.filter((x) => x === "asked").length, 3));
+		cm.dispatch({ selection: { anchor: 0 } });
+		late.resolve();
+		await new Promise((r) => setTimeout(r, 80));
+		assert.equal(ghost(), undefined);
+		if (surface === "Files") {
+			await page.behavior.setPreference(EditorVimPreference, true);
+			await waitFor(() => assert.ok(getCM(cm)?.state.vim));
+			type("n");
+			await new Promise((r) => setTimeout(r, 360));
+			assert.equal(ghost(), undefined);
+			fireEvent.keyDown(cm.contentDOM, { key: "i", code: "KeyI", keyCode: 73 });
+			await waitFor(() => assert.ok(getCM(cm)?.state.vim?.insertMode));
+			type("b");
+			await waitFor(() => assert.equal(ghost(), "ar\nnext"));
+			fireEvent.keyDown(cm.contentDOM, { key: "Tab", code: "Tab", keyCode: 9 });
+			assert.ok(cm.state.doc.toString().endsWith("bar\nnext"));
+			type("!");
+			await waitFor(() => assert.equal(ghost(), "ignored"));
+			fireEvent.keyDown(cm.contentDOM, { key: "Escape", code: "Escape", keyCode: 27 });
+			assert.equal(ghost(), undefined);
+			assert.equal(getCM(cm)?.state.vim?.insertMode, false);
+		} else {
+			type("b");
+			await waitFor(() => assert.equal(ghost(), "ar\nnext"));
+			const button = () => document.querySelector<HTMLButtonElement>("[data-editor-copilot] button")!;
+			fireEvent.click(button());
+			await waitFor(() => assert.equal(ghost(), undefined));
+			retirement.resolve();
+			await waitFor(() => assert.match(button().textContent ?? "", /sign-out incomplete/));
+			fireEvent.click(button());
+			await waitFor(() => assert.equal(button().textContent, "Copilot"));
+		}
+		if (surface !== "Files") {
+			assert.ok(deviceStatus);
+			deviceStatus({ kind: "device", code: "FIXTURE-AUTH-CODE" });
+			const code = await page.screen.findByText(/FIXTURE-AUTH-CODE/);
+			const confirm = code.parentElement!.querySelector("button")!;
+			confirm.focus();
+			for (const width of [390, 640])
+				for (const scheme of ["light", "dark"] as const) {
+					bar.parentElement!.style.width = `${width}px`;
+					await page.behavior.setViewport({ width, height: 850, phone: width === 390 }, scheme);
+					assert.ok(bar.scrollWidth <= bar.clientWidth + 1);
+					assert.ok(document.activeElement === confirm);
+				}
+		}
+		await page.behavior.setPreference(EditorCopilotPreference, false);
+		await waitFor(() => assert.ok(!document.querySelector("[data-editor-copilot]")));
+		assert.deepEqual(page.errors, []);
+	});
+
+it("binds identical Files paths to their own machine and workspace, never to a sibling or the page URL", async () => {
+	const path = "/workspace/feature.ts";
+	const other = ids.thing("second", Machine);
+	const elsewhere = ids.session("second-session");
+	const pane = (machine: string) => sidePaneId(FilePane.part, [machine, ...pathSegments(path)]);
+	const reads: string[] = [];
+	const requested: string[] = [];
+	const page = await fixturePage(
+		{
+			tree: {
+				workspace: pi,
+				kind: ids.kind("pi.things.pi"),
+				name: "Root",
+				children: [testSession, elsewhere].map((workspace) => ({
+					workspace,
+					kind: ids.kind("pi.sessions.session"),
+					name: "Fixture",
+				})),
+			},
+			preferences: [[EditorCopilotPreference, true]],
+			builtIns: [
+				"things",
+				"chrome",
+				"commands",
+				"preferences",
+				"sessions",
+				"transcript",
+				"mentions",
+				"layout",
+				"coding",
+				"files",
+			],
+			facets: [{ name: "rcarmo.editor", facet: editorWeb }],
+			address: "/",
+			serve: [
+				machineDirectoryStandIn(),
+				{
+					serve(host) {
+						const unused = async () => {
+							throw new Error("unexpected operation");
+						};
+						host.serve(
+							EditorService,
+							() => ({
+								findFiles: unused,
+								resolveMarkdownTarget: unused,
+								savePart: async () => ({ received: true as const }),
+								saveFile: unused,
+								readMarkdownAsset: unused,
+								readFile: async ({ workspace, machine, path }) => {
+									assert.ok(machine);
+									reads.push(`${workspace}/${machine}`);
+									return {
+										machine,
+										path,
+										content: machine === other ? "second" : "first",
+										size: 6,
+										mtimeMs: 123,
+										sha256: "sha256_fixture_01234",
+										writable: true,
+									};
+								},
+							}),
+							{ admit: () => constant(allow({})) },
+						);
+						host.serve(
+							Copilot,
+							({ workspace, machine }) => ({
+								status: constant({ kind: "ready" as const }),
+								notice: constant(""),
+								control: async () => null,
+								feedback: async () => null,
+								suggest: async ({ source, cursor }) => {
+									requested.push(`${workspace}/${machine}/${source}`);
+									if (source.includes("\r\n"))
+										return { id: 3, from: cursor, to: cursor, text: "more\r\nnext" };
+									return null;
+								},
+							}),
+							{ admit: () => constant(allow({ person: ids.person("reader") })) },
+						);
+					},
+				},
+			],
+		},
+		context,
+	);
+	window.history.replaceState(
+		null,
+		"",
+		`/s/123~side/pi.files.file/${testMachine}${path}~side/pi.files.file/${other}${path}`,
+	);
+	page.render(
+		<>
+			<ViewerTestHarness path={path} name="feature.ts" onStatus={NOOP} />
+			<ViewerTestHarness path={path} name="feature.ts" onStatus={NOOP} workspace={elsewhere} pane={pane(other)} />
+			<ViewerTestHarness path={path} name="feature.ts" onStatus={NOOP} kept={pane(other)} hidden />
+			<ViewerTestHarness path={path} name="feature.ts" onStatus={NOOP} pane="side:pi.files.file" />
+		</>,
+	);
+	await waitFor(() => assert.equal(document.querySelectorAll("[data-editor-copilot]").length, 3), { timeout: 4000 });
+	const views = await waitFor(() => {
+		const hosts = [...document.querySelectorAll("[data-editor-cm]")];
+		assert.equal(hosts.length, 4);
+		return hosts.map((host) => {
+			const el = host.shadowRoot?.querySelector<HTMLElement>(".cm-content");
+			assert.ok(el);
+			const view = EditorView.findFromDOM(el);
+			assert.ok(view);
+			return view;
+		});
+	});
+	assert.deepEqual(
+		reads.sort(),
+		[`${testSession}/${testMachine}`, `${elsewhere}/${other}`, `${testSession}/${other}`].sort(),
+	);
+	assert.deepEqual(
+		views.map((view) => view.state.doc.toString()),
+		["first", "second", "second", "fallback text"],
+	);
+	assert.equal(views[3]!.state.readOnly, true);
+	for (const view of views.slice(0, 2)) {
+		view.focus();
+		const from = view.state.doc.length;
+		view.dispatch({ changes: { from, insert: "!" }, selection: { anchor: from + 1 }, userEvent: "input.type" });
+		await waitFor(() => assert.equal(requested.length, views.indexOf(view) + 1), { timeout: 3000 });
+	}
+	assert.deepEqual(requested, [`${testSession}/${testMachine}/first!`, `${elsewhere}/${other}/second!`]);
+	// End after a retained CR must neither split the pair nor leave CR in the column.
+	const view = views[1]!;
+	view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "second\r\nend" } });
+	view.dispatch({ changes: { from: 6, insert: "!" }, selection: { anchor: 8 }, userEvent: "input.type" });
+	await waitFor(() => assert.equal(view.dom.querySelector(".cm-copilot")?.textContent, "more\nnext"));
+	fireEvent.keyDown(view.contentDOM, { key: "Tab", code: "Tab", keyCode: 9 });
+	assert.equal(view.state.doc.toString(), "second!more\r\nnext\r\nend");
+	assert.equal(view.state.selection.main.head, 17);
 	assert.deepEqual(page.errors, []);
 });

@@ -4,7 +4,7 @@
 
 ## Use in a web facet
 
-Render the map inside a container with a defined height. Elanor supplies the controls and the host supplies the theme. Pass translated `labels` for controls and the agent name. Use `heading` and `actions` to put pane controls in the map toolbar.
+Render the map inside a container with a defined height. Elanor supplies the controls and the host supplies the theme. Pass translated `labels` for controls and the agent name. The renderer uses the shared viewport and navigation controls. The overview fits local content and the visible world; optional peer outlines do not change its bounds. Use `heading` and `actions` to put pane controls in the map toolbar.
 
 ```tsx
 import { SystemMap } from "../../shared/system-map/system-map.tsx";

@@ -33,3 +33,17 @@ PowerToys keeps no input text and sends nothing. A changed caret, equivalent but
 - Tests: `plugins/powertoys/test/scribble.test.tsx`. Chromium tests model the WebKit event metadata and DOM edit separately. They do not reproduce the Pencil interaction or verify the event sequence on iPad.
 
 Remove the capture controller and its preference, translations, test fixtures and documentation once the supported Pi Roam release bundles an Elanor fix that passes an iPad check. Verify handwriting in empty and nonempty drafts, replacement, caret and undo, and that other composer edits still work without the plugin. Leave **Enable voice dictation** unchanged.
+
+## Edit in Mindmap from Files
+
+Enabling Mindmap adds **Edit in Mindmap** to eligible `.myaml` previews in stock Pi Roam 1.12.0. Disabling it removes the viewer and its session bindings. No host files change. No rebuild or restart is required.
+
+`FileViewerProps` supplies a resolved path and an authorised reader, but no session or machine. Unlike the PowerToys model tools, Files has no SDK wrapper for the viewer’s location. Like the Scribble controller, Mindmap checks the mounted host layout. It reads only its own ancestors and installs no event interceptor.
+
+- The side command receives the session. Its registration lasts for that mount and uses the exact `useSessionSide()` opener as its key.
+- The enclosing Coding view and the desktop pane body or phone strip must identify the same File tab in `useSessionTabs().views`, inside that area. Mindmap checks the session marker, requested path, resolved path and shown viewer. It reads the machine from the matched tab and requires the registered File entry’s `pieceOf` to reproduce its full ID. Neither focus nor a conversation selects the file.
+- The layout markers and tab ID format are compatibility checks for Pi Roam 1.12, not an access grant. Missing or inconsistent evidence leaves a read-only preview. Before offering Edit and again on click, Mindmap checks its own authorised canonical read, machine, write access, byte count and decoded text. It accounts for the one UTF-8 byte order mark Files consumes. The revision and owning view must still match when the read returns. Only an explicit click opens or focuses a kept editor tab.
+
+Code: `plugins/mindmap/file-location.ts`, `plugins/mindmap/file-preview.tsx` and `plugins/mindmap/web.tsx`. Tests: `plugins/mindmap/test/mindmap-pane.test.tsx` and `plugins/mindmap/test/collaboration.test.ts`.
+
+Remove the layout checks and session registration once the host supplies the owning session, area and requested file spot to the selected viewer. Keep the access, canonical path and revision checks. [Upstream issue #13877](https://github.com/earendil-works/pi/issues/13877) concerns default openers, which are separate from this action.

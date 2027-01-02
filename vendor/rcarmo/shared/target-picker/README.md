@@ -1,6 +1,6 @@
 # Target picker
 
-`TargetPicker` is a controlled, compact Elanor dropdown for choosing an inline view target or option. Portainer uses it for endpoints and Docker environments, Proxmox for clusters and the SSH Machine linked to a guest, Viewer for image backdrops, and Draw.io for read-only diagram pages. Dream and Notify use it to choose a note excerpt or delivery record to send. Daisy uses it to choose a scan machine.
+`TargetPicker` is a controlled, compact Elanor dropdown for choosing an inline view target or option. Portainer uses it for endpoints and Docker environments, Proxmox for clusters and the SSH Machine linked to a guest, Viewer for image backdrops, and Draw.io for read-only diagram pages. Dream and Notify use it to choose a note excerpt or delivery record to send. Daisy uses it to choose a scan machine. Flint, Mindmap, Restic and System Map also use it for inline options.
 
 Import `TargetPicker` from `../../shared/target-picker/target-picker.tsx` in a catalog plugin's web facet. Pass a translated `label` for the trigger, readonly `items` with unique `{ value, label }` pairs, the current `value`, and an `onChange` callback. The component accepts branded string IDs as well as plain strings and ignores null selections. Convert numeric IDs to and from strings in the caller.
 

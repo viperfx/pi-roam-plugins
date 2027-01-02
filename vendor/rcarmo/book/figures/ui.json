@@ -1,0 +1,242 @@
+{
+  "id": "fig-ui-scene",
+  "title": "Browser host and UI extension architecture",
+  "description": "Client-side projection from HeldStore reference snapshots through PageRoot, app selection and the Coding pane grid, paired with a table of Pi Roam's UI extension mechanisms.",
+  "width": 960,
+  "height": 640,
+  "panels": [
+    {
+      "x": 24,
+      "y": 34,
+      "w": 912,
+      "h": 316,
+      "title": "Stateless browser projection · src/web/page.tsx and /v1/web*"
+    }
+  ],
+  "labels": [
+    {
+      "x": 24,
+      "y": 378,
+      "text": "Extension contracts · replacing tokens, filling registries and declaring chrome",
+      "caps": true
+    }
+  ],
+  "tables": [
+    {
+      "x": 24,
+      "y": 394,
+      "width": 912,
+      "columns": [
+        {
+          "title": "Mechanism",
+          "width": 208,
+          "mono": true
+        },
+        {
+          "title": "Representative APIs",
+          "width": 288,
+          "mono": true
+        },
+        {
+          "title": "Scope & isolation rule",
+          "width": 416
+        }
+      ],
+      "rows": [
+        [
+          "Replace token",
+          "Components, replaces: true",
+          "Gets model or BuiltIn; first wins"
+        ],
+        [
+          "Place / kind slot",
+          "sidePart, fileViewer",
+          "Owner draws entries; hold-gated"
+        ],
+        [
+          "In-place chrome",
+          "TitleBarItem, TitleBarTitle",
+          "Shown while mounted; auto-cleared"
+        ],
+        [
+          "Shared engines",
+          "Markdown, CodeText",
+          "Lazy chunks; 64-line token spans"
+        ]
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "ui-held",
+      "x": 44,
+      "y": 82,
+      "w": 272,
+      "h": 105,
+      "title": "HeldStore & World",
+      "lines": [
+        "live reference snapshots",
+        "read · can · plain"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "ui-root",
+      "x": 344,
+      "y": 82,
+      "w": 272,
+      "h": 105,
+      "title": "PageRoot & Chrome",
+      "lines": [
+        "TitleBarView · ModalRoutes",
+        "pageHold · error boundary"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "ui-app",
+      "x": 644,
+      "y": 82,
+      "w": 272,
+      "h": 105,
+      "title": "Active App (pickApp)",
+      "lines": [
+        "CodingApp or opensWith",
+        "chrome or title-bar span"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "ui-rail",
+      "x": 44,
+      "y": 224,
+      "w": 272,
+      "h": 105,
+      "title": "Coding rail",
+      "lines": [
+        "CodingRailSections",
+        "CodingRailRows & Actions"
+      ],
+      "role": "value"
+    },
+    {
+      "id": "ui-grid",
+      "x": 344,
+      "y": 224,
+      "w": 272,
+      "h": 105,
+      "title": "PaneLayout grid",
+      "lines": [
+        "thingPage · FileViewers",
+        "sidePart session tabs"
+      ],
+      "role": "effect"
+    },
+    {
+      "id": "ui-chat",
+      "x": 644,
+      "y": 224,
+      "w": 272,
+      "h": 105,
+      "title": "Transcript & Composer",
+      "lines": [
+        "ToolCards · EntryRenderers",
+        "ComposerParts · comet"
+      ],
+      "role": "control"
+    }
+  ],
+  "edges": [
+    {
+      "id": "ui-u1",
+      "points": [
+        [
+          316,
+          134
+        ],
+        [
+          344,
+          134
+        ]
+      ],
+      "kind": "flow",
+      "from": "ui-held",
+      "to": "ui-root"
+    },
+    {
+      "id": "ui-u2",
+      "points": [
+        [
+          616,
+          134
+        ],
+        [
+          644,
+          134
+        ]
+      ],
+      "kind": "flow",
+      "from": "ui-root",
+      "to": "ui-app"
+    },
+    {
+      "id": "ui-u3",
+      "points": [
+        [
+          780,
+          187
+        ],
+        [
+          780,
+          205
+        ],
+        [
+          180,
+          205
+        ],
+        [
+          180,
+          224
+        ]
+      ],
+      "kind": "flow",
+      "from": "ui-app",
+      "to": "ui-rail"
+    },
+    {
+      "id": "ui-u4",
+      "points": [
+        [
+          316,
+          276
+        ],
+        [
+          344,
+          276
+        ]
+      ],
+      "kind": "optional",
+      "from": "ui-rail",
+      "to": "ui-grid"
+    },
+    {
+      "id": "ui-u5",
+      "points": [
+        [
+          616,
+          276
+        ],
+        [
+          644,
+          276
+        ]
+      ],
+      "kind": "optional",
+      "from": "ui-grid",
+      "to": "ui-chat"
+    }
+  ],
+  "notes": [
+    "Derived from docs/page.md, docs/apps.md and docs/ui-extension-points.md."
+  ]
+}

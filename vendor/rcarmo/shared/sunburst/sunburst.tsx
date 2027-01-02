@@ -87,6 +87,7 @@ export function Sunburst({
 	// Zoom path as node identities from the root; reset when the tree itself changes.
 	// A controlled `zoomPath` (ids) wins and survives tree replacement by identity.
 	const [localZoom, setLocalZoom] = useState<readonly SunburstNode[]>([]);
+	const [pointedKey, setPointedKey] = useState<string>();
 	const [focusedId, setFocusedId] = useState<string | undefined>(undefined);
 	const [zoomFocus, setZoomFocus] = useState<ZoomFocus>();
 	const [zoomRoot, setZoomRoot] = useState(root);
@@ -131,6 +132,8 @@ export function Sunburst({
 		[segments, zoom, root, centre, inner, ringWidth, segmentLabel],
 	);
 
+	const pointed = pointedKey === undefined ? undefined : arcs.find((arc) => arc.key === pointedKey);
+
 	useLayoutEffect(() => {
 		if (!zoomFocus) return;
 		// Only an accepted keyboard choice in this commit can move focus. A later
@@ -153,6 +156,10 @@ export function Sunburst({
 		const destination = pathKey(path);
 		if (trigger && destination !== zoomKey) {
 			setZoomFocus({ trigger, destination, returnPath: zoom.slice(path.length) });
+		}
+		if (destination !== zoomKey && pointedKey !== undefined) {
+			setPointedKey(undefined);
+			onHover?.(null);
 		}
 		if (!zoomPath) setLocalZoom(path);
 		onSelect?.(path.at(-1) ?? root, path);
@@ -207,8 +214,15 @@ export function Sunburst({
 							onClick={(event) =>
 								choose([...zoom, ...segment.path], event.detail === 0 ? event.currentTarget : undefined)
 							}
-							onMouseEnter={() => onHover?.(segment.node)}
-							onMouseLeave={() => onHover?.(null)}
+							onPointerEnter={(event) => {
+								if (event.pointerType === "touch") return;
+								setPointedKey(key);
+								onHover?.(segment.node);
+							}}
+							onPointerLeave={() => {
+								setPointedKey((before) => (before === key ? undefined : before));
+								if (pointedKey === key) onHover?.(null);
+							}}
 							onFocus={() => {
 								setFocusedId(segmentIdOf(segment.node));
 								onHover?.(segment.node);
@@ -256,6 +270,13 @@ export function Sunburst({
 						</path>
 					);
 				})}
+				{pointed ? (
+					// biome-ignore lint/a11y/noAriaHiddenOnFocusable: an inert SVG group of strokes is not focusable.
+					<g className={styles.pointerOutline} data-sunburst-pointer-outline="" aria-hidden="true">
+						<path className={styles.pointerHalo} d={pointed.d} vectorEffect="non-scaling-stroke" />
+						<path className={styles.pointerInk} d={pointed.d} vectorEffect="non-scaling-stroke" />
+					</g>
+				) : null}
 				{upLabel !== undefined ? (
 					<>
 						{/* biome-ignore lint/a11y/useSemanticElements: the SVG circle is the hit target for the chart's centre. */}

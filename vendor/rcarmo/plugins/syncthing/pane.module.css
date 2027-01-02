@@ -1,0 +1,92 @@
+.pane {
+	flex: 1 1 0;
+	padding: var(--semantic-dimension-space-padding-medium);
+	min-height: 0;
+	overflow: auto;
+}
+.content {
+	min-width: 0;
+	overflow-wrap: anywhere;
+	font: var(--semantic-typography-ui-primary);
+	color: var(--semantic-color-text-primary);
+}
+.bar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+.bar strong {
+	margin-inline-end: auto;
+}
+.group {
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+	padding-block-start: var(--semantic-dimension-space-padding-medium);
+	min-width: 0;
+}
+.code {
+	font: var(--semantic-typography-code-secondary);
+	color: var(--semantic-color-text-secondary);
+	user-select: text;
+	-webkit-user-select: text;
+	overflow-wrap: anywhere;
+}
+.number {
+	font: inherit;
+	color: inherit;
+	background: var(--semantic-color-background-surface);
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-small);
+	padding: var(--semantic-dimension-space-padding-small);
+	min-inline-size: 0;
+}
+.directory {
+	max-block-size: 12rem;
+	overflow: auto;
+}
+.directory button {
+	max-width: 100%;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+.item,
+.content,
+.group,
+.bar {
+	align-self: stretch;
+}
+
+.heading {
+	margin: 0;
+	font: var(--semantic-typography-ui-primary);
+	font-weight: 600;
+}
+.identityPopup {
+	max-inline-size: min(28rem, var(--available-width, 100vw));
+}
+
+.steps {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	list-style-position: inside;
+	padding: 0;
+	margin: 0;
+}
+.steps [aria-current="step"] {
+	color: var(--semantic-color-text-primary);
+	font-weight: 600;
+}
+
+.progress {
+	align-self: stretch;
+	inline-size: 100%;
+	max-inline-size: 20rem;
+}
+
+.detail {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}

@@ -157,6 +157,18 @@ export const ICON_ITEMS: readonly IconManifestItem[] = [
 		...itemPaths("plan"),
 	},
 	{
+		slug: "decisions",
+		title: "Decision requests",
+		pluginName: "rcarmo.decisions",
+		issueNumber: null,
+		tier: "tier1",
+		tierLabel: "CORE",
+		roamManifestIcon: "how_to_vote",
+		subtitle: "A decision in chat",
+		summary: "Review choices and answer in the originating conversation or Inbox.",
+		...itemPaths("decisions"),
+	},
+	{
 		slug: "notify",
 		title: "Notify",
 		pluginName: "rcarmo.notify",
@@ -167,6 +179,18 @@ export const ICON_ITEMS: readonly IconManifestItem[] = [
 		subtitle: "Alerts & Quiet Hours",
 		summary: "Multi-channel operator notifications, Web Push / webhook fan-out, priority routing, and quiet-hour suppression.",
 		...itemPaths("notify"),
+	},
+	{
+		slug: "webhooks",
+		title: "Webhooks",
+		pluginName: "rcarmo.webhooks",
+		issueNumber: null,
+		tier: "tier5",
+		tierLabel: "BRIDGE",
+		roamManifestIcon: "subdirectory_arrow_right",
+		subtitle: "Incoming Requests",
+		summary: "Token-gated incoming webhooks that run an optional sandboxed script and start work in their session.",
+		...itemPaths("webhooks"),
 	},
 	{
 		slug: "github",
@@ -253,6 +277,18 @@ export const ICON_ITEMS: readonly IconManifestItem[] = [
 		...itemPaths("editor"),
 	},
 	{
+		slug: "flint",
+		title: "Flint",
+		pluginName: "rcarmo.flint",
+		issueNumber: null,
+		tier: "tier3",
+		tierLabel: "STUDIO",
+		roamManifestIcon: "edit_square",
+		subtitle: "Markdown vault editor",
+		summary: "Obsidian-style live preview, typed properties, wikilinks, editable tables, image editing, outline, backlinks and autosave for Markdown vaults.",
+		...itemPaths("flint"),
+	},
+	{
 		slug: "office",
 		title: "Office",
 		pluginName: "rcarmo.office",
@@ -323,6 +359,18 @@ export const ICON_ITEMS: readonly IconManifestItem[] = [
 		subtitle: "56 Palettes & Accent Tint",
 		summary: "Fifty-six UI, syntax, and terminal colour palettes with custom Default accent tinting.",
 		...itemPaths("themes"),
+	},
+	{
+		slug: "steward",
+		title: "Steward",
+		pluginName: "rcarmo.steward",
+		issueNumber: null,
+		tier: "tier3",
+		tierLabel: "STUDIO",
+		roamManifestIcon: "visibility_off",
+		subtitle: "Whitelist & Auto Routing",
+		summary: "Wrap an upstream model provider in a place, hide it there, and expose only a whitelist of its models, with optional Auto routing.",
+		...itemPaths("steward"),
 	},
 	{
 		slug: "powertoys",
@@ -409,6 +457,18 @@ export const ICON_ITEMS: readonly IconManifestItem[] = [
 		subtitle: "Docker & Stacks",
 		summary: "Container fleet overview, Compose stack inspection, streaming container logs, and controlled stack redeploys.",
 		...itemPaths("portainer"),
+	},
+	{
+		slug: "syncthing",
+		title: "Syncthing",
+		pluginName: "rcarmo.syncthing",
+		issueNumber: null,
+		tier: "tier4",
+		tierLabel: "INFRA",
+		roamManifestIcon: "folder",
+		subtitle: "Folder synchronisation",
+		summary: "Pair devices, share local folders and keep earlier versions with a managed Syncthing daemon.",
+		...itemPaths("syncthing"),
 	},
 	{
 		slug: "restic",
@@ -517,6 +577,18 @@ export const ICON_ITEMS: readonly IconManifestItem[] = [
 		subtitle: "Experiment Loops",
 		summary: "Hypothesis-driven benchmark loops, metric scorecards, keep/revert branch gates, and experiment lab notebooks.",
 		...itemPaths("autoresearch"),
+	},
+	{
+		slug: "elyx",
+		title: "Elyx",
+		pluginName: "rcarmo.elyx",
+		issueNumber: 488,
+		tier: "tier3",
+		tierLabel: "STUDIO",
+		roamManifestIcon: "edit_square",
+		subtitle: "Design Canvas",
+		summary: "Session .elyx design canvas with shared ZoomStrip and OverviewMap navigation, file-picker bar, and layer-focused Send to Agent.",
+		...itemPaths("elyx"),
 	},
 ];
 
@@ -699,6 +771,16 @@ export const ICON_SPECS: Record<string, IconGeometrySpec> = {
 			},
 		],
 	},
+	decisions: {
+		wire: [
+			`<path d="M16 17h32a4 4 0 0 1 4 4v19a4 4 0 0 1-4 4H29l-10 7v-7h-3a4 4 0 0 1-4-4V21a4 4 0 0 1 4-4Z"/>`,
+			`<path d="m18 28 3 3 5-6M18 37l6 0"/>`,
+		],
+		groups: [
+			{ originX: 30, originY: 25, cellSize: 5, cells: [[0, 0, "green"], [0, 1, "green"], [0, 2, "cyan"]] },
+			{ originX: 30, originY: 34.5, cellSize: 5, cells: [[0, 0, "blue"], [0, 1, "blue"]] },
+		],
+	},
 	plan: {
 		wire: [
 			`<rect x="25" y="12" width="14" height="5" rx="2"/>`,
@@ -745,6 +827,26 @@ export const ICON_SPECS: Record<string, IconGeometrySpec> = {
 					[0, 2, "yellow"],
 					[1, 0, "coral"],
 					[1, 1, "coral"],
+				],
+			},
+		],
+	},
+	webhooks: {
+		wire: [
+			`<path d="M13 41C13 31 20 24 30 24H35"/>`,
+			`<polyline points="31,19 36,24 31,29"/>`,
+			`<circle cx="44" cy="24" r="5.5"/>`,
+			`<path d="M44 29.5V39C44 44.5 40 48 35 48C30 48 27 45 27 41"/>`,
+		],
+		groups: [
+			{
+				originX: 13,
+				originY: 44,
+				cellSize: 4.2,
+				cells: [
+					[0, 0, "violet"],
+					[0, 1, "coral"],
+					[1, 0, "yellow"],
 				],
 			},
 		],
@@ -923,6 +1025,28 @@ export const ICON_SPECS: Record<string, IconGeometrySpec> = {
 			},
 		],
 	},
+	flint: {
+		wire: [
+			`<path d="M19 13H39L46 20V51H19V13Z"/>`,
+			`<polyline points="39,13 39,20 46,20"/>`,
+			`<path d="M25 45L32 36L39 45M28.5 42H35.5"/>`,
+		],
+		groups: [
+			{
+				originX: 24,
+				originY: 24,
+				cellSize: 3.6,
+				cells: [
+					[0, 0, "violet"],
+					[0, 1, "blue"],
+					[0, 2, "cyan"],
+					[1, 0, "coral"],
+					[1, 1, "blue"],
+					[1, 2, "cyan"],
+				],
+			},
+		],
+	},
 	office: {
 		wire: [`<path d="M18 13H38L46 21V50H18V13Z"/>`, `<polyline points="38,13 38,21 46,21"/>`],
 		groups: [
@@ -1022,6 +1146,14 @@ export const ICON_SPECS: Record<string, IconGeometrySpec> = {
 				],
 			},
 		],
+	},
+	steward: {
+		wire: [
+			`<path d="M14 32c5-8 11-12 18-12s13 4 18 12c-5 8-11 12-18 12S19 40 14 32Z"/>`,
+			`<circle cx="32" cy="32" r="5"/>`,
+			`<path d="M16 48L48 16"/>`,
+		],
+		groups: [{ originX: 27, originY: 27, cellSize: 4.5, cells: [[0, 0, "coral"], [1, 1, "blue"]] }],
 	},
 	powertoys: {
 		wire: [
@@ -1171,6 +1303,26 @@ export const ICON_SPECS: Record<string, IconGeometrySpec> = {
 			},
 		],
 	},
+	syncthing: {
+		wire: [
+			`<path d="M14 30A18 18 0 0 1 47 22L49 25M49 16V25H40"/>`,
+			`<path d="M50 34A18 18 0 0 1 17 42L15 39M15 48V39H24"/>`,
+		],
+		groups: [
+			{
+				originX: 24,
+				originY: 24,
+				cellSize: 4.7,
+				cells: [
+					[0, 0, "green"],
+					[0, 1, "green"],
+					[1, 1, "cyan"],
+					[2, 1, "blue"],
+					[2, 2, "blue"],
+				],
+			},
+		],
+	},
 	restic: PACKAGE_CUBE_SPEC,
 	keepass: {
 		wire: [`<path d="M22 27V21A10 10 0 0 1 42 21V27"/>`, `<rect x="16" y="27" width="32" height="22" rx="4"/>`],
@@ -1300,6 +1452,27 @@ export const ICON_SPECS: Record<string, IconGeometrySpec> = {
 					[1, 2, "violet"],
 					[2, 0, "coral"],
 					[2, 1, "coral"],
+					[2, 2, "yellow"],
+				],
+			},
+		],
+	},
+	elyx: {
+		wire: [
+			`<rect x="15" y="15" width="34" height="34" rx="4"/>`,
+			`<line x1="15" y1="23" x2="49" y2="23"/>`,
+			`<rect x="40" y="39" width="6" height="6" rx="1"/>`,
+		],
+		groups: [
+			{
+				originX: 20,
+				originY: 28,
+				cellSize: 5,
+				cells: [
+					[0, 0, "blue"],
+					[0, 1, "cyan"],
+					[1, 0, "blue"],
+					[1, 2, "coral"],
 					[2, 2, "yellow"],
 				],
 			},

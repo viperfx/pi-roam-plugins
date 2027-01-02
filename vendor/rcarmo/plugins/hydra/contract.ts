@@ -3,6 +3,7 @@ import {
 	editor,
 	type IdOf,
 	int,
+	listOf,
 	method,
 	nul,
 	obj,
@@ -10,6 +11,8 @@ import {
 	opt,
 	type Static,
 	str,
+	viewer,
+	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { Machine } from "@earendil-works/pi-roam/v1/environments";
 import { messages } from "./messages.ts";
@@ -46,3 +49,31 @@ export const Hydra = hydraPlugin.thing("machine", {
 	},
 });
 export type HydraId = IdOf<typeof Hydra>;
+
+export const CatalogRow = obj({
+	workspace: WorkspaceId,
+	machine: str<HydraId>({ min: 1, max: 128 }),
+	name: str({ max: 200 }),
+	sortName: str(),
+	canPair: bool(),
+});
+export type CatalogRow = Static<typeof CatalogRow>;
+
+export const HydraDashboardView = hydraPlugin.view("dashboard");
+
+/** A live view of readable Hydra machines in the subtree of this dashboard's home. */
+export const HydraDashboard = hydraPlugin.thing("dashboard", {
+	version: 1,
+	make: { atLeast: editor, for: "people" },
+	state: { ready: bool(), machines: listOf(CatalogRow) },
+	methods: { moreMachines: method(undefined, nul()) },
+	ticks: {
+		read: {
+			label: messages.message("kindTitle"),
+			for: "people",
+			gives: ["ready", "machines", "moreMachines"],
+			atLeast: viewer,
+		},
+	},
+});
+export type HydraDashboardId = IdOf<typeof HydraDashboard>;

@@ -5,11 +5,14 @@ import assert from "node:assert/strict";
 import { it, type TestContext } from "node:test";
 import {
 	allow,
+	bool,
 	constant,
 	BACKGROUND_CONTEXT as context,
 	deny,
 	invalid,
+	plugin,
 	RequestInbox,
+	untilAborted,
 } from "@earendil-works/pi-roam/v1";
 import { PiKeys } from "@earendil-works/pi-roam/v1/commands";
 import { ControlPlugins } from "@earendil-works/pi-roam/v1/control";
@@ -17,6 +20,7 @@ import { SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { DESKTOP, ids, PHONE } from "@earendil-works/pi-roam/v1/testing";
 import { useRegistry } from "@earendil-works/pi-roam/v1/web";
 import { PageRoot } from "@earendil-works/pi-roam/v1/web/kit";
+import { PaneShown } from "@earendil-works/pi-roam/v1/web/layout";
 import { waitFor, within } from "@testing-library/dom";
 import { type FixturePage, fixturePage, type StandIn, standInValue } from "../../../shared/test/component.ts";
 import {
@@ -25,12 +29,14 @@ import {
 	DEFAULT_METRIC_PREFIX,
 	DEFAULT_QUERY_PORT,
 	emptyWeeklyReport,
+	type HardwareSnapshot,
 	TelemetryAdmin,
 	type TelemetryConfig,
+	TelemetryHardware,
 	type TelemetryStatus,
 	telemetryMetricPrefix,
 } from "../contract.ts";
-import telemetryWeb from "../web.tsx";
+import telemetryWeb, { HardwarePane } from "../web.tsx";
 
 const pi = ids.workspace("pi");
 const INITIAL_STATUS: TelemetryStatus = {
@@ -514,3 +520,232 @@ it("previews an unsaved draft, keeps it through a refused batch save, and writes
 	assert.deepEqual(calls.configure, [expected, expected]);
 	assert.deepEqual(activePage.errors, []);
 });
+
+const HARDWARE_SNAPSHOT: HardwareSnapshot = {
+	sampledAt: "2026-12-30T07:00:00.000Z",
+	platform: "linux",
+	machineLabel: "This device",
+	cpuPercent: 25,
+	cpuCores: 8,
+	load1: 1.5,
+	memory: { totalBytes: 16 * 1024 ** 3, usedBytes: 8 * 1024 ** 3, percent: 50 },
+	disks: [{ mount: "/", totalBytes: 100 * 1024 ** 3, freeBytes: 40 * 1024 ** 3, percent: 60 }],
+	pressure: {
+		cpu: { someAvg10: 2, fullAvg10: 0 },
+		memory: { someAvg10: 0.5, fullAvg10: 0.1 },
+		io: { someAvg10: 3, fullAvg10: 1 },
+	},
+	network: [{ name: "eth0", rxBytesPerSec: 2048, txBytesPerSec: 1024 }],
+	temperatures: [],
+	accelerators: [],
+	unavailable: ["temperature", "accelerator"],
+	history: [
+		{
+			at: "2026-12-30T06:59:58.000Z",
+			cpuPercent: 20,
+			memoryPercent: 49,
+			network: [{ name: "eth0", rxBytesPerSec: 1024, txBytesPerSec: 512 }],
+		},
+		{
+			at: "2026-12-30T07:00:00.000Z",
+			cpuPercent: 25,
+			memoryPercent: 50,
+			network: [{ name: "eth0", rxBytesPerSec: 2048, txBytesPerSec: 1024 }],
+		},
+	],
+};
+
+const HardwareAccess = plugin("test.services").local("hardware-access", {
+	version: 1,
+	params: {},
+	members: { owner: bool() },
+});
+
+async function openHardwarePane(
+	t: TestContext,
+	{ owner = true, granted = true }: { owner?: boolean; granted?: boolean } = {},
+) {
+	const snapshot = standInValue<HardwareSnapshot | null>(HARDWARE_SNAPSHOT);
+	const access = standInValue(granted);
+	const observed = { admissions: 0, started: 0, stopped: 0 };
+	const service: StandIn = {
+		serve: (host) => {
+			host.serve(HardwareAccess, (_params, self) => ({ owner: access.watch(self) }));
+			host.serve(
+				TelemetryHardware,
+				(_params, _principal, _admitted, self) => {
+					self.onLive(async (ctx) => {
+						observed.started += 1;
+						try {
+							await untilAborted(ctx);
+						} finally {
+							observed.stopped += 1;
+						}
+					});
+					return { snapshot: snapshot.watch(self) };
+				},
+				{
+					admit: (_params, _principal, self) => {
+						observed.admissions += 1;
+						return self.derive([self.get(HardwareAccess, {}).owner], ([admitted]) =>
+							admitted ? allow({}) : deny("owner only"),
+						);
+					},
+				},
+			);
+		},
+	};
+	const page = await fixturePage(
+		{
+			as: { person: ids.person(owner ? "owner" : "viewer"), name: owner ? "Owner" : "Viewer", owner },
+			tree: { workspace: pi, kind: ids.kind("pi.things.pi"), name: "Root" },
+			serve: [SETTINGS_SHELL, service],
+			builtIns: [
+				"things",
+				"chrome",
+				"commands",
+				"preferences",
+				"sessions",
+				"transcript",
+				"mentions",
+				"layout",
+				"coding",
+			],
+			facets: [{ name: "rcarmo.telemetry", facet: telemetryWeb }],
+			address: "/",
+		},
+		context,
+	);
+	t.after(() => page.close(context));
+	const render = (shown = true, width?: string) =>
+		page.render(
+			<div style={{ inlineSize: width }}>
+				<PaneShown value={shown}>
+					<HardwarePane />
+				</PaneShown>
+			</div>,
+		);
+	return { page, observed, access, snapshot, render };
+}
+
+it("renders hardware meters with sparklines, capacity bars, and unavailable sensors", async (t) => {
+	const { page, render } = await openHardwarePane(t);
+	render();
+	const pane = await waitFor(() => {
+		const element = document.querySelector<HTMLElement>("[data-telemetry-hardware='ready']");
+		assert.ok(element, "hardware pane ready");
+		return element;
+	});
+	assert.match(pane.textContent ?? "", /This device/);
+	assert.match(pane.textContent ?? "", /CPU\s*25%/);
+	assert.match(pane.textContent ?? "", /Memory\s*50%/);
+	assert.match(pane.textContent ?? "", /Disk \/\s*60%/);
+	assert.match(pane.textContent ?? "", /Pressure \(avg10\)/);
+	assert.match(pane.textContent ?? "", /Network eth0/);
+	assert.match(pane.textContent ?? "", /Receive 2\.0 KiB\/s · Send 1\.0 KiB\/s/);
+	assert.match(pane.textContent ?? "", /Unavailable on this device: temperature, accelerator/);
+	assert.ok(pane.querySelectorAll("svg").length >= 3, "CPU, memory, and network sparklines render");
+	assert.ok(pane.querySelectorAll("meter").length >= 3, "capacity bars render as meters");
+	assert.deepEqual(page.errors, []);
+});
+
+for (const owner of [false, true]) {
+	it(`refuses hardware meters ${owner ? "when owner admission is denied" : "to a non-owner"}`, async (t) => {
+		const { page, render, observed } = await openHardwarePane(t, { owner, granted: false });
+		render();
+		if (owner) await waitFor(() => assert.ok(observed.admissions > 0));
+		await page.screen.findByText(/Only the Pi owner can view hardware meters/);
+		assert.equal(observed.admissions > 0, owner);
+		assert.equal(observed.started, 0, "denied access never starts sampling");
+		assert.deepEqual(page.errors, []);
+	});
+}
+
+it("releases the Hardware Chord hold on hide, browser backgrounding and unmount, then reacquires on show", async (t) => {
+	const { page, render, observed, snapshot } = await openHardwarePane(t);
+	const machine = () => document.querySelector("[data-telemetry-hardware='ready']");
+	const showPage = (shown: boolean) => {
+		if (shown) Reflect.deleteProperty(document, "visibilityState");
+		else Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+		document.dispatchEvent(new Event("visibilitychange"));
+	};
+	render(false);
+	await page.loaded();
+	assert.equal(observed.admissions, 0);
+	try {
+		render();
+		await page.screen.findByText("This device");
+		assert.equal(observed.started, 1);
+		render(false);
+		await waitFor(() => assert.equal(observed.stopped, 1));
+		assert.equal(machine() !== null, false);
+
+		snapshot.set(null);
+		render();
+		await page.screen.findByText("Sampling hardware…");
+		await waitFor(() => assert.equal(observed.started, 2));
+		assert.equal(machine() !== null, false, "reopen cannot show the old snapshot while waiting");
+		snapshot.set(HARDWARE_SNAPSHOT);
+		await page.screen.findByText("This device");
+		showPage(false);
+		await waitFor(() => assert.equal(observed.stopped, 2));
+		assert.equal(machine() !== null, false);
+
+		showPage(true);
+		await page.screen.findByText("This device");
+		assert.equal(observed.started, 3);
+		page.render(null);
+		await waitFor(() => assert.equal(observed.stopped, 3));
+		assert.deepEqual(page.errors, []);
+	} finally {
+		showPage(true);
+	}
+});
+
+it("withdraws the live hardware hold and readings when owner admission is revoked", async (t) => {
+	const { page, render, observed, access } = await openHardwarePane(t);
+	render();
+	await page.screen.findByText("This device");
+	assert.equal(observed.started, 1);
+	access.set(false);
+	await page.screen.findByText(/Only the Pi owner can view hardware meters/);
+	await waitFor(() => assert.equal(observed.stopped, 1));
+	assert.equal(document.querySelectorAll("[data-telemetry-meter]").length, 0);
+	assert.deepEqual(page.errors, []);
+});
+
+for (const viewport of [PHONE, DESKTOP]) {
+	const narrow = viewport === PHONE;
+	it(`fits long hardware readings in ${narrow ? "one column" : "two columns"} through a live scheme change`, async (t) => {
+		const { page, render, observed, snapshot } = await openHardwarePane(t);
+		const disk = `/${"longunbrokenmount".repeat(10)}`;
+		const network = "n".repeat(32);
+		snapshot.set({
+			...HARDWARE_SNAPSHOT,
+			cpuPercent: null,
+			disks: [{ ...HARDWARE_SNAPSHOT.disks[0]!, mount: disk }],
+			accelerators: [{ kind: "npu", label: "NPU accel0", percent: null, memoryPercent: null }],
+			network: [{ name: network, rxBytesPerSec: null, txBytesPerSec: 0 }],
+		});
+		await page.behavior.setViewport(viewport, "light");
+		render(true, narrow ? "min(100%, 20rem)" : "min(100%, 50rem)");
+		const pane = await page.screen.findByRole("region", { name: "Hardware" });
+		const cpu = pane.querySelector<HTMLElement>('[data-telemetry-meter="CPU"]');
+		const grid = cpu?.parentElement;
+		assert.ok(cpu && grid);
+		assert.equal(cpu.querySelectorAll("meter").length, 0);
+		assert.match(cpu.textContent ?? "", /Measuring/);
+		assert.match(pane.textContent ?? "", /Receive Unavailable · Send 0 B\/s/);
+		assert.match(pane.textContent ?? "", /NPU accel0Detected/);
+		for (const scheme of ["light", "dark"] as const) {
+			await page.behavior.setViewport(viewport, scheme);
+			assert.equal(document.querySelector("[data-telemetry-hardware='ready']") === pane, true);
+			assert.equal(getComputedStyle(grid).gridTemplateColumns.split(" ").length, narrow ? 1 : 2);
+			for (const element of pane.querySelectorAll<HTMLElement>("dt, dd, [data-telemetry-meter]")) {
+				assert.ok(element.scrollWidth <= element.clientWidth + 1, element.textContent ?? "");
+			}
+		}
+		assert.deepEqual([observed.started, observed.stopped], [1, 0]);
+		assert.deepEqual(page.errors, []);
+	});
+}

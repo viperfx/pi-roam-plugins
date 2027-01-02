@@ -1,6 +1,6 @@
 {
 	"name": "@rcarmo/pi-roam-plugin-editor",
-	"version": "0.6.5",
+	"version": "1.2.2",
 	"description": "CodeMirror 6 + Shiki in-pane file editor for local and remote pi-env machines with optimistic concurrency, Vim mode, and RBAC read-only fallback.",
 	"type": "module",
 	"license": "MIT",
@@ -23,7 +23,8 @@
 		"@codemirror/state": "^6.7.6",
 		"@codemirror/view": "^6.44.3",
 		"@lezer/highlight": "^1.2.5",
-		"@replit/codemirror-vim": "^6.4.0"
+		"@replit/codemirror-vim": "^6.4.0",
+		"vscode-jsonrpc": "10.0.2"
 	},
 	"peerDependencies": {
 		"@earendil-works/pi-roam": "^1.10.0"

@@ -59,19 +59,26 @@ function refuse(
 	return invalid("args", `Proxmox: ${key}`, { message: messages.message(key) });
 }
 
-// The only added Proxmox request. Guest identity comes from the live VM.Audit listing, never the VMID alone,
-// uptime, name, or a caller's asserted identity. The optional lock also covers in-flight restores.
-async function readIdentity(auth: ProxmoxAuthConfig, guest: GuestMachineSelection, signal: AbortSignal) {
+type RegistrationRefusal = "machineLinkUnavailable" | "machineLinkGuestChanged" | "machineLinkIdentityMissing";
+
+// Guest identity comes from the live VM.Audit listing, never the VMID alone, uptime, name,
+// or a caller's asserted identity. The optional lock also covers in-flight restores.
+export async function readGuestRegistration(
+	auth: ProxmoxAuthConfig,
+	guest: GuestMachineSelection,
+	signal: AbortSignal,
+	refused: (key: RegistrationRefusal, cause?: unknown) => Error = refuse,
+) {
 	const { body } = await requestProxmoxApi(
 		auth,
 		{ method: "GET", path: "/cluster/resources", query: { type: "vm" }, timeoutMs: 5_000 },
 		{ signal },
-	).catch(() => {
+	).catch((cause) => {
 		signal.throwIfAborted();
-		throw refuse("machineLinkUnavailable");
+		throw refused("machineLinkUnavailable", cause);
 	});
 	const data = (body as { data?: unknown } | null)?.data;
-	if (!Array.isArray(data)) throw refuse("machineLinkIdentityMissing");
+	if (!Array.isArray(data)) throw refused("machineLinkIdentityMissing");
 	const rows = data.filter((row) => row?.vmid === guest.vmid && (row.type === "qemu" || row.type === "lxc"));
 	const row = rows[0];
 	if (
@@ -80,7 +87,7 @@ async function readIdentity(auth: ProxmoxAuthConfig, guest: GuestMachineSelectio
 		row.node !== guest.node ||
 		(typeof row.name === "string" && row.name.trim() ? row.name.trim() : `${row.type}-${row.vmid}`) !== guest.name
 	) {
-		throw refuse("machineLinkGuestChanged");
+		throw refused("machineLinkGuestChanged");
 	}
 	const uid = row.uid;
 	const registration = row.rtime;
@@ -95,7 +102,7 @@ async function readIdentity(auth: ProxmoxAuthConfig, guest: GuestMachineSelectio
 		registration > 999_999_999_999_999 ||
 		data.some((other) => other !== row && other?.uid === uid)
 	)
-		throw refuse("machineLinkIdentityMissing");
+		throw refused("machineLinkIdentityMissing");
 	return { uid, registration };
 }
 
@@ -218,7 +225,7 @@ export function machineLinkMethods<State extends LinkState>({
 		link: MachineLink,
 	) => {
 		checkSource(stored, link);
-		const live = await readIdentity(auth, guest, signal);
+		const live = await readGuestRegistration(auth, guest, signal);
 		if (link.uid !== live.uid || link.registration !== live.registration) throw refuse("machineLinkGuestChanged");
 	};
 	return {
@@ -240,7 +247,7 @@ export function machineLinkMethods<State extends LinkState>({
 					checkRevision(stored, guest, revision);
 					if (!stored.origin) throw refuse("machineLinkReviewChanged");
 					const generation = stored.machineLinksGeneration;
-					const identity = await readIdentity(auth, guest, signal);
+					const identity = await readGuestRegistration(auth, guest, signal);
 					const link: MachineLink = {
 						...identity,
 						guest: { type: guest.type, vmid: guest.vmid },

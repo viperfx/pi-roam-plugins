@@ -48,11 +48,34 @@ export function protocolObject(data: unknown): Record<string, unknown> | undefin
 	}
 }
 
-export function framePort(event: MessageEvent, expectedSource: Window | null, token: string): MessagePort | undefined {
+function connectPort(
+	event: MessageEvent,
+	expectedSource: Window | null,
+	token: string,
+	name: string,
+): MessagePort | undefined {
 	if (!expectedSource || event.source !== expectedSource || event.origin !== "null" || event.ports.length !== 1)
 		return;
 	const msg = protocolObject(event.data);
-	return msg?.event === "drawio-connect" && msg.token === token ? event.ports[0] : undefined;
+	return msg?.event === name && msg.token === token ? event.ports[0] : undefined;
+}
+
+export function framePort(event: MessageEvent, expectedSource: Window | null, token: string): MessagePort | undefined {
+	return connectPort(event, expectedSource, token, "drawio-connect");
+}
+
+/** The frame asks the signed-in page for its assets; see the loader shim in frame.ts. */
+export function assetPort(event: MessageEvent, expectedSource: Window | null, token: string): MessagePort | undefined {
+	return connectPort(event, expectedSource, token, "drawio-asset-connect");
+}
+
+const ASSET_PATH =
+	/^(?:js|styles|img|images|resources|mxgraph|shapes|stencils|templates|math4)\/[\w. +@()'-]+(?:\/[\w. +@()'-]+)*\.(?:js|css|xml|json|txt|svg|png|gif)$/;
+
+/** Only bundled client assets may cross the asset channel, never an arbitrary same-origin URL. */
+export function frameAssetPath(value: unknown): string | undefined {
+	if (typeof value !== "string" || value.length > 512 || !ASSET_PATH.test(value)) return;
+	return value.split("/").some((part) => part === "." || part === "..") ? undefined : value;
 }
 
 export function framePageIndex(value: unknown, length: number): number | undefined {

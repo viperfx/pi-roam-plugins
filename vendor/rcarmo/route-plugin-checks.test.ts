@@ -1,148 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { lastValidatedMainPush, PUSH_VALIDATION_MARKER, readActions } from "./scripts/lib/main-push-baseline.ts";
+import { dirname, join } from "node:path";
 import {
-	changedFilesForEvent,
-	diffRange,
-	planPluginChecks,
-	selectPluginsForChangedFiles,
-} from "./scripts/route-plugin-checks.ts";
-
-describe("route-plugin-checks", () => {
-	const slugs = ["alpha", "beta", "gamma"];
-
-	test("routes single-plugin changes alongside catalog.json to that plugin only", () => {
-		expect(selectPluginsForChangedFiles(["plugins/beta/server.ts", "catalog.json"], slugs)).toEqual(["beta"]);
-	});
-
-	test("routes shared source and script changes to all plugins", () => {
-		expect(selectPluginsForChangedFiles(["shared/workspace-finder/path-typeahead.tsx"], slugs)).toEqual(slugs);
-		expect(selectPluginsForChangedFiles(["scripts/sync-catalog.ts", "plugins/alpha/web.tsx"], slugs)).toEqual(slugs);
-	});
-
-	test("routes docs-only and site-only diffs without plugin suites", () => {
-		const site = [
-			"README.md",
-			"DESIGN.md",
-			"PANE-CAPABILITIES.md",
-			"plugins/beta/CHANGELOG.md",
-			"plugins/beta/README.md",
-			"plugins/beta/docs/agent-guide.md",
-			"plugins/beta/docs/help.md",
-			"tools/hydra/README.md",
-			"docs/pages.md",
-			"build.ts",
-			"site-layout.test.ts",
-			"scripts/site/previews.ts",
-			"scripts/lib/catalog-order.ts",
-			"shared/README.md",
-			"shared/send-to-agent/README.md",
-			"shared/metric-grid/preview/index.ts",
-			"shared/target-picker/preview/client.ts",
-			"shared/target-picker/preview/style.css",
-			"assets/screenshots/demo.png",
-		];
-		expect(selectPluginsForChangedFiles(site, slugs)).toEqual([]);
-		expect(selectPluginsForChangedFiles([...site, "catalog.json"], slugs)).toEqual([]);
-		expect(selectPluginsForChangedFiles([...site, "catalog.json", "plugins/alpha/web.tsx"], slugs)).toEqual([
-			"alpha",
-		]);
-		expect(selectPluginsForChangedFiles(["catalog.json"], slugs)).toEqual(slugs);
-		for (const file of [
-			"shared/send-to-agent/messages.ts",
-			"shared/target-picker/preview.ts",
-			"plugins/deleted/web.tsx",
-			"bun.lock",
-			"shared/metric-grid/test/fixture.md",
-			"runtime-data.md",
-			"scripts/generate-icons.ts",
-			".github/workflows/build.yml",
-		]) {
-			expect(selectPluginsForChangedFiles([...site, file], slugs)).toEqual(slugs);
-		}
-		expect(selectPluginsForChangedFiles([], slugs)).toEqual(slugs);
-	});
-
-	test("keeps packaged skill Markdown and plugin fixtures in the plugin checks", () => {
-		const plugins = [...slugs, "hydra"];
-		const docs = ["README.md", "plugins/hydra/README.md", "catalog.json"];
-		for (const path of [
-			"plugins/hydra/docs/hydra-provision.md",
-			"plugins/hydra/skills/hydra-provision/SKILL.md",
-			"plugins/hydra/test/fixtures/example.md",
-			"plugins/hydra/vendor/PROVENANCE.md",
-		]) {
-			const pr = planPluginChecks("pull_request", [...docs, path], plugins);
-			expect(pr.siteOnly).toBe(false);
-			expect(pr.plugins).toBe("hydra");
-			expect(pr.matrix.include).toEqual([{ shard: 1, plugins: "hydra" }]);
-			expect(planPluginChecks("push", [...docs, path], plugins).plugins).toBe(plugins.join(","));
-		}
-	});
-
-	test("builds one test shard per selected plugin for small PRs", () => {
-		expect(planPluginChecks("pull_request", ["plugins/beta/server.ts", "catalog.json"], slugs)).toEqual({
-			plugins: "beta",
-			siteOnly: false,
-			matrix: { include: [{ shard: 1, plugins: "beta" }] },
-		});
-		expect(
-			planPluginChecks("pull_request", ["plugins/gamma/web.tsx", "plugins/alpha/web.tsx"], slugs).matrix.include,
-		).toEqual([
-			{ shard: 1, plugins: "alpha" },
-			{ shard: 2, plugins: "gamma" },
-		]);
-	});
-
-	test("splits the full test set into at most four nonempty, disjoint shards", () => {
-		const all = Array.from({ length: 23 }, (_, i) => `plugin${i.toString().padStart(2, "0")}`);
-		for (const [event, files] of [
-			["push", ["plugins/plugin00/web.tsx"]],
-			["pull_request", ["shared/component.ts"]],
-			["pull_request", []], // If the diff is unavailable, test everything.
-			["workflow_dispatch", []],
-			["pull_request", ["catalog.json"]],
-			["pull_request", ["README.md", "catalog.json", "shared/component.ts"]],
-		] as const) {
-			const plan = planPluginChecks(event, files, all);
-			expect(plan.siteOnly).toBe(false);
-			expect(plan.plugins).toBe(all.join(","));
-			const groups = plan.matrix.include.map(({ plugins }) => plugins.split(","));
-			expect(groups.map((group) => group.length)).toEqual([6, 6, 6, 5]);
-			expect(groups.flat()).toEqual(all);
-		}
-	});
-
-	test("does not start any plugin test shard for site-only PRs or pushes", () => {
-		for (const event of ["pull_request", "push"]) {
-			for (const docs of [
-				["README.md"],
-				["plugins/beta/README.md"],
-				["plugins/beta/CHANGELOG.md", "catalog.json"],
-				["plugins/beta/docs/agent-guide.md"],
-				["docs/design.md"],
-			]) {
-				expect(planPluginChecks(event, docs, slugs)).toEqual({
-					plugins: "",
-					siteOnly: true,
-					matrix: { include: [] },
-				});
-			}
-		}
-	});
-
-	test("uses a merge base for PRs and the full before/after range for pushes", () => {
-		const a = "a".repeat(40),
-			b = "b".repeat(40);
-		expect(diffRange("pull_request", a, b)).toBe(`${a}...${b}`);
-		expect(diffRange("push", a, b)).toBe(`${a}..${b}`);
-		expect(diffRange("push", "0".repeat(40), b)).toBeUndefined();
-		expect(diffRange("push", a, "")).toBeUndefined();
-		expect(diffRange("workflow_dispatch", a, b)).toBeUndefined();
-	});
-});
+	lastValidatedMainPush,
+	PUSH_VALIDATION_MARKER,
+	readActions,
+	VALIDATION_MARKER,
+} from "./scripts/lib/main-push-baseline.ts";
+import { requestedPlugins } from "./scripts/lib/plugin-selection.ts";
+import { changedFilesForEvent, planChecks } from "./scripts/route-plugin-checks.ts";
 
 const repository = "rcarmo/pi-roam-plugins";
 const exampleSha = "a".repeat(40);
@@ -186,6 +53,55 @@ const fixtureRead = (runs: unknown, jobs: unknown) => async (path: string) => {
 	return jobs;
 };
 
+async function withHistory(
+	run: (fixture: {
+		dir: string;
+		git: (...args: string[]) => string;
+		commit: (name: string) => string;
+	}) => Promise<void>,
+) {
+	const dir = await mkdtemp(join(tmpdir(), "plugin-route-history-"));
+	try {
+		const git = (...args: string[]) => {
+			const res = Bun.spawnSync(
+				[
+					"git",
+					"-c",
+					"user.name=CI fixture",
+					"-c",
+					"user.email=ci@example.invalid",
+					"-c",
+					"commit.gpgsign=false",
+					...args,
+				],
+				{ cwd: dir },
+			);
+			if (res.exitCode !== 0) throw new Error(res.stderr.toString());
+			return res.stdout.toString().trim();
+		};
+		const commit = (name: string) => {
+			git("add", ".");
+			git("commit", "--allow-empty", "-qm", name);
+			return git("rev-parse", "HEAD");
+		};
+		git("init", "-q", "--initial-branch=main", "--object-format=sha1");
+		await run({ dir, git, commit });
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+}
+
+const checkedHead = (sha: string, siteOnly = false) =>
+	fixtureRead([pushRun(sha)], jobsPage(attemptJobs(siteOnly), sha));
+
+async function writeFixture(dir: string, files: Record<string, string>) {
+	for (const [relative, content] of Object.entries(files)) {
+		const path = join(dir, relative);
+		await mkdir(dirname(path), { recursive: true });
+		await writeFile(path, content);
+	}
+}
+
 describe("validated main push baseline", () => {
 	test("reads only the latest main push and the exact successful attempt, including a validated stale tip", async () => {
 		const paths: string[] = [];
@@ -199,7 +115,7 @@ describe("validated main push baseline", () => {
 			).toBe(exampleSha);
 		}
 		const expected = [
-			`repos/${repository}/actions/workflows/build.yml/runs?branch=main&event=push&status=success&per_page=1`,
+			`repos/${repository}/actions/workflows/build.yml/runs?branch=main&event=push&status=completed&per_page=30`,
 			`repos/${repository}/actions/runs/42/attempts/2/jobs?per_page=100`,
 		];
 		expect(paths).toEqual([...expected, ...expected]);
@@ -272,172 +188,12 @@ describe("validated main push baseline", () => {
 			),
 		).toBeUndefined();
 	});
-
-	test("routes queued docs behind unseen runtime commits from a checked ancestor", async () => {
-		const dir = await mkdtemp(join(tmpdir(), "plugin-route-history-"));
-		try {
-			const git = (...args: string[]) => {
-				const res = Bun.spawnSync(
-					[
-						"git",
-						"-c",
-						"user.name=CI fixture",
-						"-c",
-						"user.email=ci@example.invalid",
-						"-c",
-						"commit.gpgsign=false",
-						...args,
-					],
-					{ cwd: dir },
-				);
-				if (res.exitCode !== 0) throw new Error(res.stderr.toString());
-				return res.stdout.toString().trim();
-			};
-			const commit = (name: string) => {
-				git("add", ".");
-				git("commit", "-qm", name);
-				return git("rev-parse", "HEAD");
-			};
-			git("init", "-q", "--initial-branch=main", "--object-format=sha1");
-			await mkdir(join(dir, "plugins/alpha"), { recursive: true });
-			await writeFile(join(dir, "plugins/alpha/server.ts"), "previous runtime");
-			await writeFile(join(dir, "README.md"), "previous docs");
-			const trusted = commit("verified push");
-			await writeFile(join(dir, "plugins/alpha/server.ts"), "unvalidated runtime");
-			const pendingCode = commit("pending push replaced by docs");
-			await writeFile(join(dir, "README.md"), "new docs");
-			const head = commit("docs push");
-			const divergent = git("commit-tree", git("rev-parse", `${trusted}^{tree}`), "-p", trusted, "-m", "sibling");
-			const context = { repository, ref: "refs/heads/main", event: "push", prBase: pendingCode, head };
-			const read = (sha: string, siteOnly = false) =>
-				fixtureRead([pushRun(sha)], jobsPage(attemptJobs(siteOnly), sha));
-			const plugins = ["alpha", "beta"];
-			const plan = async (api: ReturnType<typeof fixtureRead>, change = context) =>
-				planPluginChecks(change.event, await changedFilesForEvent(dir, change, api), plugins);
-			expect(git("diff", "--name-only", `${pendingCode}..${head}`, "--")).toBe("README.md");
-			expect(await changedFilesForEvent(dir, context, read(trusted))).toEqual([
-				"README.md",
-				"plugins/alpha/server.ts",
-			]);
-			expect((await plan(read(trusted))).plugins).toBe("alpha,beta");
-			for (const invalid of [divergent, exampleSha, head]) {
-				expect((await plan(read(invalid))).plugins).toBe("alpha,beta");
-			}
-			expect((await plan(fixtureRead([], {}))).plugins).toBe("alpha,beta");
-			expect((await plan(read(trusted), { ...context, head: pendingCode })).plugins).toBe("alpha,beta");
-			expect((await plan(read(trusted, true))).siteOnly).toBe(false);
-			expect((await plan(read(pendingCode))).siteOnly).toBe(true);
-
-			let lookups = 0;
-			const noLookup = async () => {
-				lookups++;
-				return {};
-			};
-			expect((await plan(noLookup, { ...context, event: "pull_request" })).siteOnly).toBe(true);
-			expect((await plan(noLookup, { ...context, event: "pull_request", prBase: trusted })).plugins).toBe("alpha");
-			expect((await plan(noLookup, { ...context, event: "workflow_dispatch" })).plugins).toBe("alpha,beta");
-			expect((await plan(noLookup, { ...context, ref: "refs/heads/other" })).plugins).toBe("alpha,beta");
-			expect(lookups).toBe(0);
-		} finally {
-			await rm(dir, { recursive: true, force: true });
-		}
-	});
-});
-
-describe("publication workflow", () => {
-	type Step = {
-		name?: string;
-		id?: string;
-		if?: string;
-		run?: string;
-		env?: Record<string, string>;
-		uses?: string;
-		with?: Record<string, string>;
-	};
-	type Job = { steps: Step[]; needs?: string[]; if?: string; permissions?: Record<string, string> };
-	const workflow = async () =>
-		Bun.YAML.parse(await Bun.file(join(import.meta.dir, ".github/workflows/build.yml")).text()) as {
-			permissions: Record<string, string>;
-			jobs: Record<string, Job>;
-		};
-
-	test("keeps credential and artifact boundaries and the baseline marker on the gated job", async () => {
-		const { permissions, jobs } = await workflow();
-		expect(permissions).toEqual({ contents: "read" });
-		const { routes, deploy, build, "plugin-tests": plugins } = jobs;
-		expect(routes?.permissions).toEqual({ contents: "read", actions: "read" });
-		const route = routes?.steps.find(({ id }) => id === "route");
-		expect(route?.env?.PR_BASE_SHA).toBe(`\${{ github.event.pull_request.base.sha }}`);
-		expect(route?.env?.GITHUB_ACTIONS_READ_TOKEN).toBe(
-			`\${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.token || '' }}`,
-		);
-		expect(build?.steps.map(({ name }) => name)).toEqual(
-			expect.arrayContaining(attemptJobs()[1]!.steps.map(({ name }) => name)),
-		);
-		expect(plugins?.steps.some(({ name }) => name === "Run plugin test suites")).toBe(true);
-		expect(deploy?.permissions).toEqual({ contents: "write" });
-		expect(deploy?.needs).toEqual(["routes", "build", "plugin-tests"]);
-		expect(deploy?.if).toContain("!cancelled() && needs.build.result == 'success'");
-		expect(deploy?.if).toContain("needs.plugin-tests.result == 'success'");
-		expect(deploy?.if).toContain(
-			"needs.plugin-tests.result == 'skipped' && needs.routes.outputs.site_only == 'true'",
-		);
-		expect(deploy?.if).toContain("github.ref == 'refs/heads/main'");
-		expect(deploy?.steps[0]?.name).toBe(PUSH_VALIDATION_MARKER);
-		expect(deploy?.steps.slice(1).map((step) => step.if)).toEqual([
-			"steps.main-tip.outputs.current == 'true'",
-			"steps.main-tip.outputs.current == 'true'",
-		]);
-		expect(deploy?.steps[1]?.with).toEqual({ name: "catalog-site", path: "docs/" });
-		expect(deploy?.steps.slice(1).map((step) => step.uses?.split("@")[0])).toEqual([
-			"actions/download-artifact",
-			"peaceiris/actions-gh-pages",
-		]);
-	});
-
-	test("the live main check skips obsolete publication and fails closed on lookup errors", async () => {
-		const { jobs } = await workflow();
-		const run = jobs.deploy?.steps[0]?.run;
-		expect(run).toBeDefined();
-		const dir = await mkdtemp(join(tmpdir(), "plugin-route-tip-"));
-		try {
-			await writeFile(
-				join(dir, "gh"),
-				'#!/bin/sh\n[ "$1" = api ] && [ "$2" = "repos/$GITHUB_REPOSITORY/git/ref/heads/main" ] || exit 99\n[ "$LOOKUP_EXIT" = 0 ] || exit "$LOOKUP_EXIT"\nprintf "%s\\n" "$MAIN_TIP"\n',
-				{ mode: 0o700 },
-			);
-			const output = join(dir, "github-output");
-			for (const [tip, lookupExit, expectedExit, shouldPublish] of [
-				[exampleSha, "0", 0, true],
-				["b".repeat(40), "0", 0, false],
-				["not-a-commit", "0", 1, false],
-				["", "14", 14, false],
-			] as const) {
-				await writeFile(output, "");
-				const result = Bun.spawnSync(["bash", "-c", run!], {
-					env: {
-						...process.env,
-						PATH: `${dir}:${process.env.PATH}`,
-						GITHUB_REPOSITORY: repository,
-						GITHUB_SHA: exampleSha,
-						GITHUB_OUTPUT: output,
-						MAIN_TIP: tip,
-						LOOKUP_EXIT: lookupExit,
-					},
-				});
-				expect(result.exitCode).toBe(expectedExit);
-				expect(await Bun.file(output).text()).toBe(shouldPublish ? "current=true\n" : "");
-			}
-		} finally {
-			await rm(dir, { recursive: true, force: true });
-		}
-	});
 });
 
 test("catalogue and Hydra CI install and verify the exact Bun pin", async () => {
 	const setup = "./.github/actions/setup-pinned-bun";
 	for (const [file, names] of [
-		["build", ["routes", "build", "plugin-tests"]],
+		["build", ["routes", "repository", "plugin-tests", "site"]],
 		["hydra", ["gate", "build"]],
 	] as const) {
 		const fileBody = await Bun.file(join(import.meta.dir, `.github/workflows/${file}.yml`)).text();
@@ -492,4 +248,466 @@ test("catalogue and Hydra CI install and verify the exact Bun pin", async () => 
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
+});
+
+const newJobs = (plugins: string[], site: boolean, shared = false) => [
+	{ ...completed("routes"), steps: [completed("Route checks from pull request or push diff")] },
+	{
+		...completed("repository"),
+		steps: [
+			completed("Check catalogue and shared sources"),
+			completed("Run repository tests"),
+			completed("Run shared component tests", shared ? "success" : "skipped"),
+		],
+	},
+	{
+		...completed("site", site ? "success" : "skipped"),
+		steps: site ? [completed("Build and validate the catalogue site")] : [],
+	},
+	{
+		...completed("validation"),
+		steps: [
+			completed(VALIDATION_MARKER),
+			completed(`Validated selection: plugins=${plugins.join(",") || "-"}; site=${site}; shared=${shared}`),
+		],
+	},
+	{ ...completed("deploy", site ? "failure" : "skipped"), steps: [] },
+	...plugins.map((plugin) => ({
+		...completed(`Plugin checks (${plugin})`),
+		steps: [completed("Check selected plugin"), completed("Test selected plugin")],
+	})),
+];
+
+test("new validation evidence covers the exact attempt, independent of publication", async () => {
+	const accepted = async (jobs: ReturnType<typeof newJobs>) =>
+		lastValidatedMainPush(repository, fixtureRead([{ ...pushRun(), conclusion: "failure" }], jobsPage(jobs)));
+	const full = newJobs(["flint", "proxmox"], true, true);
+	expect(await accepted(full)).toBe(exampleSha);
+	expect(await accepted(newJobs([], false))).toBe(exampleSha);
+	expect(await accepted([...newJobs([], false), { ...completed("plugin-tests", "skipped"), steps: [] }])).toBe(
+		exampleSha,
+	);
+	for (const name of [
+		"routes",
+		"repository",
+		"site",
+		"validation",
+		"Plugin checks (flint)",
+		"Plugin checks (proxmox)",
+	]) {
+		expect(await accepted(full.filter((job) => job.name !== name))).toBeUndefined();
+		expect(
+			await accepted(full.map((job) => (job.name === name ? { ...job, conclusion: "failure" } : job))),
+		).toBeUndefined();
+	}
+	expect(await accepted([...full, full[0]!])).toBeUndefined();
+	expect(await accepted([...newJobs([], false), full.at(-1)!])).toBeUndefined();
+	const failedStep = full.map((job) =>
+		job.name === "Plugin checks (flint)"
+			? { ...job, steps: [completed("Check selected plugin"), completed("Test selected plugin", "failure")] }
+			: job,
+	);
+	expect(await accepted(failedStep)).toBeUndefined();
+});
+
+test("a failed or partial newer run is not the independently validated ancestor", async () => {
+	const partial = { ...pushRun("b".repeat(40)), id: 77, conclusion: "failure" };
+	const old = pushRun();
+	expect(
+		await lastValidatedMainPush(repository, async (path) =>
+			path.includes("/workflows/")
+				? { workflow_runs: [partial, old] }
+				: path.includes("/runs/77/")
+					? jobsPage(newJobs(["flint"], true).slice(-1))
+					: jobsPage(attemptJobs()),
+		),
+	).toBe(exampleSha);
+});
+
+test("CI check and test CLI selection cannot default to all, accept a batch, or accept an unknown slug", () => {
+	const known = ["flint", "proxmox"];
+	for (const bad of [undefined, "", " flint", "flint,proxmox", "flint,", "unknown", "../flint"]) {
+		expect(() => requestedPlugins(known, bad, true)).toThrow("exactly one known");
+	}
+	expect(requestedPlugins(known, "flint", true)).toEqual(["flint"]);
+	expect(requestedPlugins(known, undefined, false)).toEqual(known);
+});
+
+test("site, publication, and exact one-plugin entries have separate triggers", () => {
+	const slugs = ["flint", "hydra", "proxmox"];
+	for (const file of [
+		"bun.lock",
+		"package.json",
+		"BUN_VERSION",
+		"README.md",
+		"shared/test/README.md",
+		"shared/test/preview/index.ts",
+		"shared/test/preview/client.ts",
+		"shared/node_modules/README.md",
+		"shared/.fixtures/README.md",
+		"AGENTS.md",
+		".github/workflows/build.yml",
+		"shared/markdown-source/view.ts",
+		"plugins/flint/docs/agent-guide.md",
+		"plugins/deleted/test/example.md",
+	]) {
+		const plan = planChecks("push", [file], [file], slugs);
+		expect(plan.plugins, file).toBe("");
+		expect([plan.siteCheck, plan.publish], file).toEqual([false, false]);
+	}
+	for (const file of [
+		"book/memo.md",
+		"build.ts",
+		"scripts/site/book/theme.ts",
+		"scripts/lib/catalog-order.ts",
+		"DESIGN.md",
+		"catalog.json",
+		"assets/screenshots/page.png",
+		"assets/icons/brand.svg",
+		"plugins/flint/README.md",
+		"plugins/flint/CHANGELOG.md",
+		"shared/README.md",
+		"shared/testing/README.md",
+		"shared/viewport/README.md",
+		"shared/viewport/preview/client.ts",
+	]) {
+		expect(planChecks("push", [file], [file], slugs).publish, file).toBe(true);
+		expect(planChecks("pull_request", [file], [file], slugs), file).toMatchObject({
+			siteCheck: true,
+			publish: false,
+		});
+	}
+	const files = [
+		"plugins/flint/test/a\nb.md",
+		"plugins/proxmox/server.ts",
+		"plugins/flint/worker.ts",
+		"plugins/hydra/skills/hydra-provision/SKILL.md",
+	];
+	expect(planChecks("push", files, files, slugs)).toMatchObject({
+		plugins: "flint,hydra,proxmox",
+		matrix: { include: [{ plugin: "flint" }, { plugin: "hydra" }, { plugin: "proxmox" }] },
+		siteCheck: false,
+		publish: false,
+	});
+	expect(planChecks("push", ["site-layout.test.ts"], ["site-layout.test.ts"], slugs)).toMatchObject({
+		siteCheck: true,
+		publish: false,
+	});
+});
+
+test("uses NUL diff names, both sides of renames, PR merge base and separate deployed baseline on main", async () => {
+	await withHistory(async ({ dir, git, commit }) => {
+		await writeFixture(dir, { "plugins/flint/test/old.md": "fixture" });
+		const original = commit("published");
+		git("update-ref", "refs/remotes/origin/gh-pages", commit(`deploy: ${original}`));
+		await writeFixture(dir, { "book/memo.md": "pending publish" });
+		const validated = commit("validated without publication");
+		git("switch", "-qc", "feature");
+		await mkdir(join(dir, "plugins/proxmox/test"), { recursive: true });
+		git("mv", "plugins/flint/test/old.md", "plugins/proxmox/test/new\nname.md");
+		const head = commit("move fixture");
+		git("switch", "-q", "main");
+		await writeFixture(dir, { "plugins/hydra/server.ts": "base drift" });
+		const advanced = commit("main moved");
+		git("switch", "-q", "feature");
+		const context = { repository, ref: "refs/heads/main", event: "pull_request", prBase: advanced, head };
+		const paths = ["plugins/flint/test/old.md", "plugins/proxmox/test/new\nname.md"];
+		expect(await changedFilesForEvent(dir, context, checkedHead(validated))).toEqual({
+			base: validated,
+			publishedBase: validated,
+			files: paths,
+			publishedFiles: paths,
+			previewInputs: new Set(),
+			dependencies: { validation: false, published: false },
+		});
+		for (const event of ["push", "workflow_dispatch"]) {
+			const result = await changedFilesForEvent(dir, { ...context, event }, checkedHead(validated));
+			expect(result).toMatchObject({ base: validated, publishedBase: original, files: paths });
+			expect(planChecks(event, result.files, result.publishedFiles, ["flint", "proxmox"])).toMatchObject({
+				plugins: "flint,proxmox",
+				publish: true,
+			});
+			await expect(changedFilesForEvent(dir, { ...context, event }, checkedHead(advanced))).rejects.toThrow(
+				"validated main push ancestor",
+			);
+		}
+		await expect(
+			changedFilesForEvent(
+				dir,
+				{ ...context, event: "workflow_dispatch", ref: "refs/heads/feature" },
+				checkedHead(validated),
+			),
+		).rejects.toThrow("No unique trusted diff base");
+		git("update-ref", "refs/remotes/origin/gh-pages", head);
+		await expect(changedFilesForEvent(dir, { ...context, event: "push" }, checkedHead(validated))).rejects.toThrow(
+			"deployed Pages source",
+		);
+	});
+});
+
+const workflow = async () =>
+	Bun.YAML.parse(await Bun.file(join(import.meta.dir, ".github/workflows/build.yml")).text()) as {
+		permissions: Record<string, string>;
+		jobs: Record<
+			string,
+			{
+				steps: {
+					name?: string;
+					id?: string;
+					uses?: string;
+					run?: string;
+					if?: string;
+					with?: Record<string, string>;
+				}[];
+				permissions?: Record<string, string>;
+				strategy?: Record<string, unknown>;
+				needs?: string[];
+				if?: string;
+			}
+		>;
+	};
+
+describe("publication workflow", () => {
+	test("checks one plugin per job and the exact same-attempt site without write access", async () => {
+		const { jobs, permissions } = await workflow();
+		expect(permissions).toEqual({ contents: "read" });
+		expect(jobs.routes?.permissions).toEqual({ contents: "read", actions: "read" });
+		expect(jobs["plugin-tests"]?.strategy).toMatchObject({ "fail-fast": false, "max-parallel": 6 });
+		expect(jobs["plugin-tests"]?.steps.map((step) => step.name)).toEqual(
+			expect.arrayContaining(["Check selected plugin", "Test selected plugin"]),
+		);
+		expect(jobs.site?.if).toBe("needs.routes.outputs.site_check == 'true'");
+		const upload = jobs.site?.steps.find((step) => step.name === "Upload the publication build");
+		expect(upload?.if).toContain("needs.routes.outputs.publish == 'true' && github.ref == 'refs/heads/main'");
+		expect(upload?.with).toMatchObject({
+			name: `catalog-site-\${{ github.run_attempt }}`,
+			"include-hidden-files": true,
+		});
+		expect(jobs.deploy?.needs).toEqual(["routes", "validation"]);
+		expect(jobs.deploy?.permissions).toEqual({ contents: "write" });
+		expect(jobs.deploy?.steps.slice(1).map((step) => step.uses?.split("@")[0])).toEqual([
+			"actions/download-artifact",
+			"peaceiris/actions-gh-pages",
+		]);
+		expect(jobs.deploy?.steps[1]?.with?.name).toBe(upload?.with?.name);
+		expect(jobs.deploy?.steps[2]?.with?.full_commit_message).toBe(`deploy: \${{ github.sha }}`);
+		const scripts = await Bun.file(join(import.meta.dir, "package.json")).json();
+		expect(scripts.scripts["test:repo"]).not.toContain("site-layout.test.ts");
+		expect(scripts.scripts["test:site"]).toBe("bun test site-layout.test.ts");
+	});
+
+	test("validation job rejects failed, absent, or unexpectedly skipped required jobs", async () => {
+		const { jobs } = await workflow();
+		const run = jobs.validation?.steps[0]?.run;
+		expect(jobs.validation?.needs).toEqual(["routes", "repository", "plugin-tests", "site"]);
+		const success = {
+			ROUTES: "success",
+			REPOSITORY: "success",
+			PLUGIN_RESULT: "success",
+			SELECTED: "flint",
+			SITE_RESULT: "success",
+			SITE_REQUIRED: "true",
+		};
+		const check = (edits: Record<string, string>) =>
+			Bun.spawnSync(["bash", "-c", run!], { env: { ...process.env, ...success, ...edits } }).exitCode;
+		expect(check({})).toBe(0);
+		expect(check({ SELECTED: "", PLUGIN_RESULT: "skipped", SITE_RESULT: "skipped", SITE_REQUIRED: "false" })).toBe(0);
+		for (const edits of [
+			{ ROUTES: "failure" },
+			{ REPOSITORY: "skipped" },
+			{ PLUGIN_RESULT: "skipped" },
+			{ SITE_RESULT: "skipped" },
+			{ SITE_REQUIRED: "" },
+			{ SELECTED: "" },
+		])
+			expect(check(edits)).not.toBe(0);
+	});
+	test("the live main check skips obsolete publication and fails closed on lookup errors", async () => {
+		const { jobs } = await workflow();
+		const run = jobs.deploy?.steps[0]?.run;
+		expect(run).toBeDefined();
+		const dir = await mkdtemp(join(tmpdir(), "plugin-route-tip-"));
+		try {
+			await writeFile(
+				join(dir, "gh"),
+				'#!/bin/sh\n[ "$1" = api ] && [ "$2" = "repos/$GITHUB_REPOSITORY/git/ref/heads/main" ] || exit 99\n[ "$LOOKUP_EXIT" = 0 ] || exit "$LOOKUP_EXIT"\nprintf "%s\\n" "$MAIN_TIP"\n',
+				{ mode: 0o700 },
+			);
+			const output = join(dir, "github-output");
+			for (const [tip, lookupExit, expectedExit, shouldPublish] of [
+				[exampleSha, "0", 0, true],
+				["b".repeat(40), "0", 0, false],
+				["not-a-commit", "0", 1, false],
+				["", "14", 14, false],
+			] as const) {
+				await writeFile(output, "");
+				const result = Bun.spawnSync(["bash", "-c", run!], {
+					env: {
+						...process.env,
+						PATH: `${dir}:${process.env.PATH}`,
+						GITHUB_REPOSITORY: repository,
+						GITHUB_SHA: exampleSha,
+						GITHUB_OUTPUT: output,
+						MAIN_TIP: tip,
+						LOOKUP_EXIT: lookupExit,
+					},
+				});
+				expect(result.exitCode).toBe(expectedExit);
+				expect(await Bun.file(output).text()).toBe(shouldPublish ? "current=true\n" : "");
+			}
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+});
+
+test("only reachable preview sources trigger site validation", async () => {
+	await withHistory(async ({ dir, commit }) => {
+		await writeFixture(dir, {
+			"shared/example/preview/index.ts": 'import "../dep.ts";',
+			"shared/example/dep.ts": 'import "./leaf.ts";',
+			"shared/example/leaf.ts": 'export const title = "Initial";',
+			"shared/example/unrelated.ts": 'export const title = "Initial";',
+			"shared/example/preview/unused.ts": "export {};",
+		});
+		const prBase = commit("preview baseline");
+		const read = async () => {
+			throw new Error("PR routing must not call Actions");
+		};
+		const route = async (head: string) => {
+			const diff = await changedFilesForEvent(
+				dir,
+				{ event: "pull_request", ref: "refs/pull/1/merge", repository, prBase, head },
+				read,
+			);
+			return planChecks("pull_request", diff.files, diff.publishedFiles, [], diff.previewInputs);
+		};
+		await writeFixture(dir, {
+			"shared/example/unrelated.ts": 'export const title = "Changed";',
+			"shared/example/preview/unused.ts": "export const unused = true;",
+		});
+		expect(await route(commit("unrelated runtime and unused preview file"))).toMatchObject({
+			siteCheck: false,
+			sharedChecks: true,
+			publish: false,
+		});
+		await writeFixture(dir, { "shared/example/leaf.ts": 'export const title = "Changed";' });
+		expect(await route(commit("transitive preview input"))).toMatchObject({
+			siteCheck: true,
+			publish: false,
+			plugins: "",
+		});
+	});
+});
+
+test("caches only downloads, and Hydra prepares SBOMs and artifacts only for an authorized release", async () => {
+	const bun = Bun.YAML.parse(
+		await Bun.file(join(import.meta.dir, ".github/actions/install-frozen-bun/action.yml")).text(),
+	) as {
+		runs: { steps: { uses?: string; with?: { path: string; key: string }; if?: string; run?: string }[] };
+	};
+	const [restore, install, save] = bun.runs.steps;
+	expect(restore?.uses).toMatch(/^actions\/cache\/restore@[a-f0-9]{40}$/u);
+	expect(save?.uses).toMatch(/^actions\/cache\/save@[a-f0-9]{40}$/u);
+	expect(install?.run).toContain("bun install --frozen-lockfile --ignore-scripts");
+	expect(restore?.with?.path).toBe(`\${{ runner.temp }}/bun-package-downloads`);
+	for (const input of [
+		"runner.os",
+		"runner.arch",
+		"BUN_VERSION",
+		"NODE_VERSION",
+		"bunfig.toml",
+		"bun.lock",
+		"package.json",
+	])
+		expect(restore?.with?.key).toContain(input);
+	expect(save?.if).toContain(
+		"github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'rcarmo/pi-roam-plugins'",
+	);
+	const hydra = Bun.YAML.parse(await Bun.file(join(import.meta.dir, ".github/workflows/hydra.yml")).text()) as Awaited<
+		ReturnType<typeof workflow>
+	>;
+	const { gate, installer, build, release } = hydra.jobs;
+	expect(installer?.if).toBe("needs.routes.outputs.tooling == 'true'");
+	expect(installer?.steps.some((step) => step.run === "bun test tools/hydra/release.test.mjs")).toBe(true);
+	expect(installer?.steps.some((step) => step.run?.includes("rustup"))).toBe(false);
+	expect(build?.if).toBe("needs.routes.outputs.native == 'true'");
+	for (const step of build?.steps.filter(
+		(step) => step.name?.includes("SBOM") || step.uses?.startsWith("actions/upload-artifact"),
+	) ?? [])
+		expect(step.if).toBe(gate?.if);
+	const rust = build?.steps.find((step) => step.name === "Restore Cargo download cache");
+	expect(rust?.with?.path?.trim().split("\n")).toEqual([
+		"~/.cargo/registry/index",
+		"~/.cargo/registry/cache",
+		"~/.cargo/git/db",
+	]);
+	expect(rust?.with?.key).toContain(`\${{ matrix.arch }}-\${{ env.RUSTUP_TOOLCHAIN }}-release`);
+	expect(release?.needs).toEqual(["gate", "build", "installer"]);
+	for (const step of release?.steps.filter((step) => step.uses?.startsWith("actions/download-artifact")) ?? [])
+		expect(step.with?.name).toContain(`\${{ github.run_attempt }}`);
+});
+
+test("routes exact catalogue lock closures, keeping test-only inputs and the Pages baseline separate", async () => {
+	await withHistory(async ({ dir, git, commit }) => {
+		const root = { name: "demo", devDependencies: { pagedjs: "0.4.3", jsdom: "31.0.1" } };
+		const row = (id: string, dependencies = {}) => [id, "", { dependencies }, "fixture-integrity"];
+		const original = {
+			lockfileVersion: 2,
+			configVersion: 1,
+			workspaces: { "": root },
+			packages: {
+				pagedjs: row("pagedjs@0.4.3", { parser: "^1.0.0" }),
+				parser: row("parser@1.0.0"),
+				jsdom: row("jsdom@31.0.1"),
+				"@biomejs/biome": row("@biomejs/biome@2.3.5"),
+				unrelated: row("unrelated@1.0.0"),
+			},
+		};
+		await writeFixture(dir, {
+			"build.ts": 'import "pagedjs";',
+			"site-layout.test.ts": 'import "jsdom";',
+			"shared/test/preview/index.ts": 'import "unrelated";',
+			"shared/test/README.md": "This directory is not a gallery component.",
+			"package.json": JSON.stringify(root),
+			"bun.lock": JSON.stringify(original),
+		});
+		const base = commit("published book runtime");
+		git("update-ref", "refs/remotes/origin/gh-pages", commit(`deploy: ${base}`));
+		const route = async (head: string, event = "push", checked = base) => {
+			const diff = await changedFilesForEvent(
+				dir,
+				{ event, ref: "refs/heads/main", repository, prBase: base, head },
+				checkedHead(checked),
+			);
+			return planChecks(event, diff.files, diff.publishedFiles, [], diff.previewInputs, diff.dependencies);
+		};
+		const writeLock = async (patch: Record<string, ReturnType<typeof row>>) => {
+			git("reset", "--hard", base);
+			await writeFixture(dir, {
+				"bun.lock": JSON.stringify({ ...original, packages: { ...original.packages, ...patch } }),
+			});
+			return commit("lock change");
+		};
+		const unrelated = await writeLock({ unrelated: row("unrelated@2.0.0") });
+		expect(await route(unrelated)).toMatchObject({ plugins: "", siteCheck: false, publish: false });
+		const relocated = await writeLock({ parser: row("parser@2.0.0"), "pagedjs/parser": original.packages.parser });
+		expect(await route(relocated)).toMatchObject({ siteCheck: false, publish: false });
+		const siteTool = await writeLock({ jsdom: row("jsdom@31.0.1+new") });
+		expect(await route(siteTool)).toMatchObject({ siteCheck: true, publish: false });
+		const output = await writeLock({ parser: row("parser@1.1.0") });
+		expect(await route(output)).toMatchObject({ siteCheck: true, publish: true });
+		expect(await route(output, "pull_request")).toMatchObject({ siteCheck: true, publish: false });
+		const direct = await writeLock({ pagedjs: row("pagedjs@0.4.3+new", { parser: "^1.0.0" }) });
+		expect(await route(direct)).toMatchObject({ siteCheck: true, publish: true });
+		await writeFixture(dir, { ".github/workflows/build.yml": "# no site input" });
+		expect(await route(commit("checked output still waiting to publish"), "push", direct)).toMatchObject({
+			siteCheck: true,
+			publish: true,
+		});
+		await writeFixture(dir, { "bun.lock": "{ corrupt lock" });
+		await expect(route(commit("malformed lock"))).rejects.toThrow(
+			"Check the committed package.json and frozen bun.lock endpoints",
+		);
+	});
 });

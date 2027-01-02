@@ -1,5 +1,7 @@
 // The setup popup edits the pane’s local draft. The pane owns access, commits and scans.
 import { Button, Field, IconButton, Input, ProgressiveDisclosure, Stack } from "@earendil-works/elanor-react";
+import { isChordError, type SessionId } from "@earendil-works/pi-roam/v1";
+import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import {
 	CheckRow,
 	ChevronRightIcon,
@@ -9,10 +11,15 @@ import {
 	RowList,
 	RowNote,
 	SettingsIcon,
+	useErrorText,
+	useHeld,
 	useMessages,
 	type usePopup,
 } from "@earendil-works/pi-roam/v1/web";
-import type { KeyboardEvent } from "react";
+import { type KeyboardEvent, useState } from "react";
+import { draftPopup } from "../../shared/draft-keys/draft-keys.ts";
+import { WorkspacePathFinder } from "../../shared/workspace-finder/path-typeahead.tsx";
+import { DaisyFolderFinder } from "./contract.ts";
 import styles from "./daisy.module.css";
 import { messages } from "./messages.ts";
 import { MAX_DEPTH } from "./model.ts";
@@ -28,10 +35,14 @@ export type TargetInput = {
 	readonly ignoreDefaults: boolean;
 	readonly extraIgnores: string;
 	readonly oneFileSystem: boolean;
+	readonly gitignore: boolean;
+	readonly includePiFiles: boolean;
 };
 
 export function DaisyScanSetup({
 	popup,
+	session,
+	machine,
 	canUse,
 	fields,
 	defaultDepth,
@@ -47,6 +58,8 @@ export function DaisyScanSetup({
 	onFieldKeyDown,
 }: {
 	readonly popup: ReturnType<typeof usePopup>;
+	readonly session: SessionId;
+	readonly machine: MachineId | undefined;
 	readonly canUse: boolean;
 	readonly fields: TargetInput;
 	readonly defaultDepth: number;
@@ -58,13 +71,18 @@ export function DaisyScanSetup({
 	readonly canFollow: boolean;
 	readonly onFollow: (following: boolean) => void;
 	readonly onEdit: (patch: Partial<TargetInput>) => void;
-	readonly onApply: (scan: boolean, preset?: string) => void;
+	readonly onApply: () => void;
 	readonly onFieldKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
 }) {
 	const { t } = useMessages(messages);
 	const setupLabel = t(dirty ? "scanSetupDraft" : "scanSetup");
+	const finder = useHeld(DaisyFolderFinder, canUse && machine ? {} : undefined, []);
+	const findFiles = finder.kind === "ready" ? finder.held.plain.findFiles : undefined;
+	const errorText = useErrorText();
+	const [refusal, setRefusal] = useState<{ machine: MachineId; query: string; error: unknown }>();
+	const refused = refusal && refusal.machine === machine && refusal.query === fields.root.trimStart();
 	return (
-		<Popover.Root popup={popup}>
+		<Popover.Root popup={draftPopup(popup)}>
 			<Popover.Trigger
 				render={
 					<IconButton
@@ -84,50 +102,42 @@ export function DaisyScanSetup({
 					<Popover.Popup aria-label={t("scanSetup")} className={styles.setup}>
 						<h2 className={styles.heading}>{t("scanSetup")}</h2>
 						{canUse ? (
-							<Stack gap="small">
-								<Field.Root>
-									<Field.Label>{t("rootLabel")}</Field.Label>
-									<Input
-										data-daisy-root=""
-										placeholder={t("rootPlaceholder")}
-										value={fields.root}
-										readOnly={applying}
-										onChange={(event) => onEdit({ root: event.target.value })}
-										onKeyDown={onFieldKeyDown}
-									/>
-								</Field.Root>
-								<div className={styles.setupActions}>
-									<fieldset
-										className={`${styles.scanGroup} ${styles.actions}`}
-										aria-label={t("folderPresets")}
-									>
-										<Button
-											density="compact"
-											hierarchy="tertiary"
-											disabled={scanning || applying}
-											onClick={() => onApply(false, "~")}
-										>
-											{t("homePreset")}
-										</Button>
-										<Button
-											density="compact"
-											hierarchy="tertiary"
-											disabled={scanning || applying}
-											onClick={() => onApply(false, "/")}
-										>
-											{t("rootPreset")}
-										</Button>
-									</fieldset>
-									<Button
-										density="compact"
-										hierarchy="primary"
-										disabled={applying}
-										pending={scanning}
-										onClick={() => onApply(true)}
-									>
-										{t("scanFolder")}
-									</Button>
-								</div>
+							<Stack gap="small" align="stretch">
+								<WorkspacePathFinder
+									workspace={session}
+									machine={machine}
+									folder={undefined}
+									value={fields.root}
+									inputLabel={t("rootLabel")}
+									placeholder={t("rootPlaceholder")}
+									openLabel={t("scanFolder")}
+									folderLabel={t("folderMatch")}
+									noMatchesLabel={refused ? errorText(refusal.error) : t("noFolderMatches")}
+									findFiles={
+										findFiles &&
+										(async (args, ctx) => {
+											// ArrowDown can retry a dismissed query without editing the field.
+											setRefusal(undefined);
+											try {
+												return await findFiles(args, ctx);
+											} catch (error) {
+												if (!ctx.abortSignal?.aborted && args.machine && isChordError(error, "invalid"))
+													setRefusal({ machine: args.machine, query: args.query, error });
+												throw error;
+											}
+										})
+									}
+									pickDirectory
+									suggestOnFocus={false}
+									readOnly={applying}
+									submitPending={scanning}
+									onChange={(root) => {
+										setRefusal(undefined);
+										onEdit({ root });
+									}}
+									onEscape={onFieldKeyDown}
+									onOpenFile={onApply}
+								/>
 								<ProgressiveDisclosure.Root>
 									<ProgressiveDisclosure.Trigger
 										className={styles.advancedTrigger}
@@ -158,6 +168,20 @@ export function DaisyScanSetup({
 													description={t("ignoreDefaultsDescription")}
 													label={t("ignoreDefaultsLabel")}
 													onChange={(ignoreDefaults) => onEdit({ ignoreDefaults })}
+												/>
+												<CheckRow
+													checked={fields.gitignore}
+													disabled={applying}
+													description={t("gitignoreDescription")}
+													label={t("gitignoreLabel")}
+													onChange={(gitignore) => onEdit({ gitignore })}
+												/>
+												<CheckRow
+													checked={fields.includePiFiles}
+													disabled={applying}
+													description={t("includePiFilesDescription")}
+													label={t("includePiFilesLabel")}
+													onChange={(includePiFiles) => onEdit({ includePiFiles })}
 												/>
 												<CheckRow
 													checked={fields.oneFileSystem}

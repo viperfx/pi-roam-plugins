@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { it } from "node:test";
 import { CLIENT_ARCHIVE, loadClientArchive } from "../client-archive.ts";
 import { makeFrames } from "../frame.ts";
-import { frameToken } from "../protocol.ts";
+import { frameAssetPath, frameToken } from "../protocol.ts";
 
 it("serves only client assets beneath a live opaque-frame lease", async () => {
 	const read: string[] = [];
@@ -15,6 +15,7 @@ it("serves only client assets beneath a live opaque-frame lease", async () => {
 		return {
 			async read(name) {
 				read.push(name);
+				if (name === "styles/grapheditor.css") return new TextEncoder().encode(".geEditor { color: red; }");
 				return name === "js/app.min.js" ? new TextEncoder().encode("asset") : undefined;
 			},
 		};
@@ -46,17 +47,21 @@ it("serves only client assets beneath a live opaque-frame lease", async () => {
 	assert.equal(page.kind, "html");
 	if (page.kind !== "html") assert.fail();
 	assert.match(page.body, /data-readonly="true"/);
-	assert.match(String(page.headers?.["Content-Security-Policy"]), /sandbox allow-scripts; default-src 'none'/);
-	assert.match(
-		String(page.headers?.["Content-Security-Policy"]),
-		new RegExp(`connect-src https://example.test/x/rcarmo.drawio/frame/${token}/;`),
-	);
+	// Nothing external: an opaque frame's subresources carry no sign-in cookie, so a proxy
+	// in front of Pi would refuse them. CSS is inlined and assets arrive via the parent.
+	assert.doesNotMatch(page.body, /<script src=|<link[^>]+href=/);
+	assert.match(page.body, /\.geEditor \{ color: red; \}/);
+	assert.match(page.body, /drawio-asset-connect/);
+	const csp = String(page.headers?.["Content-Security-Policy"]);
+	assert.match(csp, /sandbox allow-scripts; default-src 'none'/);
+	assert.match(csp, /script-src 'sha256-[A-Za-z0-9+/=]+' blob:;/);
+	assert.doesNotMatch(csp, /example\.test/);
 	assert.equal(page.headers?.["Access-Control-Allow-Origin"], "*");
 	assert.equal((await fetch("js/PreConfig.js")).kind, "html");
-	assert.deepEqual(read, []);
+	assert.deepEqual(read, ["styles/grapheditor.css"]);
 	assert.equal((await fetch("js/app.min.js")).kind, "html");
 	assert.deepEqual(await fetch("js/absent.js"), { kind: "error", status: 404 });
-	assert.deepEqual(read, ["js/app.min.js", "js/absent.js"]);
+	assert.deepEqual(read, ["styles/grapheditor.css", "js/app.min.js", "js/absent.js"]);
 });
 
 it("coalesces repeated assets, limits distinct in-flight reads and releases slots", async () => {
@@ -97,4 +102,27 @@ it("fails closed without downloads if the bundled editor is missing or corrupt",
 	await writeFile(path, corrupt);
 	await assert.rejects(frames.issue(true), /failed its SHA-256 check.*Reinstall or update/);
 	assert.equal(fetch.mock.callCount(), 0);
+});
+
+it("only lets bundled client assets cross the parent asset channel", () => {
+	for (const path of [
+		"js/app.min.js",
+		"styles/grapheditor.css",
+		"img/zoom.png",
+		"resources/dia.txt",
+		"stencils/basic.xml",
+	])
+		assert.equal(frameAssetPath(path), path);
+	for (const path of [
+		"../private.txt",
+		"js/../../private.txt",
+		"/x/pi.files/download/a/b",
+		"https://example.test/js/app.min.js",
+		"js/page.html",
+		"index.html",
+		"",
+		42,
+		null,
+	])
+		assert.equal(frameAssetPath(path), undefined);
 });

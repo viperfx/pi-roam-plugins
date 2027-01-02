@@ -10,6 +10,7 @@ import type { RunKind, RunProgress, SnapshotDiff, SnapshotListing } from "./cont
 import { SnapshotOutput } from "./snapshot-output.ts";
 import {
 	type Credential,
+	effectiveBackupPaths,
 	type Retention,
 	redactSecrets,
 	retentionArgs,
@@ -36,6 +37,11 @@ export interface SnapshotRow {
 	readonly tags: readonly string[];
 }
 
+export interface RotationEvidence {
+	readonly freshId: string;
+	readonly inScopeIds: readonly string[];
+}
+
 export interface RunOutcome {
 	readonly kind: RunKind;
 	readonly ok: boolean;
@@ -44,6 +50,7 @@ export interface RunOutcome {
 	readonly summary: string;
 	readonly snapshots?: readonly SnapshotRow[];
 	readonly snapshotId?: string;
+	readonly rotationEvidence?: RotationEvidence;
 	readonly pruneIds?: readonly string[];
 	readonly listing?: SnapshotListing;
 	readonly diff?: SnapshotDiff;
@@ -78,14 +85,29 @@ export interface ResticEnv {
 /** Fixed diagnostics safe to show in the UI and history. */
 export class ResticRunError extends Error {}
 
+/** How much of a run's progress and summary output is kept: only its end matters. */
 const OUTPUT_CAP = 256 * 1024;
+/**
+ * The most a snapshot list or retention preview may hold. It is read whole or refused, and Restic writes 700 bytes or
+ * more for each snapshot in the repository, so this leaves room for many thousands.
+ */
+export const SNAPSHOT_JSON_CAP = 16 * 1024 * 1024;
 const RUN_TIMEOUT_SECONDS = 6 * 60 * 60;
 
 const MAX_PRUNE_IDS = 1000;
 const FULL_ID = /^[0-9a-f]{64}$/;
 const TEMP_PREFIX = "rcarmo-restic-";
 
-type ForgetMode = { readonly kind: "preview" } | { readonly kind: "apply"; readonly snapshotIds: readonly string[] };
+/** The snapshot group automated rotation may touch: one host, the configured paths and tags. */
+export interface SnapshotScope {
+	readonly host: string;
+	readonly paths: readonly string[];
+	readonly tags: readonly string[];
+}
+
+type ForgetMode =
+	| { readonly kind: "preview"; readonly scope?: SnapshotScope }
+	| { readonly kind: "apply"; readonly snapshotIds: readonly string[] };
 type ArgInput = {
 	readonly repository: string;
 	readonly paths?: readonly string[];
@@ -98,7 +120,24 @@ type ArgInput = {
 	readonly snapshotId?: string;
 	readonly target?: string;
 	readonly forgetMode?: ForgetMode;
+	readonly snapshotScope?: SnapshotScope;
+	/** Internal listings (rotation scope checks) may read past the 200-row display cap. */
+	readonly snapshotLimit?: number;
+	/** Lossless internal evidence used to decide scheduled rotation scope. */
+	readonly snapshotVerification?: { readonly backupId: string; readonly scope: SnapshotScope };
 };
+
+function scopeArgs(scope: SnapshotScope): string[] {
+	// biome-ignore lint/suspicious/noControlCharactersInRegex: refusing control characters is the point
+	if (!scope.host || scope.host.length > 256 || /[\u0000-\u001f\u007f]/.test(scope.host))
+		throw new ResticRunError("restic: could not verify the snapshot host for rotation");
+	const { tags } = validateBackupOptions([], scope.tags);
+	return [
+		`--host=${scope.host}`,
+		...validateBackupPaths(scope.paths).map((path) => `--path=${path}`),
+		...(tags.length ? [`--tag=${tags.join(",")}`] : []),
+	];
+}
 
 /** The restic argv for one operation. Pure, so tests pin exactly what would run. */
 export function resticArgs(kind: RunKind, input: ArgInput): string[] {
@@ -108,7 +147,7 @@ export function resticArgs(kind: RunKind, input: ArgInput): string[] {
 		case "init":
 			return [...base, "init", "--json"];
 		case "snapshots":
-			return [...base, "snapshots", "--json"];
+			return [...base, "snapshots", "--json", ...(input.snapshotScope ? scopeArgs(input.snapshotScope) : [])];
 		case "backup": {
 			const { excludes, tags } = validateBackupOptions(input.excludes, input.tags);
 			return [
@@ -143,7 +182,16 @@ export function resticArgs(kind: RunKind, input: ArgInput): string[] {
 				if (!retention || !retentionKeepsSomething(validateRetention(retention))) {
 					throw new ResticRunError("restic: set a retention policy before reviewing snapshots to remove");
 				}
-				return [...base, "forget", "--dry-run", "--json", ...retentionArgs(retention)];
+				const scope = input.forgetMode.scope;
+				return [
+					...base,
+					"forget",
+					"--dry-run",
+					"--json",
+					// Scoped rotation groups by tags too, so another tag set is never in the same policy group.
+					...(scope ? ["--group-by", "host,paths,tags", ...scopeArgs(scope)] : []),
+					...retentionArgs(retention),
+				];
 			}
 			const ids = input.forgetMode?.kind === "apply" ? input.forgetMode.snapshotIds : undefined;
 			if (
@@ -207,7 +255,63 @@ function parsePrunePreview(stdout: string, secrets: readonly string[]): readonly
 }
 
 /** Parses `restic snapshots --json` output into rows; unknown fields are dropped. */
-export function parseSnapshots(stdout: string, secrets: readonly string[] = []): SnapshotRow[] {
+function sameStrings(left: readonly string[], right: readonly string[]): boolean {
+	if (left.length !== right.length) return false;
+	const a = [...left].sort();
+	const b = [...right].sort();
+	return a.every((value, index) => value === b[index]);
+}
+
+/** Verify the complete, lossless Restic listing before deciding a destructive rotation scope. */
+export function verifySnapshotEvidence(
+	stdout: string,
+	backupId: string,
+	scope: SnapshotScope,
+	limit = 5000,
+): RotationEvidence {
+	const parsed: unknown = JSON.parse(stdout);
+	const invalid = () => new ResticRunError("restic: could not verify complete snapshot evidence for rotation");
+	if (!Array.isArray(parsed) || parsed.length > limit) throw invalid();
+	if (!/^[0-9a-f]{8,64}$/.test(backupId)) throw invalid();
+	const rows = new Map<string, { hostname: string; paths: string[]; tags: string[] }>();
+	for (const value of parsed) {
+		const item = value && typeof value === "object" ? (value as Record<string, unknown>) : undefined;
+		if (!item || typeof item.id !== "string" || !FULL_ID.test(item.id) || rows.has(item.id)) throw invalid();
+		const strings = (raw: unknown, required: boolean) => {
+			if (raw === undefined && !required) return [];
+			if (!Array.isArray(raw) || raw.some((entry) => typeof entry !== "string" || entry.length > 4096))
+				throw invalid();
+			return [...(raw as string[])];
+		};
+		if (
+			typeof item.hostname !== "string" ||
+			!item.hostname ||
+			item.hostname.length > 256 ||
+			Array.from(item.hostname).some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)
+		)
+			throw invalid();
+		rows.set(item.id, {
+			hostname: item.hostname,
+			paths: strings(item.paths, true),
+			tags: strings(item.tags, false),
+		});
+	}
+	const matches = [...rows.entries()].filter(([id]) => id.startsWith(backupId));
+	if (matches.length !== 1) throw invalid();
+	const [freshId, fresh] = matches[0]!;
+	if (fresh.hostname !== scope.host || !sameStrings(fresh.paths, scope.paths) || !sameStrings(fresh.tags, scope.tags))
+		throw invalid();
+	const inScopeIds = [...rows.entries()]
+		.filter(
+			([, row]) =>
+				row.hostname === scope.host && sameStrings(row.paths, scope.paths) && sameStrings(row.tags, scope.tags),
+		)
+		.map(([id]) => id)
+		.sort();
+	return { freshId, inScopeIds };
+}
+
+export function parseSnapshots(stdout: string, secrets: readonly string[] = [], limit = 200): SnapshotRow[] {
 	const parsed: unknown = JSON.parse(stdout);
 	if (!Array.isArray(parsed)) throw new ResticRunError("restic: snapshots output was not a list");
 	const text = (value: unknown, limit: number) =>
@@ -219,27 +323,37 @@ export function parseSnapshots(stdout: string, secrets: readonly string[] = []):
 					.slice(0, size)
 					.map((v) => text(v, limit))
 			: [];
-	const rows = new Map<string, SnapshotRow>();
+	const records = new Map<
+		string,
+		{ readonly record: Record<string, unknown>; readonly time: string; readonly timestamp: number }
+	>();
 	for (const value of parsed) {
 		if (value === null || typeof value !== "object") continue;
 		const record = value as Record<string, unknown>;
-		if (typeof record.id !== "string" || !/^[0-9a-f]{64}$/.test(record.id)) continue;
-		const id = record.id;
-		if (redactSecrets(id, secrets) !== id) continue;
-		const time =
-			typeof record.time === "string" && record.time.length <= 64 && Number.isFinite(Date.parse(record.time))
-				? record.time
-				: "";
-		rows.set(id, {
+		if (typeof record.id !== "string" || !FULL_ID.test(record.id)) continue;
+		if (redactSecrets(record.id, secrets) !== record.id) continue;
+		const rawTime = typeof record.time === "string" && record.time.length <= 64 ? record.time : "";
+		const parsedTime = Date.parse(rawTime);
+		const validTime = Number.isFinite(parsedTime);
+		const timestamp = validTime ? parsedTime : 0;
+		// Retain the last eligible duplicate, matching the previous Map semantics.
+		records.set(record.id, {
+			record,
+			timestamp,
+			time: validTime && redactSecrets(rawTime, secrets) === rawTime ? rawTime : "",
+		});
+	}
+	return [...records.entries()]
+		.sort(([, a], [, b]) => b.timestamp - a.timestamp)
+		.slice(0, limit)
+		.map(([id, { record, time }]) => ({
 			id,
 			shortId: id.slice(0, 8),
 			time,
 			hostname: text(record.hostname, 256),
 			paths: strings(record.paths, 64, 4096),
 			tags: strings(record.tags, 32, 256),
-		});
-	}
-	return [...rows.values()].sort((a, b) => (Date.parse(b.time) || 0) - (Date.parse(a.time) || 0)).slice(0, 200);
+		}));
 }
 
 export function parseProgress(line: string): Omit<RunProgress, "startedAt"> | undefined {
@@ -306,6 +420,8 @@ type RunInput = ArgInput & {
 	readonly protectedPaths?: readonly string[];
 	readonly machineRootPaths?: readonly string[];
 	readonly onProgress?: (progress: Omit<RunProgress, "startedAt">) => void;
+	/** Final async gate immediately before the Restic argv is launched. */
+	readonly beforeExec?: () => Promise<void>;
 };
 
 /** Paths are parsed for the reached target, not for the Pi server's own platform. */
@@ -418,7 +534,7 @@ export async function runRestic(env: ResticEnv, kind: RunKind, input: RunInput, 
 	if (repository.startsWith("/")) repository = posixPath(repository, "repository path");
 	const paths =
 		kind === "backup"
-			? validateBackupPaths((input.paths ?? []).map((path) => posixPath(path, "backup path")))
+			? effectiveBackupPaths((input.paths ?? []).map((path) => posixPath(path, "backup path")))
 			: undefined;
 	const preview = kind === "forget" && input.forgetMode?.kind === "preview";
 	const target = kind === "restore" ? await verifyRestoreTarget(env, input, repository, context) : undefined;
@@ -480,76 +596,113 @@ export async function runRestic(env: ResticEnv, kind: RunKind, input: RunInput, 
 				throw new ResticRunError("restic: could not create the new restore directory; choose an unused path");
 			await canonicalDirectory(env, target, context);
 		}
+		await input.beforeExec?.();
 		context.abortSignal?.throwIfAborted();
 		let stdout = "";
 		let stdoutOverflow = false;
 		let stdoutBytes = 0;
 		let partial = "";
 		let discardPartial = false;
-		const result = await env.exec(
-			args,
-			{
-				env: {
-					...credential.env,
-					RESTIC_REPOSITORY: "",
-					RESTIC_PASSWORD: "",
-					RESTIC_PASSWORD_COMMAND: "",
-					RESTIC_REPOSITORY_FILE: "",
-					RESTIC_PASSWORD_FILE: passwordFile,
-					RESTIC_PROGRESS_FPS: "1",
-				},
-				timeout: snapshotOutput ? 120 : RUN_TIMEOUT_SECONDS,
-				onOutput: (text, _ctx, info) => {
-					if (info.stream !== "stdout") return;
-					if (snapshotOutput) {
-						snapshotOutput.add(text);
-						return;
-					}
-					if (kind === "snapshots" || preview) {
-						if (stdoutOverflow) return;
-						stdoutBytes += Buffer.byteLength(text);
-						if (stdoutBytes > OUTPUT_CAP) {
-							stdoutOverflow = true;
+		const wholeDocument = kind === "snapshots" || preview;
+		const execAbort = wholeDocument ? new AbortController() : undefined;
+		const execContext = execAbort
+			? withAbortSignal(
+					AbortSignal.any([execAbort.signal, ...(context.abortSignal ? [context.abortSignal] : [])]),
+					context,
+				)
+			: context;
+		let result: Result<{ readonly exitCode: number }>;
+		try {
+			result = await env.exec(
+				args,
+				{
+					env: {
+						...credential.env,
+						RESTIC_REPOSITORY: "",
+						RESTIC_PASSWORD: "",
+						RESTIC_PASSWORD_COMMAND: "",
+						RESTIC_REPOSITORY_FILE: "",
+						RESTIC_PASSWORD_FILE: passwordFile,
+						RESTIC_PROGRESS_FPS: "1",
+					},
+					timeout: snapshotOutput ? 120 : RUN_TIMEOUT_SECONDS,
+					onOutput: (text, _ctx, info) => {
+						if (info.stream !== "stdout") return;
+						if (snapshotOutput) {
+							snapshotOutput.add(text);
 							return;
 						}
-						stdout += text;
-						return;
-					}
-					stdout = (stdout + text).slice(-OUTPUT_CAP);
-					if (!input.onProgress) return;
-					const lines = text.split("\n");
-					for (const line of lines.slice(0, -1)) {
-						if (!discardPartial && partial.length + line.length < 65536) {
-							const progress = parseProgress(partial + line);
-							if (progress) input.onProgress(progress);
+						if (wholeDocument) {
+							if (stdoutOverflow) return;
+							stdoutBytes += Buffer.byteLength(text);
+							if (stdoutBytes > SNAPSHOT_JSON_CAP) {
+								stdoutOverflow = true;
+								stdout = "";
+								execAbort?.abort();
+								return;
+							}
+							stdout += text;
+							return;
 						}
-						partial = "";
-						discardPartial = false;
-					}
-					if (partial.length + lines.at(-1)!.length >= 65536) {
-						partial = "";
-						discardPartial = true;
-					}
-					if (!discardPartial) partial += lines.at(-1)!;
+						stdout = (stdout + text).slice(-OUTPUT_CAP);
+						if (!input.onProgress) return;
+						const lines = text.split("\n");
+						for (const line of lines.slice(0, -1)) {
+							if (!discardPartial && partial.length + line.length < 65536) {
+								const progress = parseProgress(partial + line);
+								if (progress) input.onProgress(progress);
+							}
+							partial = "";
+							discardPartial = false;
+						}
+						if (partial.length + lines.at(-1)!.length >= 65536) {
+							partial = "";
+							discardPartial = true;
+						}
+						if (!discardPartial) partial += lines.at(-1)!;
+					},
 				},
-			},
-			context,
-		);
+				execContext,
+			);
+		} catch (error) {
+			if (!stdoutOverflow) throw error;
+			throw new ResticRunError(
+				kind === "snapshots"
+					? "restic: snapshot response is too large"
+					: "restic: prune preview is too large to review safely",
+			);
+		}
+		if (stdoutOverflow) {
+			throw new ResticRunError(
+				kind === "snapshots"
+					? "restic: snapshot response is too large"
+					: "restic: prune preview is too large to review safely",
+			);
+		}
 		if (!result.ok) throw new ResticRunError("restic: could not run on the machine");
+		if (wholeDocument) context.abortSignal?.throwIfAborted();
 		const exitCode = result.value.exitCode;
 		const ok = exitCode === 0;
 		let snapshots: SnapshotRow[] | undefined;
+		let rotationEvidence: RotationEvidence | undefined;
 		if (kind === "snapshots" && ok) {
-			if (stdoutOverflow) throw new ResticRunError("restic: snapshot response is too large");
 			try {
-				snapshots = parseSnapshots(stdout, secrets);
+				if (input.snapshotVerification) {
+					rotationEvidence = verifySnapshotEvidence(
+						stdout,
+						input.snapshotVerification.backupId,
+						input.snapshotVerification.scope,
+						input.snapshotLimit ?? 5000,
+					);
+				} else {
+					snapshots = parseSnapshots(stdout, secrets, input.snapshotLimit ?? 200);
+				}
 			} catch {
 				throw new ResticRunError("restic: could not read the snapshot response");
 			}
 		}
 		let pruneIds: readonly string[] | undefined;
 		if (preview && ok) {
-			if (stdoutOverflow) throw new ResticRunError("restic: prune preview is too large to review safely");
 			try {
 				pruneIds = parsePrunePreview(stdout, secrets);
 			} catch {
@@ -572,7 +725,7 @@ export async function runRestic(env: ResticEnv, kind: RunKind, input: RunInput, 
 				throw new ResticRunError("restic: could not verify the snapshot output");
 			}
 		}
-		const summaryLine = lastJsonLine(stdout);
+		const summaryLine = kind === "backup" ? lastJsonLine(stdout) : undefined;
 		const snapshotId =
 			kind === "backup" &&
 			typeof summaryLine?.snapshot_id === "string" &&
@@ -590,6 +743,7 @@ export async function runRestic(env: ResticEnv, kind: RunKind, input: RunInput, 
 			),
 			...(pruneIds ? { pruneIds } : {}),
 			...(snapshots ? { snapshots } : {}),
+			...(rotationEvidence ? { rotationEvidence } : {}),
 			...(snapshotId ? { snapshotId } : {}),
 			...(listing ? { listing } : {}),
 			...(diff ? { diff } : {}),
@@ -609,13 +763,21 @@ async function cleanPasswordDirectory(env: ResticEnv, path: string): Promise<voi
 		throw new ResticRunError("restic: password directory cleanup could not be verified on the machine");
 }
 
-/** Whole-repository dry run, without any prune or snapshot filter. */
+/** Retention dry run; whole-repository unless a snapshot scope narrows it (automated rotation). */
 export async function pruneResticPreview(
 	env: ResticEnv,
-	input: Pick<RunInput, "repository" | "retention" | "credential" | "platform">,
+	input: Pick<RunInput, "repository" | "retention" | "credential" | "platform"> & {
+		readonly scope?: SnapshotScope;
+	},
 	context: Context,
 ): Promise<readonly string[]> {
-	const outcome = await runRestic(env, "forget", { ...input, forgetMode: { kind: "preview" } }, context);
+	const { scope, ...rest } = input;
+	const outcome = await runRestic(
+		env,
+		"forget",
+		{ ...rest, forgetMode: { kind: "preview", ...(scope ? { scope } : {}) } },
+		context,
+	);
 	if (!outcome.ok || !outcome.pruneIds) throw new ResticRunError("restic: could not produce a prune preview");
 	return outcome.pruneIds;
 }

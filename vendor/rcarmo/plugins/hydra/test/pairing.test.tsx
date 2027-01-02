@@ -94,14 +94,54 @@ for (const [width, setup] of [
 				assert.ok(page.screen.queryByRole("button", { name: "Revoke pairing" }) === null);
 				return;
 			}
-			const discovery = await page.screen.findByRole("checkbox", { name: "Rendezvous discovery" });
-			discovery.focus();
-			await page.user.keyboard(" ");
-			assert.ok(page.screen.queryByText("Iroh public"));
-			assert.equal(page.screen.queryByRole("textbox", { name: "Relay URL" }) === null, true);
 			const method = await page.screen.findByRole("combobox", {
 				name: "Installation method Automatic installation",
 			});
+			const relaySettings = await page.screen.findByText("Relay settings · Iroh public · Discovery on", {
+				selector: "summary",
+			});
+			assert.ok(method.compareDocumentPosition(relaySettings) & Node.DOCUMENT_POSITION_FOLLOWING);
+			const details = relaySettings.closest("details")!;
+			assert.equal(details.open, false);
+			const rendezvous = !manual && width < 600;
+			const relay = manual && width < 600 ? "https://relay.example.test" : "";
+			if (!rendezvous) {
+				relaySettings.focus();
+				await page.user.keyboard("{Enter}");
+				assert.equal(details.open, true);
+				const discovery = await page.screen.findByRole("checkbox", { name: "Rendezvous discovery" });
+				discovery.focus();
+				await page.user.keyboard(" ");
+				assert.equal(relaySettings.textContent, "Relay settings · Iroh public · Discovery off");
+				assert.equal(page.screen.queryByRole("textbox", { name: "Relay URL" }) === null, true);
+				if (relay) {
+					await page.user.click(page.screen.getByRole("combobox", { name: "Relay Iroh public" }));
+					await page.user.click(await page.screen.findByRole("option", { name: "Custom" }));
+					const url = await page.screen.findByRole<HTMLInputElement>("textbox", { name: "Relay URL" });
+					await page.user.type(url, "http://wrong.example.test");
+					await page.behavior.setViewport(viewport, "dark");
+					assert.equal(document.activeElement === url, true);
+					assert.equal(details.open, true);
+					await page.user.click(relaySettings);
+					assert.equal(details.open, false);
+					assert.ok(page.screen.getByText(/Enter an HTTPS origin without a path/));
+					assert.equal(
+						page.screen.getByRole<HTMLButtonElement>("button", { name: "Create installation command" }).disabled,
+						true,
+					);
+					await page.user.click(relaySettings);
+					await page.user.clear(url);
+					await page.user.type(url, relay);
+					assert.equal(page.screen.queryByText(/Enter an HTTPS origin without a path/), null);
+				}
+				relaySettings.focus();
+				await page.user.keyboard("{Enter}");
+				assert.equal(details.open, false);
+				assert.equal(
+					relaySettings.textContent,
+					`Relay settings · ${relay ? "Custom relay" : "Iroh public"} · Discovery off`,
+				);
+			}
 			if (manual) {
 				method.focus();
 				await page.user.keyboard("{Enter}");
@@ -140,9 +180,7 @@ for (const [width, setup] of [
 			const copy = await page.screen.findByRole("button", {
 				name: manual ? "Copy pairing record" : "Copy installation command",
 			});
-			assert.deepEqual(issued, [
-				{ method: setup, options: { mode: "auto", rendezvous: false, relay: "", executionUser } },
-			]);
+			assert.deepEqual(issued, [{ method: setup, options: { mode: "auto", rendezvous, relay, executionUser } }]);
 			await waitFor(() => assert.ok(document.activeElement === copy));
 			await page.behavior.setViewport(viewport, "light");
 			await waitFor(() => assert.ok(document.activeElement === copy));
@@ -181,6 +219,19 @@ for (const [width, setup] of [
 			await page.screen.findByRole("button", { name: "Create installation command" });
 			assert.deepEqual(revoked, [123]);
 			assert.equal(status.textContent, "Waiting for pairing");
+			if (rendezvous) {
+				mode.set("private-auto");
+				await page.screen.findByText("Relay settings · Parent’s relay · Discovery on", { selector: "summary" });
+				mode.set("private");
+				await page.screen.findByText("Relay settings · Parent’s relay · Discovery off", { selector: "summary" });
+				mode.set("direct");
+				await waitFor(() => assert.equal(page.screen.queryByText(/Relay settings ·/), null));
+				assert.ok(page.screen.getByRole("button", { name: "Create installation command" }));
+				mode.set("unavailable");
+				await page.screen.findByText(/Check the parent configuration/);
+				assert.equal(page.screen.queryByRole("button", { name: "Create installation command" }), null);
+				assert.equal(issued.length, 1);
+			}
 			assert.deepEqual(page.errors, []);
 		} finally {
 			await page.close(ctx);

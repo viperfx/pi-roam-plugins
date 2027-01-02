@@ -30,7 +30,6 @@ import {
 	type Held,
 	Popover,
 	pageHold,
-	RefreshIcon,
 	RowList,
 	RowNote,
 	useAction,
@@ -71,8 +70,10 @@ import { createPortal } from "react-dom";
 import { changesSubtree } from "../../shared/dom-observer/changes.ts";
 import { LoadingStatus } from "../../shared/loading-status/loading-status.tsx";
 import { useRailSlots } from "../../shared/rail-slot/rail-slot.ts";
+import { RefreshAction } from "../../shared/resource-dashboard/refresh-action.tsx";
 import { type SendTarget, SendToAgent } from "../../shared/send-to-agent/send-to-agent.tsx";
 import {
+	accountServesProvider,
 	estimatedTimeToHitLimitSeconds,
 	MISTRAL_VIBE_FEATURE,
 	RailPanelPreference,
@@ -118,6 +119,10 @@ const PROVIDER_META: Readonly<Record<SubscriptionProvider, readonly [string, str
 	anthropic: ["Anthropic", "Subscription OAuth", "pi.providers.anthropic" as KindName],
 	xai: ["xAI", "Subscription OAuth", "pi.providers.xai" as KindName],
 	mistral: ["Mistral", "Beta API allowance", "pi.providers.mistral" as KindName],
+	minimax: ["MiniMax", "M Plan", "pi.providers.minimax" as KindName],
+	"minimax-cn": ["MiniMax CN", "M Plan", "pi.providers.minimax-cn" as KindName],
+	zai: ["Z.AI", "GLM Coding Plan", "pi.providers.zai" as KindName],
+	"zai-coding-cn": ["Z.AI Coding CN", "GLM Coding Plan", "pi.providers.zai-coding-cn" as KindName],
 	radius: ["Radius", "Prepaid credits", "pi.providers.radius" as KindName],
 	"opencode-go": ["OpenCode Go", "Subscription", "pi.providers.opencode-go" as KindName],
 	openrouter: ["OpenRouter", "API credits", "pi.providers.openrouter" as KindName],
@@ -733,10 +738,16 @@ export function selectFeaturedAccount(
 	activeProviderId: ProviderId | undefined,
 	pickerProviderLabel: string | undefined,
 ): SubscriptionAccount | undefined {
-	if (activeProviderId !== undefined) return accounts.find((a) => a.providerId === activeProviderId);
+	if (activeProviderId !== undefined) return accounts.find((a) => accountServesProvider(a, activeProviderId));
 	if (!pickerProviderLabel) return accounts[0];
 	// The start screen shows the provider row name, not a generic provider type.
-	const matches = accounts.filter((account) => account.accountName === pickerProviderLabel);
+	// A Steward row shows the steward's name; its account row is the upstream's.
+	const matches = accounts.filter(
+		(account) =>
+			account.accountName === pickerProviderLabel ||
+			(account.viaSteward?.some((label) => label.stewardName === pickerProviderLabel) ?? false) ||
+			account.additionalStewards?.some((steward) => steward.stewardName === pickerProviderLabel),
+	);
 	return matches.length === 1 ? matches[0] : undefined;
 }
 
@@ -745,9 +756,9 @@ function orderAccountsByActive(
 	activeAccountId: ProviderId | undefined,
 ): readonly SubscriptionAccount[] {
 	if (!activeAccountId) return accounts;
-	const match = accounts.find((a) => a.providerId === activeAccountId);
+	const match = accounts.find((a) => accountServesProvider(a, activeAccountId));
 	if (!match) return accounts;
-	return [match, ...accounts.filter((a) => a.providerId !== activeAccountId)];
+	return [match, ...accounts.filter((a) => a.providerId !== match.providerId)];
 }
 
 function SubscriptionsBottomDockController({
@@ -893,6 +904,35 @@ function ChatGPTUsageLink() {
 	);
 }
 
+/**
+ * Count-only Steward masking labels: which Steward reaches this upstream
+ * account and how many of its models are exposed, masked or unavailable.
+ * Model ids are never part of the account payload, so none can render here.
+ */
+function ViaStewardLines({ account }: { readonly account: SubscriptionAccount }) {
+	const { t } = useMessages(messages);
+	if (!account.viaSteward?.length) return null;
+	return (
+		<>
+			{account.viaSteward.map((label) => (
+				<small
+					className="subscription-via-steward"
+					data-subscription-via-steward={label.stewardId}
+					key={label.stewardId}
+				>
+					{t(
+						"viaStewardLabel",
+						label.stewardName,
+						label.exposedModels,
+						label.maskedModels,
+						label.unavailableModels,
+					)}
+				</small>
+			))}
+		</>
+	);
+}
+
 /** Rich Context/Cache-style figure section inside the permanent Inbox-side gauge Popover (`figures.tsx` parity). */
 function AccountPopoverSection({
 	account,
@@ -969,6 +1009,7 @@ function AccountPopoverSection({
 					</span>
 				</header>
 				<QuotaMeter view={view} />
+				<ViaStewardLines account={account} />
 				<dl className="subscriptions-pop-rows">
 					<div>
 						<dt>{t("allowanceLabel")}</dt>
@@ -1014,6 +1055,7 @@ function AccountPopoverSection({
 				</span>
 			</header>
 			{account.provider === "openai" && !account.error ? <ChatGPTUsageLink /> : null}
+			<ViaStewardLines account={account} />
 
 			<dl className="subscriptions-pop-rows">
 				{staleReading}
@@ -1181,16 +1223,7 @@ function PermanentFootSubscriptionGauge({
 											<DockToRightIcon />
 										</IconButton>
 									) : null}
-									<IconButton
-										aria-label={t("refreshLabel")}
-										density="compact"
-										disabled={loading}
-										hierarchy="tertiary"
-										onClick={onRefresh}
-										title={t("refreshLabel")}
-									>
-										<RefreshIcon />
-									</IconButton>
+									<RefreshAction label={t("refreshLabel")} onClick={onRefresh} busy={loading} />
 								</div>
 							</div>
 						</div>
@@ -1252,7 +1285,7 @@ function SubscriptionsSessionReadout({
 	readonly providers: ReadonlySet<ProviderId>;
 }) {
 	const choice = useSessionConversationModel(session, conversation);
-	const activeAccount = state.accounts.find((a) => a.providerId === choice?.provider);
+	const activeAccount = choice ? state.accounts.find((a) => accountServesProvider(a, choice.provider)) : undefined;
 	const [pane, setPane] = useState<HTMLDivElement | null>(null);
 	const elements = useMemo(() => (pane ? [pane] : []), [pane]);
 	const paneVisible = useModelUsageVisible(elements);
@@ -1330,7 +1363,7 @@ function SubscriptionsPanelContent({
 	return (
 		<>
 			<header className="subscriptions-header">
-				<span className="subscriptions-title">{t("title")}</span>
+				{compactRail ? <span className="subscriptions-title">{t("title")}</span> : null}
 				<div className="subscriptions-actions">
 					<output className="subscriptions-status">
 						{state.loading ? t("checking") : state.error ? t("unavailable") : ""}
@@ -1357,17 +1390,12 @@ function SubscriptionsPanelContent({
 							target={sendTarget}
 						/>
 					) : null}
-					<IconButton
-						aria-label={t("refreshLabel")}
-						data-subscriptions-refresh=""
-						density="compact"
-						disabled={state.loading}
-						hierarchy="tertiary"
+					<RefreshAction
+						label={t("refreshLabel")}
+						data={{ "data-subscriptions-refresh": "" }}
 						onClick={state.refresh}
-						title={t("refreshLabel")}
-					>
-						<RefreshIcon />
-					</IconButton>
+						busy={state.loading}
+					/>
 				</div>
 			</header>
 
@@ -1637,6 +1665,7 @@ function SubscriptionAccountCard({
 					</small>
 				) : null}
 				{account.provider === "openai" && !account.error ? <ChatGPTUsageLink /> : null}
+				<ViaStewardLines account={account} />
 				{account.error ? <p className="subscription-error">{account.error}</p> : null}
 				{shown.map((w, idx) => (
 					<WindowDetailView

@@ -34,6 +34,7 @@ export function cloneMindmapNode(node: MindmapNode): MindmapNode {
 		...(node.collapsed !== undefined ? { collapsed: node.collapsed } : {}),
 		...(node.image !== undefined ? { image: node.image } : {}),
 		...(node.position ? { position: { x: node.position.x, y: node.position.y } } : {}),
+		...(node.textQuote ? { textQuote: node.textQuote } : {}),
 		...(node.textKey ? { textKey: node.textKey } : {}),
 		...(node.explicitEmptyChildren ? { explicitEmptyChildren: true } : {}),
 		...(node.sourceExplicitId ? { sourceExplicitId: true } : {}),
@@ -57,11 +58,7 @@ export function cloneMindmapDocument(doc: MindmapDocument): MindmapDocument {
 		version: 1,
 		layout: doc.layout,
 		root: cloneMindmapNode(doc.root),
-		links: doc.links.map((link) => ({
-			from: link.from,
-			to: link.to,
-			...(link.label !== undefined ? { label: link.label } : {}),
-		})),
+		links: doc.links.map((link) => ({ ...link })),
 		...(doc.format ? { format: { ...doc.format } } : {}),
 		reservedIds: allReservedIds(doc),
 	};
@@ -522,6 +519,33 @@ export function validReparentTargets(doc: MindmapDocument, nodeId: string): read
 	);
 }
 
+/** One translation of a visible group. Never flip a branch, reparent, or clamp just part of the selection. */
+export function moveNodeGroup(
+	doc: MindmapDocument,
+	ids: ReadonlySet<string>,
+	visible: ReadonlyMap<string, MindmapPosition>,
+	delta: MindmapPosition,
+) {
+	if (ids.size < 2 || (!delta.x && !delta.y)) return null;
+	const positions = new Map<string, MindmapPosition>();
+	for (const id of ids) {
+		const at = visible.get(id);
+		if (!at) return null;
+		const x = Math.round((at.x + delta.x) * 100) / 100,
+			y = Math.round((at.y + delta.y) * 100) / 100;
+		if (!Number.isFinite(x) || !Number.isFinite(y) || Math.max(Math.abs(x), Math.abs(y)) > MINDMAP_MAX_COORD)
+			return null;
+		positions.set(id, { x, y });
+	}
+	const root = mapTree(doc.root, (node) => {
+		const position = positions.get(node.id);
+		if (!position) return node;
+		positions.delete(node.id);
+		return { ...node, position };
+	});
+	return positions.size ? null : { document: { ...doc, root }, label: `Moved ${ids.size} nodes` };
+}
+
 export function moveNodePosition(
 	doc: MindmapDocument,
 	nodeId: string,
@@ -622,11 +646,7 @@ export function captureSubtreeClipboard(
 			if (fromInside && toInside) return true;
 			return preserveExternalOnce && (fromInside || toInside);
 		})
-		.map((link) => ({
-			from: link.from,
-			to: link.to,
-			...(link.label !== undefined ? { label: link.label } : {}),
-		}));
+		.map((link) => ({ ...link }));
 
 	const allReferencedIds = new Set<string>(subtreeIds);
 	const externalEndpointTokens = new Map<string, symbol | undefined>();
@@ -677,6 +697,7 @@ export function cloneSubtreeWithFreshIds(
 			...(n.collapsed !== undefined ? { collapsed: n.collapsed } : {}),
 			...(n.image !== undefined ? { image: n.image } : {}),
 			...(!isSubtreeRoot && n.position ? { position: { x: n.position.x, y: n.position.y } } : {}),
+			...(n.textQuote ? { textQuote: n.textQuote } : {}),
 			...(n.textKey ? { textKey: n.textKey } : {}),
 			...(n.explicitEmptyChildren ? { explicitEmptyChildren: true } : {}),
 			...(n.sourceExplicitId ? { sourceExplicitId: true } : {}),
@@ -764,9 +785,9 @@ export function pasteSubtree(
 		const exists = nextLinks.some((existing) => existing.from === mappedFrom && existing.to === mappedTo);
 		if (!exists) {
 			nextLinks.push({
+				...link,
 				from: mappedFrom,
 				to: mappedTo,
-				...(link.label !== undefined ? { label: link.label } : {}),
 			});
 		}
 	}
@@ -826,6 +847,7 @@ export function updateCrossLinkLabel(
 		from: existing.from,
 		to: existing.to,
 		...(trimmed ? { label: trimmed } : {}),
+		...(existing.labelQuote ? { labelQuote: existing.labelQuote } : {}),
 	};
 	return {
 		document: { ...doc, links: nextLinks },

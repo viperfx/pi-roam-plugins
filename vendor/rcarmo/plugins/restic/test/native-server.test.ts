@@ -31,7 +31,7 @@ import { MachineHosts, machineGone, machineStatus } from "@earendil-works/pi-roa
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { owner, person, testServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { stagePlugin } from "../../../scripts/lib/stage-plugin.ts";
-import { type RepositoryId, RepositoryKind, ResticDraft } from "../contract.ts";
+import { type RepositoryId, RepositoryKind, RepositoryKindV3, RepositoryKindV4, ResticDraft } from "../contract.ts";
 import { scheduleLockName } from "../scheduled-delivery.ts";
 
 const policy = { keepLast: 1, keepDaily: 0, keepWeekly: 0, keepMonthly: 0 };
@@ -109,7 +109,126 @@ function controlledMachine(home: FolderPath) {
 	};
 }
 
-async function fixtures(t: TestContext, withCredential = false, controlled = false, childHome = false) {
+type ScriptedRow = { id: string; time: string; hostname: string; paths: string[]; tags: string[] };
+type ScriptedRestic = {
+	rows: ScriptedRow[];
+	calls: string[][];
+	failBackup: boolean;
+	backupHost?: string;
+	backupExtraTag?: string;
+	nextId: number;
+	previewIds?: string[];
+	beforePrune?: () => void | Promise<void>;
+	failPruneAfterFirst?: boolean;
+	waitAfterPreview?: { entered: PromiseWithResolvers<void>; release: Promise<void> };
+	pauseApplyPassword?: { entered: PromiseWithResolvers<void>; release: PromiseWithResolvers<void> };
+};
+
+/** An in-memory restic stand-in: backup appends a snapshot, forget honours scope filters. */
+function scriptedMachine(home: FolderPath, script: ScriptedRestic) {
+	const filtered = (argv: readonly string[]) => {
+		const hosts = argv.filter((a) => a.startsWith("--host=")).map((a) => a.slice(7));
+		const paths = argv.filter((a) => a.startsWith("--path=")).map((a) => a.slice(7));
+		const tags = argv.filter((a) => a.startsWith("--tag=")).flatMap((a) => a.slice(6).split(","));
+		return script.rows.filter(
+			(row) =>
+				(!hosts.length || hosts.includes(row.hostname)) &&
+				paths.every((path) => row.paths.includes(path)) &&
+				tags.every((tag) => row.tags.includes(tag)),
+		);
+	};
+	class Env extends NodeExecutionEnv {
+		async writeFile(...args: Parameters<NodeExecutionEnv["writeFile"]>): ReturnType<NodeExecutionEnv["writeFile"]> {
+			const [path] = args;
+			const pause = script.pauseApplyPassword;
+			if (pause && String(path).endsWith("/password")) {
+				script.pauseApplyPassword = undefined;
+				pause.entered.resolve();
+				await pause.release.promise;
+			}
+			return super.writeFile(...args);
+		}
+		async exec(...args: Parameters<NodeExecutionEnv["exec"]>): ReturnType<NodeExecutionEnv["exec"]> {
+			const [argv, options, ctx] = args;
+			if (!Array.isArray(argv) || argv[0] !== "restic") return super.exec(...args);
+			script.calls.push([...argv]);
+			const out = (text: string) => options?.onOutput?.(text, ctx, { stream: "stdout" });
+			const command = argv[4];
+			if (command === "backup") {
+				if (script.failBackup) return { ok: true, value: { exitCode: 1 } };
+				const id = String(script.nextId++).repeat(64);
+				const paths = argv.slice(argv.indexOf("--") + 1);
+				const tags = argv.filter((a) => a.startsWith("--tag=")).map((a) => a.slice(6));
+				script.rows.push({
+					id,
+					time: new Date(Date.UTC(2026, 11, 20) + script.nextId * 60_000).toISOString(),
+					hostname: script.backupHost ?? "fixture-host",
+					paths,
+					tags: script.backupExtraTag ? [...tags, script.backupExtraTag] : tags,
+				});
+				out(`${JSON.stringify({ message_type: "summary", snapshot_id: id, total_files_processed: 1 })}\n`);
+				return { ok: true, value: { exitCode: 0 } };
+			}
+			if (command === "snapshots") {
+				out(JSON.stringify(filtered(argv)));
+				return { ok: true, value: { exitCode: 0 } };
+			}
+			if (command === "forget" && argv.includes("--dry-run")) {
+				const candidates = [...filtered(argv)].sort((a, b) => a.time.localeCompare(b.time));
+				const remove = (script.previewIds ?? candidates.slice(0, -1).map((row) => row.id)).map((id) => ({ id }));
+				out(JSON.stringify([{ remove: remove.length ? remove : null }]));
+				if (script.waitAfterPreview) {
+					script.waitAfterPreview.entered.resolve();
+					await script.waitAfterPreview.release;
+				}
+				return { ok: true, value: { exitCode: 0 } };
+			}
+			if (command === "forget" && argv.includes("--prune")) {
+				await script.beforePrune?.();
+				const ids = [...argv.slice(argv.indexOf("--") + 1)];
+				if (script.failPruneAfterFirst) {
+					script.rows = script.rows.filter((row) => row.id !== ids[0]);
+					return { ok: true, value: { exitCode: 1 } };
+				}
+				const remove = new Set(ids);
+				script.rows = script.rows.filter((row) => !remove.has(row.id));
+				return { ok: true, value: { exitCode: 0 } };
+			}
+			return { ok: true, value: { exitCode: 0 } };
+		}
+	}
+	const facet = defineFacet((host) => {
+		thingServer(host, FixtureMachine, {
+			implement: ({ thing, self }) => ({ status: machineStatus(self, thing) }),
+			deleted: (machine, ctx) => machineGone(machine, ctx),
+		});
+		contribute(host, fake.id("connector"), (self) => {
+			self.contribute(MachineHosts, {
+				kind: FixtureMachine.name,
+				connect: async () => ({
+					host: {
+						env: new Env({ cwd: home }),
+						home,
+						hidden: [],
+						platform: "posix",
+						uploads: join(home, "uploads"),
+						fetch: () => Promise.reject(new Error("No network in schedule fixtures")),
+					},
+					close: () => {},
+				}),
+			});
+		});
+	});
+	return { name: fake.name, facet };
+}
+
+async function fixtures(
+	t: TestContext,
+	withCredential = false,
+	controlled = false,
+	childHome = false,
+	script?: ScriptedRestic,
+) {
 	const root = await mkdtemp(join(await realpath(tmpdir()), "restic-native-sdk-"));
 	let server: Awaited<ReturnType<typeof testServer>> | undefined;
 	t.after(async () => {
@@ -122,7 +241,11 @@ async function fixtures(t: TestContext, withCredential = false, controlled = fal
 	const staged = join(root, "plugin");
 	await stagePlugin(staged, "restic");
 	const control = controlled ? controlledMachine(root as FolderPath) : undefined;
-	server = await testServer({ plugins: [staged], ...(control ? { facets: [control.entry] } : {}) }, context);
+	const scripted = script ? scriptedMachine(root as FolderPath, script) : undefined;
+	server = await testServer(
+		{ plugins: [staged], ...(control ? { facets: [control.entry] } : scripted ? { facets: [scripted] } : {}) },
+		context,
+	);
 	const as = await owner(server, context);
 	const byOwner = await server.client(as, context);
 	const { workspace: pi, machine: thisDevice } = await server.host.root(async (ctx) => {
@@ -151,18 +274,19 @@ async function fixtures(t: TestContext, withCredential = false, controlled = fal
 				).workspace;
 			}, context)
 		: pi;
-	const machine = control
-		? await byOwner.root(async (ctx) => {
-				const ws = await ctx.get(Workspace, { workspace });
-				const { thing } = await ws.makeThing!(
-					{ kind: FixtureMachine.name, name: "Controlled machine", input: {} },
-					ctx,
-				);
-				return idOf(Machine, { thing, kind: FixtureMachine.name, implements: Machine.name })!;
-			}, context)
-		: thisDevice;
+	const machine =
+		control || scripted
+			? await byOwner.root(async (ctx) => {
+					const ws = await ctx.get(Workspace, { workspace });
+					const { thing } = await ws.makeThing!(
+						{ kind: FixtureMachine.name, name: "Controlled machine", input: {} },
+						ctx,
+					);
+					return idOf(Machine, { thing, kind: FixtureMachine.name, implements: Machine.name })!;
+				}, context)
+			: thisDevice;
 	const source = join(root, "source");
-	const repository = control ? "s3:server/bucket" : join(root, "backups");
+	const repository = control || scripted ? "s3:server/bucket" : join(root, "backups");
 	const target = join(root, "restored");
 	await mkdir(source);
 	await writeFile(join(source, "check.txt"), "first fixture version");
@@ -758,5 +882,393 @@ test(
 			assert.equal(await readFile(join(folderTarget, nested, "selected file.txt"), "utf8"), "first version");
 		}, context);
 		assert.deepEqual(server.errors, []);
+	},
+);
+
+test("automated rotation prunes only this Thing's group after a scheduled backup", { timeout: 90_000 }, async (t) => {
+	const script: ScriptedRestic = { rows: [], calls: [], failBackup: false, nextId: 6 };
+	const { params, byOwner, server, source, as } = await fixtures(t, true, false, false, script);
+	const row = (digit: string, day: number, over: Partial<ScriptedRow> = {}): ScriptedRow => ({
+		id: digit.repeat(64),
+		time: new Date(Date.UTC(2026, 11, day)).toISOString(),
+		hostname: "fixture-host",
+		paths: [source],
+		tags: ["daily"],
+		...over,
+	});
+	script.rows = [
+		row("1", 1),
+		row("2", 2),
+		row("3", 3, { paths: ["/elsewhere"] }),
+		row("4", 4, { tags: ["weekly"] }),
+		row("5", 5, { hostname: "other-host" }),
+	];
+	await byOwner.root(async (ctx) => {
+		const repo = await ctx.get(RepositoryKind.contract, params);
+		const legacy = await ctx.get(RepositoryKindV3.contract, params);
+		const oldRotation = await ctx.get(RepositoryKindV4.contract, params);
+		const configured = await repo.setRepository!(
+			{ expectedRevision: 0, tags: ["daily"], paths: [`${source}/`, `${source}//`] },
+			ctx,
+		);
+		const revision = await repo.setSchedule!(
+			{
+				...scheduleInput,
+				expectedRevision: configured.configRevision,
+				rotation: { host: "fixture-host", maxDeletes: 32 },
+			},
+			ctx,
+		);
+		dueOnNextTick(server.dataDir, params.thing);
+		const status = await until(
+			repo.schedule!,
+			(value) => value?.last?.outcome === "succeeded",
+			within("scheduled backup with rotation settles", ctx),
+		);
+		assert.equal(status?.autoRotate, true);
+		const oldStatus = await until(legacy.schedule!, (value) => value?.last?.outcome === "succeeded", ctx);
+		assert.ok(oldStatus);
+		assert.equal("autoRotate" in oldStatus, false);
+		assert.deepEqual(oldStatus.last, status.last);
+		// Keep-last 1 within the group: both older in-scope snapshots go, the new
+		// one and every out-of-scope snapshot stay.
+		assert.deepEqual(script.rows.map((entry) => entry.id[0]).sort(), ["3", "4", "5", "6"]);
+		const backupArgv = script.calls.find((argv) => argv.includes("backup"))!;
+		assert.deepEqual(backupArgv.slice(backupArgv.indexOf("--") + 1), [source]);
+		const scopePreview = script.calls.find((argv) => argv.includes("--dry-run"))!;
+		assert.ok(scopePreview.includes(`--path=${source}`));
+		assert.equal(scopePreview.filter((arg) => arg.startsWith("--path=")).length, 1);
+		const apply = script.calls.find((argv) => argv.includes("--prune"))!;
+		assert.deepEqual(apply.slice(apply.indexOf("--") + 1), ["1".repeat(64), "2".repeat(64)]);
+		const audit = await until(
+			repo.scheduleAudit!,
+			(value) => value.some((entry) => entry.outcome === "rotated"),
+			within("rotation audit recorded", ctx),
+		);
+		const rotated = audit.find((entry) => entry.outcome === "rotated")!;
+		assert.equal(rotated.authorizer, as.person);
+		assert.match(rotated.detail ?? "", new RegExp(`intended ${"1".repeat(64)}, ${"2".repeat(64)}`));
+		assert.match(rotated.detail ?? "", /intended/);
+		const oldAudit = await until(
+			legacy.scheduleAudit!,
+			(value) => value.some((entry) => entry.outcome === "succeeded"),
+			ctx,
+		);
+		assert.deepEqual(
+			oldAudit,
+			audit.flatMap(({ at, outcome, authorizer }) =>
+				outcome === "rotated" || outcome === "rotation-failed" ? [] : [{ at, outcome, authorizer }],
+			),
+		);
+		const summary = await until(
+			repo.summary!,
+			(value) => value.history.some((entry) => entry.kind === "forget"),
+			within("rotation history recorded", ctx),
+		);
+		assert.match(
+			summary.history.find((entry) => entry.kind === "forget")?.summary ?? "",
+			/rotation removed 2 snapshot/,
+		);
+
+		// A failed scheduled backup never rotates.
+		script.failBackup = true;
+		script.calls = [];
+		dueOnNextTick(server.dataDir, params.thing);
+		await until(
+			repo.schedule!,
+			(value) => value?.last?.outcome === "failed",
+			within("failed scheduled backup settles", ctx),
+		);
+		assert.equal(
+			script.calls.some((argv) => argv.includes("forget")),
+			false,
+		);
+		assert.deepEqual(script.rows.map((entry) => entry.id[0]).sort(), ["3", "4", "5", "6"]);
+
+		// A v4 boolean schedule edit cannot opt in; the next backup removes nothing.
+		await oldRotation.setSchedule!(
+			{
+				...scheduleInput,
+				expectedRevision: configured.configRevision,
+				expectedSchedule: revision,
+				autoRotate: true,
+			},
+			ctx,
+		);
+		const oldSaved = await until(repo.schedule!, (value) => value?.autoRotate === false, ctx);
+		assert.equal(oldSaved?.autoRotate, false);
+		const noRotationRevision = oldSaved!.revision;
+
+		// A v3 schedule edit also remains backup-only.
+		script.failBackup = false;
+		script.calls = [];
+		await legacy.setSchedule!(
+			{ ...scheduleInput, expectedRevision: configured.configRevision, expectedSchedule: noRotationRevision },
+			ctx,
+		);
+		dueOnNextTick(server.dataDir, params.thing);
+		await until(
+			repo.schedule!,
+			(value) => value?.last?.outcome === "succeeded" && value.autoRotate === false,
+			within("scheduled backup without rotation settles", ctx),
+		);
+		assert.equal(
+			script.calls.some((argv) => argv.includes("forget")),
+			false,
+		);
+		assert.deepEqual(script.rows.map((entry) => entry.id[0]).sort(), ["3", "4", "5", "6", "7"]);
+	}, context);
+	assert.deepEqual(server.errors, []);
+});
+
+test(
+	"rotation refuses unsafe evidence, preview scope and cap overflow before destructive argv",
+	{ timeout: 120_000 },
+	async (t) => {
+		for (const scenario of ["host drift", "extra tag", "out-of-scope preview", "cap overflow"] as const) {
+			const script: ScriptedRestic = { rows: [], calls: [], failBackup: false, nextId: 6 };
+			const { params, byOwner, server, source } = await fixtures(t, true, false, false, script);
+			const sourceId = (value: number) => value.toString(16).padStart(64, "0");
+			const row = (value: number, extra: Partial<ScriptedRow> = {}): ScriptedRow => ({
+				id: sourceId(value),
+				time: new Date(Date.UTC(2026, 10, 1) + value * 60_000).toISOString(),
+				hostname: "fixture-host",
+				paths: [source],
+				tags: ["daily"],
+				...extra,
+			});
+			script.rows =
+				scenario === "cap overflow" ? Array.from({ length: 33 }, (_, index) => row(index + 1)) : [row(1), row(2)];
+			if (scenario === "host drift") script.backupHost = "other-host";
+			if (scenario === "extra tag") script.backupExtraTag = "unexpected";
+			if (scenario === "out-of-scope preview") script.previewIds = [row(99, { paths: ["/outside"] }).id];
+			await byOwner.root(async (ctx) => {
+				const repo = await ctx.get(RepositoryKind.contract, params);
+				const configured = await repo.setRepository!({ expectedRevision: 0, tags: ["daily"] }, ctx);
+				await repo.setSchedule!(
+					{
+						...scheduleInput,
+						expectedRevision: configured.configRevision,
+						rotation: { host: "fixture-host", maxDeletes: 32 },
+					},
+					ctx,
+				);
+				dueOnNextTick(server.dataDir, params.thing);
+				const refused = await until(
+					repo.schedule!,
+					(value) =>
+						value?.autoRotate === false && !!value.rotationDisarmed && value.last?.outcome === "succeeded",
+					within(`${scenario} disarms rotation`, ctx),
+				);
+				assert.equal(refused!.last?.outcome, "succeeded", `${scenario} keeps the completed backup successful`);
+				assert.equal(
+					script.calls.some((argv) => argv.includes("--prune")),
+					false,
+					scenario,
+				);
+				assert.match(
+					refused!.rotationDisarmed ?? "",
+					scenario === "cap overflow" ? /limit is 32/ : /rotation|evidence|outside/i,
+				);
+				const events = await until(
+					repo.scheduleAudit!,
+					(entries) => entries.some((entry) => entry.outcome === "rotation-failed"),
+					ctx,
+				);
+				assert.ok(events.some((entry) => entry.outcome === "rotation-failed"));
+			}, context);
+		}
+	},
+);
+
+test("partial Restic apply journals exact IDs, disarms, and is never replayed", { timeout: 90_000 }, async (t) => {
+	const script: ScriptedRestic = { rows: [], calls: [], failBackup: false, nextId: 9, failPruneAfterFirst: true };
+	const { params, byOwner, server, source } = await fixtures(t, true, false, false, script);
+	const row = (digit: string): ScriptedRow => ({
+		id: digit.repeat(64),
+		time: new Date(Date.UTC(2026, 10, Number(digit))).toISOString(),
+		hostname: "fixture-host",
+		paths: [source],
+		tags: ["daily"],
+	});
+	script.rows = [row("1"), row("2")];
+	script.beforePrune = async () => {
+		const db = new DatabaseSync(join(server.dataDir, "restic", "schedules.sqlite"), { readOnly: true });
+		try {
+			const journal = db.prepare("SELECT ids, authorizer FROM rotation_journal WHERE thing=?").get(params.thing) as
+				| { ids: string; authorizer: string }
+				| undefined;
+			assert.ok(journal, "the exact IDs and authorizer are durable before Restic starts");
+			assert.deepEqual(JSON.parse(journal.ids), ["1".repeat(64), "2".repeat(64)]);
+		} finally {
+			db.close();
+		}
+	};
+	await byOwner.root(async (ctx) => {
+		const repo = await ctx.get(RepositoryKind.contract, params);
+		const configured = await repo.setRepository!({ expectedRevision: 0, tags: ["daily"] }, ctx);
+		await repo.setSchedule!(
+			{
+				...scheduleInput,
+				expectedRevision: configured.configRevision,
+				rotation: { host: "fixture-host", maxDeletes: 32 },
+			},
+			ctx,
+		);
+		dueOnNextTick(server.dataDir, params.thing);
+		const status = await until(
+			repo.schedule!,
+			(value) => value?.autoRotate === false && !!value.rotationDisarmed && value.last?.outcome === "succeeded",
+			within("partial rotation settles uncertain and disarms", ctx),
+		);
+		assert.match(status!.rotationDisarmed ?? "", /uncertain|failure/);
+		assert.equal(status!.last?.outcome, "succeeded", "the backup remains successful after partial rotation");
+		assert.equal(
+			script.rows.some((entry) => entry.id === "1".repeat(64)),
+			false,
+		);
+		assert.equal(
+			script.rows.some((entry) => entry.id === "2".repeat(64)),
+			true,
+		);
+		assert.equal(
+			script.rows.some((entry) => entry.id === "9".repeat(64)),
+			true,
+		);
+		const audit = await until(
+			repo.scheduleAudit!,
+			(entries) => entries.some((entry) => entry.outcome === "rotation-uncertain"),
+			ctx,
+		);
+		assert.match(audit.find((entry) => entry.outcome === "rotation-uncertain")?.detail ?? "", /intended/);
+		const applyCount = script.calls.filter((argv) => argv.includes("--prune")).length;
+		dueOnNextTick(server.dataDir, params.thing);
+		await until(
+			repo.schedule!,
+			(value) => value?.last?.outcome === "succeeded",
+			within("backup continues after disarm", ctx),
+		);
+		assert.equal(script.calls.filter((argv) => argv.includes("--prune")).length, applyCount);
+	}, context);
+});
+
+test("pause during rotation preview cancels before the destructive apply", { timeout: 90_000 }, async (t) => {
+	const entered = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	const script: ScriptedRestic = {
+		rows: [],
+		calls: [],
+		failBackup: false,
+		nextId: 6,
+		waitAfterPreview: { entered, release: release.promise },
+	};
+	const { params, byOwner, server, source } = await fixtures(t, true, false, false, script);
+	script.rows = [1, 2].map((value) => ({
+		id: String(value).repeat(64),
+		time: new Date(Date.UTC(2026, 10, value)).toISOString(),
+		hostname: "fixture-host",
+		paths: [source],
+		tags: ["daily"],
+	}));
+	await byOwner.root(async (ctx) => {
+		const repo = await ctx.get(RepositoryKind.contract, params);
+		const configured = await repo.setRepository!({ expectedRevision: 0, tags: ["daily"] }, ctx);
+		const revision = await repo.setSchedule!(
+			{
+				...scheduleInput,
+				expectedRevision: configured.configRevision,
+				rotation: { host: "fixture-host", maxDeletes: 32 },
+			},
+			ctx,
+		);
+		dueOnNextTick(server.dataDir, params.thing);
+		await awaitWithContext(entered.promise, ctx);
+		await repo.pauseSchedule!({ expectedSchedule: revision }, ctx);
+		release.resolve();
+		await until(
+			repo.schedule!,
+			(value) => value?.nextAt === null && !value.running,
+			within("paused rotation settles", ctx),
+		);
+		assert.equal(
+			script.calls.some((argv) => argv.includes("--prune")),
+			false,
+		);
+		assert.equal(script.rows.length, 3, "the successful backup remains; no deletion ran");
+	}, context);
+});
+
+test(
+	"rechecks Edit and Use after apply credential staging and launches no destructive argv on revocation",
+	{ timeout: 90_000 },
+	async (t) => {
+		const previewEntered = Promise.withResolvers<void>();
+		const previewRelease = Promise.withResolvers<void>();
+		const passwordEntered = Promise.withResolvers<void>();
+		const passwordRelease = Promise.withResolvers<void>();
+		const script: ScriptedRestic = {
+			rows: [],
+			calls: [],
+			failBackup: false,
+			nextId: 6,
+			waitAfterPreview: { entered: previewEntered, release: previewRelease.promise },
+		};
+		const { params, byOwner, byColleague, server, source, setMachineRole } = await fixtures(
+			t,
+			true,
+			false,
+			false,
+			script,
+		);
+		script.rows = [1, 2].map((value) => ({
+			id: String(value).repeat(64),
+			time: new Date(Date.UTC(2026, 10, value)).toISOString(),
+			hostname: "fixture-host",
+			paths: [source],
+			tags: ["daily"],
+		}));
+		await byColleague.root(async (ctx) => {
+			const repo = await ctx.get(RepositoryKind.contract, params);
+			const configured = await repo.setRepository!({ expectedRevision: 0, tags: ["daily"] }, ctx);
+			await repo.setSchedule!(
+				{
+					...scheduleInput,
+					expectedRevision: configured.configRevision,
+					rotation: { host: "fixture-host", maxDeletes: 32 },
+				},
+				ctx,
+			);
+		}, context);
+		dueOnNextTick(server.dataDir, params.thing);
+		await awaitWithContext(previewEntered.promise, context);
+		script.pauseApplyPassword = { entered: passwordEntered, release: passwordRelease };
+		previewRelease.resolve();
+		await awaitWithContext(passwordEntered.promise, context);
+		await setMachineRole("viewer");
+		passwordRelease.resolve();
+		await byOwner.root(async (ctx) => {
+			const repo = await ctx.get(RepositoryKind.contract, params);
+			const status = await until(
+				repo.schedule!,
+				(value) => value?.last?.outcome === "blocked",
+				within("revoked apply blocked", ctx),
+			);
+			assert.equal(status?.nextAt, null);
+			const audit = repo.scheduleAudit?.value ?? [];
+			assert.ok(!audit.some((entry) => entry.outcome === "rotated"));
+		}, context);
+		assert.equal(
+			script.calls.some((argv) => argv.includes("--prune")),
+			false,
+		);
+		const db = new DatabaseSync(join(server.dataDir, "restic", "schedules.sqlite"), { readOnly: true });
+		try {
+			assert.equal(
+				db.prepare("SELECT count(*) AS count FROM rotation_journal WHERE thing=?").get(params.thing)?.count,
+				0,
+			);
+		} finally {
+			db.close();
+		}
 	},
 );

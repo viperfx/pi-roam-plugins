@@ -1,0 +1,312 @@
+{
+  "id": "fig-peers-scene",
+  "title": "Fenced peer agent networks and split transcript search",
+  "description": "Main agent S calls the server peer broker, which requires an effective Agent to agent thing at both ends and either a shared network with an open target inbox or target Admin (starting T's worker if down; an initial send grants one return message); below, open workers feed server/search.sqlite so human and agent searches never wake idle workers while context read quotes the local Durable store.",
+  "width": 960,
+  "height": 700,
+  "panels": [
+    {
+      "x": 24,
+      "y": 34,
+      "w": 912,
+      "h": 280,
+      "title": "Peer agent networks · server broker, workspace fences & inbox rules"
+    },
+    {
+      "x": 24,
+      "y": 334,
+      "w": 912,
+      "h": 316,
+      "title": "Transcript recall · server search.sqlite index vs local Durable store"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "pr-src",
+      "x": 36,
+      "y": 108,
+      "w": 200,
+      "h": 112,
+      "title": "Caller session S",
+      "lines": [
+        "main agent only",
+        "send · read · stop"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "pr-net",
+      "x": 260,
+      "y": 108,
+      "w": 208,
+      "h": 112,
+      "title": "Peer broker",
+      "lines": [
+        "active at both ends",
+        "same+open or Admin"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "pr-tgt",
+      "x": 492,
+      "y": 108,
+      "w": 204,
+      "h": 112,
+      "title": "Target session T",
+      "lines": [
+        "wakes target",
+        "each start → 1 reply"
+      ],
+      "role": "value"
+    },
+    {
+      "id": "pr-priv",
+      "x": 720,
+      "y": 108,
+      "w": 200,
+      "h": 112,
+      "title": "Refused start",
+      "lines": [
+        "disabled at an end",
+        "no allowed route"
+      ],
+      "role": "error"
+    },
+    {
+      "id": "pr-wrk",
+      "x": 36,
+      "y": 408,
+      "w": 200,
+      "h": 112,
+      "title": "Open worker",
+      "lines": [
+        "Durable transcript",
+        "indexes while open"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "pr-idx",
+      "x": 260,
+      "y": 408,
+      "w": 208,
+      "h": 112,
+      "title": "search.sqlite",
+      "lines": [
+        "user & assistant",
+        "derived search DB"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "pr-psearch",
+      "x": 492,
+      "y": 408,
+      "w": 204,
+      "h": 112,
+      "title": "Person search",
+      "lines": [
+        "checks Read twice",
+        "starts no worker"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "pr-asearch",
+      "x": 720,
+      "y": 408,
+      "w": 200,
+      "h": 112,
+      "title": "Agent search",
+      "lines": [
+        "own conversation",
+        "lag → incomplete"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "pr-read",
+      "x": 260,
+      "y": 546,
+      "w": 208,
+      "h": 88,
+      "title": "Context read",
+      "lines": [
+        "bounded quotes"
+      ],
+      "role": "value"
+    }
+  ],
+  "edges": [
+    {
+      "id": "pr-e1",
+      "points": [
+        [
+          236,
+          164
+        ],
+        [
+          260,
+          164
+        ]
+      ],
+      "kind": "flow",
+      "from": "pr-src",
+      "to": "pr-net"
+    },
+    {
+      "id": "pr-e2",
+      "points": [
+        [
+          468,
+          164
+        ],
+        [
+          492,
+          164
+        ]
+      ],
+      "kind": "flow",
+      "from": "pr-net",
+      "to": "pr-tgt"
+    },
+    {
+      "id": "pr-e2b",
+      "points": [
+        [
+          594,
+          220
+        ],
+        [
+          594,
+          272
+        ],
+        [
+          136,
+          272
+        ],
+        [
+          136,
+          220
+        ]
+      ],
+      "kind": "optional",
+      "from": "pr-tgt",
+      "to": "pr-src",
+      "label": {
+        "x": 375,
+        "y": 268,
+        "text": "one reply per initial send (both live)"
+      }
+    },
+    {
+      "id": "pr-e3",
+      "points": [
+        [
+          364,
+          108
+        ],
+        [
+          364,
+          84
+        ],
+        [
+          820,
+          84
+        ],
+        [
+          820,
+          108
+        ]
+      ],
+      "kind": "error",
+      "from": "pr-net",
+      "to": "pr-priv",
+      "label": {
+        "x": 600,
+        "y": 80,
+        "text": "no permitted initiation"
+      }
+    },
+    {
+      "id": "pr-e4",
+      "points": [
+        [
+          236,
+          464
+        ],
+        [
+          260,
+          464
+        ]
+      ],
+      "kind": "flow",
+      "from": "pr-wrk",
+      "to": "pr-idx"
+    },
+    {
+      "id": "pr-e5",
+      "points": [
+        [
+          468,
+          464
+        ],
+        [
+          492,
+          464
+        ]
+      ],
+      "kind": "flow",
+      "from": "pr-idx",
+      "to": "pr-psearch"
+    },
+    {
+      "id": "pr-e5b",
+      "points": [
+        [
+          364,
+          408
+        ],
+        [
+          364,
+          384
+        ],
+        [
+          820,
+          384
+        ],
+        [
+          820,
+          408
+        ]
+      ],
+      "kind": "flow",
+      "from": "pr-idx",
+      "to": "pr-asearch"
+    },
+    {
+      "id": "pr-e6",
+      "points": [
+        [
+          136,
+          520
+        ],
+        [
+          136,
+          590
+        ],
+        [
+          260,
+          590
+        ]
+      ],
+      "kind": "flow",
+      "from": "pr-wrk",
+      "to": "pr-read"
+    }
+  ],
+  "notes": [
+    "Search reads server/search.sqlite without opening idle workers; peer operations start the target worker if down."
+  ]
+}

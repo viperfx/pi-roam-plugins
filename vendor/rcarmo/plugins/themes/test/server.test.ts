@@ -11,6 +11,7 @@ import { PageHeadScripts } from "@earendil-works/pi-roam/v1/server";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { testPlugin } from "@earendil-works/pi-roam/v1/testing";
 import {
+	IgnoreFolderThemesPreference,
 	normaliseHexTint,
 	PalettePreference,
 	resolveThemePreset,
@@ -22,7 +23,7 @@ import {
 import { deriveSemanticVariables, deriveTintVariables, themeContrast } from "../derive.ts";
 
 import { THEME_HEAD_SCRIPT } from "../head-script.ts";
-import { MAX_REMEMBERED_CHARS, REMEMBERED_KEYS, REMEMBERED_VALUE } from "../remembered.ts";
+import { MAX_REMEMBERED_CHARS, MAX_REMEMBERED_TOTAL_CHARS, REMEMBERED_KEYS, REMEMBERED_VALUE } from "../remembered.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -76,6 +77,69 @@ it("includes all 56 presets with contrast-safe UI foregrounds and authored synta
 	assert.deepEqual(deriveTintVariables("", "dark"), {});
 });
 
+it("restores the saved first-paint tokens for all 56 palettes, including both auto variants", () => {
+	for (const preset of WEB_THEME_PRESETS) {
+		for (const mode of ["light", "dark"] as const) {
+			if (preset.mode !== "auto" && preset.mode !== mode) continue;
+			const vars = preset.id === "default" ? {} : deriveSemanticVariables(preset[mode]!, mode);
+			const explicitScheme = preset.mode === "auto" ? null : mode;
+			const raw = JSON.stringify({
+				version: 2,
+				personal: { palette: preset.id, explicitScheme, renderedScheme: mode, vars },
+			});
+			const restored: Record<string, string> = {};
+			const dataset: Record<string, string> = {};
+			runInNewContext(THEME_HEAD_SCRIPT, {
+				matchMedia: () => ({ matches: mode === "dark" }),
+				localStorage: { getItem: () => raw },
+				document: {
+					documentElement: {
+						dataset,
+						toggleAttribute() {},
+						style: {
+							setProperty(key: string, value: string) {
+								restored[key] = value;
+							},
+						},
+					},
+				},
+			});
+			assert.equal(dataset.piTheme, preset.id === "default" ? undefined : preset.id);
+			assert.equal(dataset.colorScheme, explicitScheme ?? undefined);
+			assert.deepEqual(restored, vars, `${preset.id} ${mode}`);
+		}
+	}
+});
+
+it("does not paint a stale Auto palette, tint or browser colour in the opposite scheme", () => {
+	for (const renderedScheme of [undefined, "invalid", "dark", "light"]) {
+		const personal = {
+			palette: "github",
+			stripedTables: true,
+			explicitScheme: null,
+			renderedScheme,
+			themeColor: "#222222",
+			vars: { "--semantic-color-text-primary": "#ffffff" },
+		};
+		const dataset: Record<string, string> = {};
+		let stripes = false;
+		runInNewContext(THEME_HEAD_SCRIPT, {
+			localStorage: { getItem: () => JSON.stringify({ version: 2, personal }) },
+			matchMedia: () => ({ matches: renderedScheme === "light" }),
+			document: {
+				documentElement: {
+					dataset,
+					toggleAttribute(_key: string, enabled: boolean) {
+						stripes = enabled;
+					},
+				},
+			},
+		});
+		assert.deepEqual(dataset, {});
+		assert.ok(stripes);
+	}
+});
+
 it("restores only recognised tokens with bounded colour or shadow values before first paint", () => {
 	const restored: Record<string, string> = {};
 	const run = (raw: string) =>
@@ -83,6 +147,7 @@ it("restores only recognised tokens with bounded colour or shadow values before 
 			localStorage: { getItem: () => raw },
 			document: {
 				documentElement: {
+					dataset: {},
 					toggleAttribute() {},
 					style: {
 						setProperty(key: string, value: string) {
@@ -93,6 +158,7 @@ it("restores only recognised tokens with bounded colour or shadow values before 
 			},
 		});
 	const raw = JSON.stringify({
+		explicitScheme: "light",
 		vars: {
 			"--semantic-color-text-primary": "#123456",
 			"--unknown": "#abcdef",
@@ -100,8 +166,19 @@ it("restores only recognised tokens with bounded colour or shadow values before 
 		},
 	});
 	run(raw.padEnd(MAX_REMEMBERED_CHARS + 1));
+	run(JSON.stringify({ version: 2, personal: JSON.parse(raw) }).padEnd(MAX_REMEMBERED_TOTAL_CHARS + 1));
 	assert.deepEqual(restored, {});
 	run(raw);
+	assert.deepEqual(restored, { "--semantic-color-text-primary": "#123456" });
+	// Version 2 envelope: head script paints the personal entry only, never a folder entry.
+	for (const key of Object.keys(restored)) delete (restored as Record<string, string>)[key];
+	run(
+		JSON.stringify({
+			version: 2,
+			personal: JSON.parse(raw),
+			folders: { "ws-1": { vars: { "--semantic-color-text-primary": "#abcdef" } } },
+		}),
+	);
 	assert.deepEqual(restored, { "--semantic-color-text-primary": "#123456" });
 });
 
@@ -121,6 +198,7 @@ it("builds and loads the server facet, registering appearance preferences and th
 		assert.equal(declared.get(PalettePreference.name)?.value.default, "default");
 		assert.equal(declared.get(StripedTablesPreference.name)?.value.default, false);
 		assert.equal(declared.get(TintPreference.name)?.value.default, "");
+		assert.equal(declared.get(IgnoreFolderThemesPreference.name)?.value.default, false);
 
 		assert.equal(readPreferenceValue(PalettePreference, { version: 1, value: "dracula" }), "dracula");
 		assert.equal(readPreferenceValue(PalettePreference, { version: 1, value: "invalid" }), "default");

@@ -4,15 +4,7 @@
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import {
-	allow,
-	constant,
-	BACKGROUND_CONTEXT as context,
-	deny,
-	invalid,
-	QUERY_MAX,
-	type Static,
-} from "@earendil-works/pi-roam/v1";
+import { allow, constant, BACKGROUND_CONTEXT as context, deny, invalid, QUERY_MAX } from "@earendil-works/pi-roam/v1";
 import { PiKeys } from "@earendil-works/pi-roam/v1/commands";
 import { MyPreferences } from "@earendil-works/pi-roam/v1/preferences";
 import { DESKTOP, ids, PHONE, ROOT_CONVERSATION } from "@earendil-works/pi-roam/v1/testing";
@@ -30,6 +22,7 @@ import { SessionParts } from "@earendil-works/pi-roam/v1/web/transcript";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { detachedSharing, resourceSharing } from "../../../shared/resource-dashboard/test/reference.ts";
 import { fixturePage, standIn, standInValue } from "../../../shared/test/component.ts";
+import { checkPaneChrome } from "../../../shared/test/pane-chrome.ts";
 import {
 	EMPTY_PORTAINER_HEALTH_STATUS,
 	EndpointKind,
@@ -47,8 +40,6 @@ import {
 	tryNormalizePortainerBaseUrl,
 } from "../contract.ts";
 import { portainerPaneRoute } from "../contract.web.ts";
-import { ContainerMachineMake } from "../machine.web.tsx";
-import { MachineDraft, type MachineMakeInput } from "../machine-contract.ts";
 import portainerWeb, { PortainerEndpointMake, PortainerIcon, PortainerSidePane } from "../web.tsx";
 
 const pi = ids.workspace("pi");
@@ -318,6 +309,7 @@ it("scopes host cards, independent filters and one container stats panel to the 
 					},
 				},
 				standIn(EndpointKind, ({ self, thing }) => ({
+					connectionStamp: () => constant(null),
 					summary: () => (thing === endpointA ? summaryCell : edgeSummaryCell).watch(self),
 					config: () => configCell.watch(self),
 					overview: async ({ environmentId, refresh }) => {
@@ -620,6 +612,12 @@ it("scopes host cards, independent filters and one container stats panel to the 
 	assert.ok(!screen.queryByRole("combobox", { name: envName }));
 	environments = [local, nas];
 
+	page.behavior.setTicks(endpointA, ["use", "edit"]);
+	await checkPaneChrome(page, refresh.closest("header")!, [
+		refresh,
+		await screen.findByRole("button", { name: "Open Portainer settings" }),
+	]);
+
 	// Switch inherited endpoints without losing focus when the dashboard remounts.
 	page.render(<StandalonePortainerPane />);
 	const endpointName = "Portainer endpoint";
@@ -627,6 +625,12 @@ it("scopes host cards, independent filters and one container stats panel to the 
 	await page.user.click(endpointTrigger);
 	await page.user.click(await page.screen.findByRole("option", { name: "Lab Portainer" }));
 	await page.screen.findByText("portainer.lan:9443");
+	const paneRefresh = screen.getByRole("button", { name: "Refresh" });
+	await checkPaneChrome(page, paneRefresh.closest("header")!, [
+		screen.getByRole("button", { name: "Send to Agent" }),
+		paneRefresh,
+		screen.getByRole("button", { name: "Open Portainer settings" }),
+	]);
 	const readPreview = async () => {
 		const send = () => screen.getByRole<HTMLButtonElement>("button", { name: "Send to Agent" });
 		await waitFor(() => assert.equal(send().disabled, false));
@@ -705,18 +709,20 @@ it("scopes host cards, independent filters and one container stats panel to the 
 	page.behavior.setTicks(endpointA, []);
 	await page.screen.findByText("No Portainer endpoint applies to this session.");
 	assert.ok(!screen.queryByRole("dialog", { name: "Send to Agent" }), "losing Use dismisses the card preview");
+	assert.ok(!document.querySelector("[data-portainer-pane=empty] header")?.textContent?.trim());
 	assert.ok(!screen.queryByRole("button", { name: /^Send to Agent/ }));
 	assert.deepEqual(page.errors, []);
 });
 
 it("renders editable EndpointSettings with Edit tick, surfaces refusals, and falls back to read-only with Use alone", async (t) => {
 	const summaryCell = standInValue(SAMPLE_SUMMARY);
-	const configCell = standInValue(SAMPLE_CONFIG);
+	const configCell = standInValue({ ...SAMPLE_CONFIG, connectionStamp: null as string | null });
 	let stagedKeys = 0;
 	let lastConnectionKeyHandle: string | undefined;
 
 	const page = await fixturePage(
 		{
+			as: { person: ids.person("connection-editor"), name: "Fixture editor", owner: true },
 			tree: {
 				workspace: pi,
 				kind: ids.kind("pi.things.pi"),
@@ -761,6 +767,7 @@ it("renders editable EndpointSettings with Edit tick, surfaces refusals, and fal
 					},
 				},
 				standIn(EndpointKind, ({ self }) => ({
+					connectionStamp: () => constant(null),
 					summary: () => summaryCell.watch(self),
 					config: () => configCell.watch(self),
 					overview: async () => makeOverview(1),
@@ -813,8 +820,8 @@ it("renders editable EndpointSettings with Edit tick, surfaces refusals, and fal
 						checkedAt: Date.now(),
 						latencyMs: 13,
 						portainerVersion: "2.27.6",
-						environmentCount: 2,
-						onlineEnvironmentCount: 2,
+						environmentCount: 0,
+						onlineEnvironmentCount: 0,
 						stackCount: 1,
 						containerCount: 3,
 						error: null,
@@ -831,8 +838,8 @@ it("renders editable EndpointSettings with Edit tick, surfaces refusals, and fal
 
 	page.render(
 		<div>
-			<ThingPart part="Status" thing={endpointA} workspace={pi} />
-			<ThingPart part="Settings" thing={endpointA} workspace={pi} />
+			<ThingPart part="Status" thing={endpointA} workspace={page.pi} />
+			<ThingPart part="Settings" thing={endpointA} workspace={page.pi} />
 		</div>,
 	);
 
@@ -841,13 +848,8 @@ it("renders editable EndpointSettings with Edit tick, surfaces refusals, and fal
 		assert.equal(document.querySelector("[data-portainer-key-hint]")?.textContent, "ptr_••••9988");
 	});
 
-	await page.user.click(document.querySelector<HTMLButtonElement>("[data-portainer-test-connection] button")!);
-	await waitFor(() => {
-		assert.match(
-			document.querySelector('[data-portainer-settings-notice="ok"]')?.textContent ?? "",
-			/Portainer 2\.27\.6/,
-		);
-	});
+	assert.equal(page.screen.queryByRole("button", { name: "Test connection" }), null);
+	assert.equal(page.screen.queryByRole("checkbox", { name: /certificate|self-signed/i }), null);
 
 	const { screen, user } = page;
 	const urlField = screen.getByRole<HTMLInputElement>("textbox", { name: "Host or API URL" });
@@ -870,11 +872,14 @@ it("renders editable EndpointSettings with Edit tick, surfaces refusals, and fal
 
 	fireEvent.change(urlField, { target: { value: "portainer.lan" } });
 	assert.ok(screen.getByText(SAMPLE_CONFIG.baseUrl));
-	await user.click(screen.getByRole("checkbox", { name: "Allow self-signed TLS" }));
 	urlField.focus();
 	await user.keyboard("{Enter}");
 	await screen.findByText("Connection settings saved.");
-	assert.equal(configCell.value.allowInsecureTls, true);
+	assert.equal(configCell.value.allowInsecureTls, SAMPLE_CONFIG.allowInsecureTls);
+	assert.equal(
+		"allowInsecureTls" in (page.log.calls.findLast(({ method }) => method === "setConnection")?.args as object),
+		false,
+	);
 	assert.equal(configCell.value.keyHint, SAMPLE_CONFIG.keyHint);
 	assert.equal(lastConnectionKeyHandle, undefined);
 	assert.equal(stagedKeys, 0);
@@ -903,17 +908,165 @@ it("renders editable EndpointSettings with Edit tick, surfaces refusals, and fal
 	await waitFor(() => {
 		assert.equal(document.querySelector('[data-portainer-settings="readonly"]') !== null, true);
 		assert.equal(document.querySelector('[data-portainer-input="settings-secret"]') === null, true);
-		assert.equal(document.querySelector("[data-portainer-test-connection]") === null, true);
+		assert.equal(screen.queryByRole("button", { name: "Connection preferences" }), null);
 	});
+	page.behavior.setTicks(endpointA, ["use", "edit"]);
+	const connection = await screen.findByRole<HTMLButtonElement>("button", { name: "Connection preferences" });
+	await waitFor(() => assert.equal(connection.disabled, false));
+	await user.click(connection);
+	await waitFor(() => assert.ok(location.search.includes("/connection/")));
+	page.render(<PreferencesProbe />);
+	const check = await screen.findByRole("checkbox", { name: "Skip certificate verification" });
+	assert.ok(screen.getByText("Use only on trusted local networks."));
+	assert.equal(screen.getAllByText("Changes apply to everyone using this saved connection.").length, 1);
+	assert.ok(screen.getByText(SAMPLE_CONFIG.baseUrl));
+	assert.equal(page.log.calls.filter(({ method }) => method === "testConnection").length, 0);
+	check.focus();
+	await page.behavior.setViewport(DESKTOP, "dark");
+	assert.equal(document.activeElement === check, true);
+	await user.keyboard(" ");
+	await waitFor(() => assert.equal(check.getAttribute("aria-checked"), String(!SAMPLE_CONFIG.allowInsecureTls)));
+	const testSaved = async () => user.click(await screen.findByRole("button", { name: "Test connection" }));
+	await testSaved();
+	await screen.findByText(/Portainer 2\.27\.6/);
+	assert.ok(screen.getByText(/key works, but Portainer returned no Docker environments/));
+	configCell.set({
+		...configCell.value,
+		baseUrl: "http://saved.lan/api",
+		connectionStamp: "11111111-2222-4333-8444-555555555555",
+	});
+	await screen.findByText("HTTP sends credentials without encryption.");
+	assert.equal(screen.queryByRole("checkbox", { name: "Skip certificate verification" }), null);
+	assert.equal(screen.queryByText(/Portainer 2\.27\.6/), null);
+	await testSaved();
+	await screen.findByText(/Portainer 2\.27\.6/);
+	const tested = page.log.calls.filter(({ method }) => method === "testConnection");
+	assert.deepEqual(
+		tested.map((call) => call.args),
+		[
+			{ match: { scope: page.pi, stamp: null } },
+			{ match: { scope: page.pi, stamp: "11111111-2222-4333-8444-555555555555" } },
+		],
+	);
 	assert.deepEqual(page.errors, []);
 });
 
-it("validates Endpoint Make fields, tests the staged key, and wires Your preferences -> Portainer", async (t) => {
-	const lanHelp =
-		"Before saving, Portainer can only test public hosts. Choose Save anyway, then use Test connection in Settings.";
+it(
+	"binds inherited Connections to their home and discards a late probe on target switch",
+	{ timeout: 35_000 },
+	async (t) => {
+		const late = Promise.withResolvers<void>();
+		const stamp = "aaaaaaaa-1111-4111-8111-111111111111";
+		const noChange = async () => assert.fail("Browsing preferences must not write");
+		const page = await fixturePage(
+			{
+				as: { person: ids.person("owner"), name: "Fixture owner", owner: true },
+				tree: {
+					workspace: pi,
+					kind: ids.kind("pi.things.pi"),
+					name: "Fixture root",
+					things: [
+						{ thing: endpointA, kind: EndpointKind.name, name: "Inherited endpoint", ticks: ["use", "edit"] },
+					],
+					children: [
+						{
+							workspace: testSession,
+							kind: ids.kind("pi.sessions.session"),
+							name: "Fixture session",
+							things: [
+								{ thing: endpointB, kind: EndpointKind.name, name: "Local endpoint", ticks: ["use", "edit"] },
+							],
+						},
+					],
+				},
+				serve: [
+					standIn(EndpointKind, ({ thing }) => ({
+						connectionStamp: () => constant(stamp),
+						summary: () => constant(SAMPLE_SUMMARY),
+						config: () =>
+							constant({
+								...SAMPLE_CONFIG,
+								baseUrl: thing === endpointA ? "https://inherited.example.test/api" : "http://saved.lan/api",
+								connectionStamp: stamp,
+							}),
+						overview: noChange,
+						workflow: noChange,
+						request: noChange,
+						setConnection: noChange,
+						setApiKey: noChange,
+						clearApiKey: noChange,
+						setSafety: noChange,
+						testConnection: async ({ match }) => {
+							assert.deepEqual(match, { scope: testSession, stamp });
+							if (thing === endpointA) await late.promise;
+							return {
+								ok: false,
+								checkedAt: Date.now(),
+								latencyMs: 1,
+								portainerVersion: null,
+								environmentCount: 0,
+								onlineEnvironmentCount: 0,
+								stackCount: 0,
+								containerCount: 0,
+								error: thing === endpointA ? "Late inherited reply" : "Local endpoint refused the fixture key",
+							};
+						},
+					})),
+				],
+				builtIns: [...BUILT_INS],
+				facets: [{ name: "rcarmo.portainer", facet: portainerWeb }],
+				address: `/w/${pi}/${testSession}?modal=pi.chrome.me/portainer`,
+			},
+			context,
+		);
+		t.after(async () => {
+			late.resolve();
+			await page.close(context);
+		});
+		page.render(<PreferencesProbe />);
+		const { screen, user } = page;
+		const picker = await screen.findByRole("combobox", { name: "Connections" });
+		const pick = async (label: RegExp) => {
+			await user.click(picker);
+			await user.click(await screen.findByRole("option", { name: label }));
+		};
+		const calls = () => page.log.calls.filter(({ method }) => method === "testConnection");
+		assert.equal(screen.queryByRole("button", { name: "Test connection" }), null);
+		await pick(/^Inherited endpoint · Fixture root$/);
+		await screen.findByText("https://inherited.example.test/api");
+		assert.equal(screen.getAllByText("Changes apply to everyone using this saved connection.").length, 1);
+		assert.deepEqual(calls(), []);
+		const probe = async () => user.click(await screen.findByRole("button", { name: "Test connection" }));
+		await probe();
+		await waitFor(() => assert.equal(calls().length, 1));
+		assert.deepEqual(calls()[0]?.params, { workspace: pi, thing: endpointA });
+		await pick(/Local endpoint/);
+		await screen.findByText("HTTP sends credentials without encryption.");
+		late.resolve();
+		assert.equal(calls().length, 1, "switching did not probe the other target");
+		await probe();
+		await screen.findByText(/Local endpoint refused the fixture key/);
+		assert.deepEqual(calls()[1]?.params, { workspace: testSession, thing: endpointB });
+		assert.equal(screen.queryByText(/Late inherited reply/), null);
+		page.behavior.setTicks(endpointB, []);
+		await screen.findByText(/This saved connection is unavailable here/);
+		assert.equal(screen.queryByRole("button", { name: "Test connection" }), null);
+		assert.equal(screen.queryByText("https://inherited.example.test/api"), null);
+		await pick(/^Inherited endpoint · Fixture root$/);
+		await screen.findByRole("checkbox", { name: "Skip certificate verification" });
+		page.behavior.setTicks(endpointA, ["use"]);
+		await screen.findByText(/Edit access in the connection’s home workspace is required/);
+		assert.equal(screen.queryByRole("button", { name: "Test connection" }), null);
+		assert.equal(calls().length, 2);
+		assert.deepEqual(page.errors, []);
+	},
+);
+
+it("validates Endpoint Make fields, stages the key without a probe, and wires Your preferences -> Portainer", async (t) => {
 	let latestMakeState: MakeState<PortainerEndpointInput> | undefined;
-	const firstProbe = Promise.withResolvers<void>();
-	const testTlsChoices: boolean[] = [];
+	const firstStage = Promise.withResolvers<void>();
+	let stages = 0;
+	let drops = 0;
 
 	const page = await fixturePage(
 		{
@@ -946,27 +1099,16 @@ it("validates Endpoint Make fields, tests the staged key, and wires Your prefere
 						host.serve(
 							PortainerDraft,
 							() => ({
-								stageKey: async () => ({
-									keyHandle: "abcdef0123456789abcdef0123456789",
-									keyHint: "ptr_••••1234",
-								}),
-								dropKey: async () => ({ dropped: true }),
-								testDraft: async ({ baseUrl, allowInsecureTls }) => {
-									const ok = baseUrl !== SAMPLE_CONFIG.baseUrl;
-									testTlsChoices.push(allowInsecureTls ?? false);
-									if (!ok) await firstProbe.promise;
-									return {
-										ok,
-										checkedAt: Date.now(),
-										latencyMs: 7,
-										portainerVersion: ok ? "2.27.6" : null,
-										environmentCount: 0,
-										onlineEnvironmentCount: 0,
-										stackCount: ok ? 1 : 0,
-										containerCount: ok ? 3 : 0,
-										error: ok ? null : lanHelp,
-									};
+								stageKey: async () => {
+									stages++;
+									await firstStage.promise;
+									return { keyHandle: "abcdef0123456789abcdef0123456789", keyHint: "ptr_••••1234" };
 								},
+								dropKey: async () => {
+									drops++;
+									return { dropped: true };
+								},
+								testDraft: async () => assert.fail("New must not probe"),
 							}),
 							{ admit: () => constant(allow({})) },
 						);
@@ -979,7 +1121,10 @@ it("validates Endpoint Make fields, tests the staged key, and wires Your prefere
 		},
 		context,
 	);
-	t.after(() => page.close(context));
+	t.after(async () => {
+		firstStage.resolve();
+		await page.close(context);
+	});
 
 	page.render(
 		<PortainerEndpointMake
@@ -999,7 +1144,7 @@ it("validates Endpoint Make fields, tests the staged key, and wires Your prefere
 	const { screen, user } = page;
 	const urlField = screen.getByRole<HTMLInputElement>("textbox", { name: "Host or API URL" });
 	const secretField = screen.getByLabelText<HTMLInputElement>("API key");
-	const test = screen.getByRole<HTMLButtonElement>("button", { name: "Test connection" });
+	const test = screen.getByRole<HTMLButtonElement>("button", { name: "Stage API key" });
 	const missingLine = () => (latestMakeState?.kind === "missing" ? latestMakeState.line : undefined);
 	const fixtureKey = "ptr_fixture_make_1234";
 	assert.equal(urlField.autocomplete, "off");
@@ -1009,7 +1154,7 @@ it("validates Endpoint Make fields, tests the staged key, and wires Your prefere
 
 	fireEvent.change(urlField, { target: { value: "portainer.lan" } });
 	assert.ok(screen.getByText(SAMPLE_CONFIG.baseUrl));
-	await waitFor(() => assert.equal(missingLine(), "Enter the Portainer API key, then test the connection."));
+	await waitFor(() => assert.equal(missingLine(), "Enter the Portainer API key, then stage it."));
 	assert.equal(test.disabled, true);
 
 	fireEvent.change(secretField, { target: { value: fixtureKey } });
@@ -1017,51 +1162,43 @@ it("validates Endpoint Make fields, tests the staged key, and wires Your prefere
 	await waitFor(() => assert.equal(missingLine(), "Enter a Portainer host or API URL."));
 	assert.equal(test.disabled, true);
 	assert.ok(!screen.queryByText(SAMPLE_CONFIG.baseUrl));
-	assert.deepEqual(testTlsChoices, []);
+	assert.equal(stages, 0);
+	assert.equal(screen.queryByRole("button", { name: "Test connection" }), null);
+	assert.equal(screen.queryByRole("checkbox", { name: /certificate|self-signed/i }), null);
 
 	fireEvent.change(urlField, { target: { value: "portainer.lan" } });
 	try {
 		await user.click(test);
-		await screen.findByRole("button", { name: "Testing…" });
+		await waitFor(() => assert.equal(latestMakeState?.kind, "waiting"));
 		assert.equal(urlField.disabled, true);
 		assert.equal(secretField.disabled, true);
-		await waitFor(() => assert.equal(latestMakeState?.kind, "waiting"));
 	} finally {
-		firstProbe.resolve();
+		firstStage.resolve();
 	}
-	await screen.findByText(`Connection test failed — ${lanHelp}`);
-	await waitFor(() => assert.equal(latestMakeState?.kind, "missing"));
-	await user.click(screen.getByRole("button", { name: "Save anyway" }));
-	await waitFor(() => {
-		assert.equal(latestMakeState?.kind, "ready");
-		if (latestMakeState?.kind === "ready") {
-			const { input } = latestMakeState;
-			assert.equal(input.baseUrl, "https://portainer.lan:9443/api");
-			assert.equal(input.allowInsecureTls, false);
-			assert.equal(input.readOnly, true);
-			assert.equal(input.allowDestructive, false);
-			assert.equal(input.keyHandle, "abcdef0123456789abcdef0123456789");
-			assert.equal(JSON.stringify(input).includes(fixtureKey), false);
-		}
-	});
-
-	// Changes invalidate Save anyway. A LAN draft still refuses, even with self-signed TLS enabled.
-	await user.click(screen.getByRole("checkbox", { name: "Allow self-signed TLS" }));
-	await waitFor(() => assert.equal(latestMakeState?.kind, "missing"));
-	assert.ok(!screen.queryByText(/Connection test failed/));
+	const assertStaged = async (baseUrl: string) => {
+		await waitFor(() => assert.equal(latestMakeState?.kind, "ready"));
+		if (latestMakeState?.kind !== "ready") assert.fail();
+		const { input } = latestMakeState;
+		assert.equal(input.baseUrl, baseUrl);
+		assert.equal(input.keyHandle, "abcdef0123456789abcdef0123456789");
+		assert.equal("allowInsecureTls" in input, false);
+		assert.equal(input.readOnly, true);
+		assert.equal(input.allowDestructive, false);
+		assert.equal(JSON.stringify(input).includes(fixtureKey), false);
+		assert.equal(secretField.value, "");
+	};
+	await assertStaged(SAMPLE_CONFIG.baseUrl);
+	fireEvent.change(urlField, { target: { value: "http://portainer.lan:9000/api" } });
+	await waitFor(() => assert.equal(drops, 1));
+	assert.equal(latestMakeState?.kind, "missing");
+	fireEvent.change(secretField, { target: { value: fixtureKey } });
 	await user.click(test);
-	await screen.findByText(`Connection test failed — ${lanHelp}`);
-	await waitFor(() => assert.equal(latestMakeState?.kind, "missing"));
-
-	// The stand-in accepts the ordinary public-host draft.
-	fireEvent.change(urlField, { target: { value: "portainer.example.net" } });
-	await user.click(test);
-	await screen.findByText(/Connected .*Portainer 2\.27\.6/);
-	assert.ok(screen.getByText(/key works, but Portainer returned no Docker environments/));
-	await waitFor(() => assert.ok(latestMakeState?.kind === "ready" && latestMakeState.input.allowInsecureTls === true));
-	assert.deepEqual(testTlsChoices, [false, true, true]);
+	await assertStaged("http://portainer.lan:9000/api");
+	assert.equal(stages, 2);
+	assert.equal(page.log.calls.filter(({ method }) => method === "testDraft").length, 0);
 
 	page.render(<PreferencesProbe />);
+	await waitFor(() => assert.equal(drops, 2));
 	await waitFor(() => {
 		assert.equal(document.querySelector("[data-portainer-preferences]") !== null, true);
 		assert.equal(document.querySelector("[data-portainer-opens]")?.getAttribute("data-portainer-opens"), "menu");
@@ -1123,155 +1260,6 @@ it("validates Endpoint Make fields, tests the staged key, and wires Your prefere
 	assert.deepEqual(page.errors, []);
 });
 
-it("reviews a container only after explicit transport confirmation, with live source Edit access", async (t) => {
-	const container = "a".repeat(64);
-	const workload = "11111111-2222-3333-4444-555555555555";
-	const key = "b".repeat(32);
-	let latest: MakeState<Static<typeof MachineMakeInput>> | undefined;
-	const stateKind = () => latest?.kind;
-	let reviewed = Promise.withResolvers<void>();
-	let requests = 0;
-	const page = await fixturePage(
-		{
-			tree: {
-				workspace: pi,
-				kind: ids.kind("pi.things.pi"),
-				name: "Root",
-				things: [
-					{ thing: endpointA, kind: EndpointKind.name, name: "Editable Portainer", ticks: ["use", "edit"] },
-					{ thing: endpointB, kind: EndpointKind.name, name: "Use only Portainer", ticks: ["use"] },
-				],
-			},
-			serve: [
-				{
-					serve(host) {
-						host.serve(
-							MachineDraft,
-							() => ({
-								review: async (target) => {
-									assert.deepEqual(target, {
-										source: endpointA,
-										environment: 3,
-										container,
-										verifiedHttp1: true,
-									});
-									requests++;
-									await reviewed.promise;
-									return {
-										review: key,
-										instance: "fixture-portainer",
-										engine: "fixture-engine",
-										workload,
-										image: `sha256:${"c".repeat(64)}`,
-										user: "1000:1000",
-									};
-								},
-							}),
-							{ admit: () => constant(allow({})) },
-						);
-					},
-				},
-			],
-			builtIns: [...BUILT_INS],
-			facets: [{ name: "rcarmo.portainer", facet: portainerWeb }],
-		},
-		context,
-	);
-	t.after(() => page.close(context));
-	t.after(() => reviewed.resolve());
-	page.render(
-		<ContainerMachineMake
-			blocked={false}
-			onState={(state) => {
-				latest = state;
-			}}
-			workspace={pi}
-		/>,
-	);
-	const { screen, user } = page;
-	const picker = await screen.findByRole("combobox", { name: "Source Portainer endpoint" });
-	await user.click(picker);
-	assert.equal(screen.queryByRole("option", { name: "Use only Portainer" }), null);
-	await user.click(await screen.findByRole("option", { name: "Editable Portainer" }));
-	const input = screen.getByRole<HTMLInputElement>("textbox", { name: "Full Docker container ID" });
-	fireEvent.change(screen.getByRole("textbox", { name: "Docker environment ID" }), { target: { value: "3" } });
-	fireEvent.change(input, { target: { value: container } });
-	const review = screen.getByRole<HTMLButtonElement>("button", { name: "Review container" });
-	assert.equal(review.disabled, true);
-	assert.equal(
-		page.log.calls.some((call) => call.contract === MachineDraft.name && call.method === "review"),
-		false,
-	);
-	await user.click(screen.getByRole("checkbox", { name: /verified that.*Portainer.*HTTP\/1\.1 only/ }));
-	await waitFor(() => assert.equal(review.disabled, false));
-	input.focus();
-	for (const [viewport, scheme] of [
-		[DESKTOP, "dark"],
-		[PHONE, "light"],
-		[PHONE, "dark"],
-	] as const) {
-		await page.behavior.setViewport(viewport, scheme);
-		assert.ok(matchMedia(`(prefers-color-scheme: ${scheme})`).matches);
-		assert.ok(document.activeElement === input);
-		assert.equal(input.value, container);
-		assert.equal(review.disabled, false);
-	}
-	await user.click(review);
-	await waitFor(() => assert.equal(stateKind(), "waiting"));
-	reviewed.resolve();
-	await screen.findByText(`Execution account 1000:1000 · Workload ${workload}`);
-	await waitFor(() =>
-		assert.equal(JSON.stringify(latest?.kind === "ready" ? latest.input : null), JSON.stringify({ review: key })),
-	);
-	assert.ok(document.documentElement.scrollWidth <= window.innerWidth);
-	await page.behavior.setViewport(DESKTOP, "light");
-	assert.ok(matchMedia("(prefers-color-scheme: light)").matches);
-	assert.equal(input.value, container);
-	assert.equal(stateKind(), "ready");
-	const confirmed = () =>
-		screen.getByRole<HTMLInputElement>("checkbox", { name: /verified that.*Portainer.*HTTP\/1\.1 only/ });
-	const environment = screen.getByRole<HTMLInputElement>("textbox", { name: "Docker environment ID" });
-	fireEvent.change(environment, { target: { value: "4" } });
-	assert.equal(confirmed().getAttribute("aria-checked"), "false");
-	assert.equal(review.disabled, true);
-	fireEvent.change(environment, { target: { value: "3" } });
-	await user.click(confirmed());
-	page.behavior.setTicks(endpointB, ["use", "edit"]);
-	await user.click(picker);
-	await user.click(await screen.findByRole("option", { name: "Use only Portainer" }));
-	assert.equal(confirmed().getAttribute("aria-checked"), "false");
-	assert.equal(review.disabled, true);
-	await user.click(picker);
-	await user.click(await screen.findByRole("option", { name: "Editable Portainer" }));
-	await user.click(confirmed());
-	reviewed = Promise.withResolvers<void>();
-	await user.click(review);
-	await waitFor(() => assert.equal(requests, 2));
-	page.behavior.setTicks(endpointA, ["use"]);
-	await waitFor(() => assert.equal(picker.textContent, "Source Portainer endpoint"));
-	reviewed.resolve();
-	await waitFor(() => assert.equal(stateKind(), "missing"));
-	assert.equal(screen.queryByText(`Execution account 1000:1000 · Workload ${workload}`), null);
-	assert.equal(review.disabled, true);
-	page.behavior.setTicks(endpointA, ["use", "edit"]);
-	await waitFor(() => assert.equal(picker.textContent, "Editable Portainer"));
-	assert.equal(confirmed().getAttribute("aria-checked"), "false");
-	assert.equal(review.disabled, true);
-	assert.equal(stateKind(), "missing", "a late reply cannot supply a review after Edit returns");
-	await user.click(confirmed());
-	assert.equal(stateKind(), "missing", "re-confirmation also needs a fresh review");
-	await user.click(review);
-	await waitFor(() => assert.equal(stateKind(), "ready"));
-	assert.equal(requests, 3);
-	page.behavior.setTicks(endpointA, ["use"]);
-	await waitFor(() => assert.equal(stateKind(), "missing"));
-	page.behavior.setTicks(endpointA, ["use", "edit"]);
-	await waitFor(() => assert.equal(picker.textContent, "Editable Portainer"));
-	assert.equal(stateKind(), "missing", "the completed review was discarded on loss of Edit");
-	assert.equal(confirmed().getAttribute("aria-checked"), "false");
-	assert.deepEqual(page.errors, []);
-});
-
 it("stores personal Portainer pins and disclosures per endpoint and Docker environment", async (t) => {
 	const summary = { ...SAMPLE_SUMMARY, readOnly: true, baseUrlHost: "redacted.example" };
 	const environments = Array.from({ length: 8 }, (_, i) => ({
@@ -1304,6 +1292,7 @@ it("stores personal Portainer pins and disclosures per endpoint and Docker envir
 			},
 			serve: [
 				standIn(EndpointKind, () => ({
+					connectionStamp: () => constant(null),
 					summary: () => constant(summary),
 					config: () => constant(SAMPLE_CONFIG),
 					workflow: unexpected,
@@ -1496,5 +1485,94 @@ it("stores personal Portainer pins and disclosures per endpoint and Docker envir
 		page.log.calls.filter(({ contract, method }) => contract === EndpointKind.contract.name && method !== "overview"),
 		[],
 	);
+	assert.deepEqual(page.errors, []);
+});
+
+it("reloads dashboard inventory for each connection change and clears stale data on failure", async (t) => {
+	const current = standInValue<PortainerEndpointSummary>(SAMPLE_SUMMARY);
+	const stamp = standInValue<string | null>(null);
+	let reply = Promise.withResolvers<boolean>();
+	let requests = 0;
+	const page = await fixturePage(
+		{
+			tree: {
+				workspace: pi,
+				kind: ids.kind("pi.things.pi"),
+				name: "Fixture",
+				things: [{ thing: endpointA, kind: EndpointKind.name, name: "Lab Portainer", ticks: ["use"] }],
+			},
+			serve: [
+				standIn(EndpointKind, ({ self }) => ({
+					connectionStamp: () => stamp.watch(self),
+					summary: () => current.watch(self),
+					config: () => constant(SAMPLE_CONFIG),
+					overview: async () => {
+						const summary = current.value;
+						requests++;
+						if (!(await reply.promise)) throw invalid("args", "Fixture inventory unavailable");
+						return { ...makeOverview(), summary };
+					},
+					workflow: async () => assert.fail("dashboard unexpectedly runs a workflow"),
+					request: async () => assert.fail("dashboard unexpectedly runs a raw request"),
+					setConnection: async () => assert.fail("dashboard unexpectedly edits a connection"),
+					setApiKey: async () => assert.fail("dashboard unexpectedly sets a key"),
+					clearApiKey: async () => assert.fail("dashboard unexpectedly clears a key"),
+					setSafety: async () => assert.fail("dashboard unexpectedly edits safety"),
+					testConnection: async () => assert.fail("dashboard unexpectedly tests a connection"),
+				})),
+			],
+			builtIns: [...BUILT_INS],
+			facets: [{ name: "rcarmo.portainer", facet: portainerWeb }],
+			address: `/w/${pi}/t/${endpointA}?view=${EndpointView}`,
+		},
+		context,
+	);
+	t.after(async () => {
+		reply.resolve(false);
+		await page.close(context);
+	});
+	page.render(<Page />);
+	const { screen, user } = page;
+	const hasSample = () => Boolean(screen.queryByText("gitea-web", { selector: "[data-portainer-container] strong" }));
+	const status = () =>
+		document.querySelector("[data-portainer-dashboard-summary] [data-state]")?.getAttribute("data-state");
+	await waitFor(() => assert.equal(requests, 1));
+	assert.equal(hasSample(), false, "a connected saved summary is not a fresh read");
+	assert.notEqual(status(), "connected");
+	reply.resolve(false);
+	await screen.findByText("Refresh failed");
+	assert.equal(hasSample(), false);
+	assert.equal(status(), "error", "a failed fresh mount must not show connected");
+	reply = Promise.withResolvers<boolean>();
+	await user.click(screen.getByRole("button", { name: "Refresh" }));
+	await waitFor(() => assert.equal(requests, 2));
+	reply.resolve(true);
+	await waitFor(() => assert.equal(hasSample(), true));
+	current.set({ ...current.value, status: { ...current.value.status, state: "error" } });
+	await waitFor(() => assert.equal(status(), "error"));
+	assert.equal(hasSample(), true, "same-connection health errors mark but retain the previous sample");
+	assert.equal(requests, 2, "a health change alone does not reload the dashboard");
+	current.set({ ...current.value, status: SAMPLE_SUMMARY.status });
+	await waitFor(() => assert.equal(status(), "connected"));
+	const changes: ReadonlyArray<Partial<PortainerEndpointSummary> & { stamp?: string }> = [
+		{ keyHint: "ptr_••••1234" },
+		{ allowInsecureTls: true },
+		{ baseUrlHost: "other-portainer.example" },
+		{ stamp: "4cf9c336-33fd-4507-be88-d7ad9cc5ffe0" },
+	];
+	for (const [index, change] of changes.entries()) {
+		reply = Promise.withResolvers<boolean>();
+		const { stamp: nextStamp, ...summary } = change;
+		if (nextStamp !== undefined) stamp.set(nextStamp);
+		else current.set({ ...current.value, ...summary });
+		await waitFor(() => assert.equal(requests, index + 3));
+		assert.equal(hasSample(), false, `connection change clears cards before the read: ${JSON.stringify(change)}`);
+		assert.notEqual(status(), "connected");
+		reply.resolve(index !== changes.length - 1);
+		if (index !== changes.length - 1) await waitFor(() => assert.equal(hasSample(), true));
+	}
+	await screen.findByText("Refresh failed");
+	assert.equal(hasSample(), false);
+	assert.equal(status(), "error");
 	assert.deepEqual(page.errors, []);
 });

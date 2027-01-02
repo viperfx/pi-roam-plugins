@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import http from "node:http";
 import https from "node:https";
 import type { AddressInfo } from "node:net";
@@ -671,6 +671,28 @@ it("does not escalate a curated QEMU restart to a hard stop without destructive 
 	assert.deepEqual(writes, ["/proxy/api2/json/nodes/pve1/qemu/117/status/shutdown"]);
 });
 
+it("builds the production Proxmox web facet with both console dependencies", async () => {
+	const isolated = await mkdtemp(join(tmpdir(), "proxmox-web-build-"));
+	try {
+		const plugin = await stagePlugin(isolated, "proxmox", ["@xterm/xterm", "@xterm/addon-fit"]);
+		const server = await testServer({ plugins: [isolated] }, context);
+		try {
+			// Force `apply` to run the production web bundler instead of relying on the component-test bundle.
+			await appendFile(join(plugin, "web.tsx"), "\n// Test web rebuild.\n");
+			const applied = await server.apply(context);
+			const web = applied.steps.find((step) => step.name === "web")?.hosts[0];
+			assert.deepEqual(server.errors, []);
+			assert.ok(!applied.stopped);
+			assert.ok(web?.kind === "reloaded");
+			assert.deepEqual(web.report.failed, []);
+		} finally {
+			await server.close(context);
+		}
+	} finally {
+		await rm(isolated, { recursive: true, force: true });
+	}
+});
+
 it("enforces Use vs Edit RBAC ticks, pi.secrets custody, and destination-change protection on ClusterKind", async () => {
 	const SECRET = "99998888-7777-6666-5555-444433332211";
 	const mockPve = await startLocalMockPveServer(`PVEAPIToken=root@pam!piroam=${SECRET}`);
@@ -798,6 +820,21 @@ it("enforces Use vs Edit RBAC ticks, pi.secrets custody, and destination-change 
 					assert.equal(updatedCfg.allowInsecureTls, true);
 					assert.equal(updatedCfg.tokenConfigured, true);
 
+					const beforeProbe = await until(
+						ref.config!,
+						(c) => c.tokenConfigured && c.connectionStamp !== undefined,
+						within("connection stamp", ctx),
+					);
+					const match = { scope: pi, stamp: beforeProbe.connectionStamp! };
+					assert.equal(beforeProbe.baseUrl.startsWith("http://"), true);
+					const tested = await ref.testConnection!({ match }, ctx);
+					assert.equal(tested.ok, true, "ordinary saved HTTP still works");
+					await assert.rejects(
+						ref.testConnection!({ match: { ...match, scope: "missing-workspace" as typeof pi } }, ctx),
+						/no longer available/,
+					);
+					await assert.rejects(ref.setConnection!({ match, allowInsecureTls: true }, ctx), /changed/);
+
 					// Revoking the token aborts an in-flight overview instead of
 					// letting the snapshot credential run to completion.
 					const held = mockPve.holdNextRead();
@@ -814,6 +851,57 @@ it("enforces Use vs Edit RBAC ticks, pi.secrets custody, and destination-change 
 					assert.equal(await held.closedWithoutReply(), true);
 					assert.equal(cleared.tokenConfigured, false);
 					assert.equal(cleared.tokenHint, null);
+
+					const switched = await ref.setConnection!(
+						{ baseUrl: "https://fixture.invalid:8006/api2/json", allowInsecureTls: true },
+						ctx,
+					);
+					assert.equal(
+						switched.allowInsecureTls,
+						false,
+						"old requests cannot carry the exception to a new destination",
+					);
+					await assert.rejects(ref.setConnection!({ match, allowInsecureTls: true }, ctx), /changed/);
+					const saved = await until(
+						ref.config!,
+						(c) => c.baseUrl === switched.baseUrl && c.connectionStamp !== undefined,
+						within("saved HTTPS", ctx),
+					);
+					const httpsMatch = { scope: pi, stamp: saved.connectionStamp! };
+					assert.equal(
+						(await ref.setConnection!({ match: httpsMatch, allowInsecureTls: true }, ctx)).allowInsecureTls,
+						true,
+					);
+					const draft = await ctx.get(ProxmoxDraft, {});
+					try {
+						const replacement = await draft.stageToken({ tokenId: staged.tokenId, secret: SECRET }, ctx);
+						assert.equal(
+							(await ref.setToken!({ tokenHandle: replacement.tokenHandle }, ctx)).allowInsecureTls,
+							true,
+						);
+						assert.equal(
+							(await ref.setConnection!({ baseUrl: "https://fixture.invalid:8006/api2/json/" }, ctx))
+								.allowInsecureTls,
+							true,
+						);
+						await assert.rejects(
+							ref.testConnection!({ match: httpsMatch }, ctx),
+							/changed/,
+							"stale probes refuse before transport",
+						);
+						const fresh = await draft.stageToken({ tokenId: staged.tokenId, secret: SECRET }, ctx);
+						const changedPath = await ref.setConnection!(
+							{
+								baseUrl: "https://fixture.invalid:8006/different/api2/json",
+								tokenHandle: fresh.tokenHandle,
+								allowInsecureTls: true,
+							},
+							ctx,
+						);
+						assert.equal(changedPath.allowInsecureTls, false, "same-origin API paths are distinct destinations");
+					} finally {
+						draft.release();
+					}
 				} finally {
 					ref.release();
 				}

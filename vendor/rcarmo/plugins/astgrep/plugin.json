@@ -1,0 +1,10 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"default": "off",
+	"description": "Structural AST search, rule scanning and dry-run or applied rewrites with ast-grep on the session machine.",
+	"icon": "search",
+	"name": "rcarmo.astgrep",
+	"requires": ["pi.environments", "pi.harness"],
+	"title": "ast-grep code search",
+	"version": "0.1.0"
+}

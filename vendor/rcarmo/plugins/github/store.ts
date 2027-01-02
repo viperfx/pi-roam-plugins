@@ -58,9 +58,12 @@ export class Store {
 		}
 		this.state = {
 			...next,
-			rows: this.cache.filter((row) => row.active >= now - DAY).map((row) => overview(row, now)),
+			rows: this.rowsFor(now, DAY),
 		};
 		for (const listener of this.listeners) listener(this.state);
+	}
+	rowsFor(now: number, duration: number) {
+		return this.cache.filter((row) => row.active >= now - duration).map((row) => overview(row, now, duration));
 	}
 	// Local housekeeping also runs with hourly network checks switched off.
 	private expire(now: number) {

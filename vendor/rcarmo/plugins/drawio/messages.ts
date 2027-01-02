@@ -1,9 +1,27 @@
-import { sendLabels } from "../../shared/send-to-agent/messages.ts";
+import { recipientLabels, sendLabels } from "../../shared/send-to-agent/messages.ts";
 import { drawioPlugin } from "./plugin.ts";
 
 export const messages = drawioPlugin.messages({
 	en: {
 		...sendLabels,
+		...recipientLabels,
+		diagramKind: "Draw.io diagram",
+		tickRead: "View the diagram",
+		tickWrite: "Edit the diagram",
+		pickDiagram: "Pick a Draw.io diagram",
+		noDiagrams: "No Draw.io diagrams here",
+		makeDiagram: "New Draw.io diagram",
+		pickMachine: "Machine",
+		selectMachine: "Choose a machine before opening a file.",
+		filePath: "Diagram file path",
+		openFile: "Open file",
+		shareThing: (id: string) => `Diagram Thing: ${id}`,
+		shareRevision: (revision: string) => `Revision: ${revision}`,
+		shareCounts: (pages: number, nodes: number, edges: number) =>
+			`Pages: ${pages} · Nodes: ${nodes} · Edges: ${edges}`,
+		shareRefused: "The saved diagram changed or is no longer readable. Review the current revision before sending.",
+		thingConflict: "The saved diagram changed. Your edits are still in this tab. Reloading discards them.",
+		reloadThing: "Reload saved diagram",
 		shareFile: (path: string) => `Diagram: ${path}`,
 		sharePage: (page: string) => `Current page: ${page}`,
 		shareDraft: "The diagram has unsaved edits.",
@@ -18,6 +36,7 @@ export const messages = drawioPlugin.messages({
 		noFile: "Open a diagram from Files or use the Draw.io open tool.",
 		wrongFileLink: "Could not identify this file’s workspace and machine. Open the diagram from a Files pane.",
 		readOnly: "Read only",
+		writePaused: "Editing access was removed. Your draft will be available when it returns.",
 		page: "Page",
 		pageNumber: (number: number) => `Page ${number}`,
 		save: "Save",
