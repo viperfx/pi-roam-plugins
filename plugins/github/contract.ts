@@ -5,6 +5,7 @@ import {
 	method,
 	nul,
 	obj,
+	oneOf,
 	opt,
 	Server,
 	Session,
@@ -15,7 +16,24 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { githubPlugin } from "./plugin.ts";
 
-export const DAY = 86_400_000;
+const HOUR = 3_600_000;
+export const DAY = 24 * HOUR;
+export const freshness = {
+	"1h": HOUR,
+	"6h": 6 * HOUR,
+	"12h": 12 * HOUR,
+	"24h": DAY,
+	"3d": 3 * DAY,
+	"7d": 7 * DAY,
+} as const;
+export const DEFAULT_FRESHNESS = "24h";
+export const Freshness = oneOf("1h", "6h", "12h", DEFAULT_FRESHNESS, "3d", "7d");
+export type Freshness = Static<typeof Freshness>;
+export const FreshnessPreference = githubPlugin.preference<Freshness>("freshness", {
+	version: 1,
+	schema: Freshness,
+	default: DEFAULT_FRESHNESS,
+});
 export const LIMIT = 30;
 const hour = int({ min: 0, max: 23 });
 export const SettingsSchema = obj({ repos: arr(str(), { max: LIMIT }), enabled: bool(), start: hour, end: hour });
@@ -58,6 +76,16 @@ export const Tracker = githubPlugin.remote("tracker", {
 	},
 });
 
+// Only panes that request a longer window receive older open titles. These
+// rows are for display. Settings, refresh and share verification use Tracker.
+export const TrackerHistory = githubPlugin.remote("tracker-history", {
+	version: 1,
+	params: { window: oneOf("3d", "7d") },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: { rows: arr(repo, { max: LIMIT }) },
+});
+
 // A live request, not layout state. An old request must not close a tab reopened later.
 export const GithubPaneCloseEvent = obj({});
 export const GithubPaneClose = githubPlugin.remote("pane-close", {
@@ -70,12 +98,12 @@ export const GithubPaneClose = githubPlugin.remote("pane-close", {
 	ticks: { read: { gives: ["requested"] } },
 });
 
-export function recent(rows: readonly Repo[], now: number) {
+export function recent(rows: readonly Repo[], now: number, duration = DAY) {
 	return rows
-		.filter((row) => row.active >= now - DAY)
+		.filter((row) => row.active >= now - duration)
 		.sort((a, b) => b.active - a.active)
 		.map((row) => ({
 			...row,
-			items: row.items.filter((item) => item.updated >= now - DAY).sort((a, b) => b.updated - a.updated),
+			items: row.items.filter((item) => item.updated >= now - duration).sort((a, b) => b.updated - a.updated),
 		}));
 }

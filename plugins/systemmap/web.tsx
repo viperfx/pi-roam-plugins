@@ -5,22 +5,25 @@ import {
 	CodeIcon,
 	DownloadIcon,
 	MonitoringIcon,
+	PageConnection,
 	Recommended,
 	type ThingViewProps,
 	TitleRow,
 	thingPage,
 	useMe,
 	useMessages,
+	useRegistry,
 	useWorkspace,
 } from "@earendil-works/pi-roam/v1/web";
 import { thingMention } from "@earendil-works/pi-roam/v1/web/mentions";
 import { entryRenderer } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cursorColor } from "../../shared/presence-cursor/presence-cursor.tsx";
 import { cards } from "../../shared/system-map/interaction.ts";
 import type { SystemMapFocus, SystemMapSpec } from "../../shared/system-map/schema.ts";
 import { renderSystemMapSvg } from "../../shared/system-map/svg.ts";
-import { type MapCursor, SystemMap } from "../../shared/system-map/system-map.tsx";
+import { type MapCursor, type MapHandle, SystemMap } from "../../shared/system-map/system-map.tsx";
+import { TargetPicker } from "../../shared/target-picker/target-picker.tsx";
 import { MapKind, MapView, type Point, type Viewport } from "./contract.ts";
 import { FeedPanel } from "./feed.web.tsx";
 import { SystemMapIcon } from "./icon.tsx";
@@ -83,6 +86,8 @@ function MapPane({
 }: Pick<Props, "held" | "thing" | "workspace"> & { session: boolean }) {
 	const { t } = useMessages(messages);
 	const { read, edit } = held.can;
+	const connection = useRegistry(PageConnection);
+	const connected = connection === "connected";
 	const { snapshot, here } = held.data;
 	const { spec, revision } = snapshot;
 	const [tab] = useState(() => uuidv7());
@@ -97,6 +102,7 @@ function MapPane({
 	const [following, setFollowing] = useState<string>();
 	const [dismissed, setDismissed] = useState<string>();
 	const cursor = useRef<Point | null>(null);
+	const mapRef = useRef<MapHandle>(null);
 	const viewport = useRef<Viewport | null>(null);
 	const stopFollowing = useCallback(() => setFollowing(undefined), []);
 	const onViewportChange = useCallback((next: Viewport | null) => {
@@ -118,7 +124,7 @@ function MapPane({
 		[liveSpec, paths],
 	);
 	const peers = here
-		.filter((v) => (v.tab !== "guide" || v.revision === revision) && v.tab !== tab)
+		.filter((v) => read && connected && (v.tab !== "guide" || v.revision === revision) && v.tab !== tab)
 		.map((v) => {
 			const identity = callerKeyOf(v.by);
 			return {
@@ -129,12 +135,20 @@ function MapPane({
 				name: v.by.kind === "agent" ? t("agent") : v.name || t("agent"),
 			};
 		});
-	// Exclude our own other tabs and keep one active view per remote participant, matching Canvas.
+	const canFollow = (peer: (typeof peers)[number]) =>
+		Boolean(read && connected && peer.revision === revision && peer.viewport);
+	// Exclude our own other tabs. Keep the chosen tab for a followed peer; never switch tabs on their behalf.
 	const viewersByIdentity = new Map<string, (typeof peers)[number]>();
 	for (const peer of peers) {
 		if (peer.tab === "guide" || (myIdentity !== undefined && peer.identity === myIdentity)) continue;
 		const existing = viewersByIdentity.get(peer.identity);
-		if (!existing || peer.cursor || (!existing.cursor && peer.viewport)) {
+		if (existing && existing.key === following) continue;
+		if (
+			!existing ||
+			peer.key === following ||
+			(canFollow(peer) && !canFollow(existing)) ||
+			(canFollow(peer) === canFollow(existing) && peer.cursor && !existing.cursor)
+		) {
 			viewersByIdentity.set(peer.identity, peer);
 		}
 	}
@@ -166,14 +180,14 @@ function MapPane({
 			}
 		}
 	}
-	const followed = viewers.find((v) => v.identity === following);
-	const gone = followed === undefined;
-	const guidance = peers.findLast((v) => v.tab === "guide");
+	const followed = following === undefined ? undefined : viewers.find((v) => v.key === following && canFollow(v));
+	const followedKey = followed?.key;
+	const guidance = read ? peers.findLast((v) => v.tab === "guide") : undefined;
 	const guideKey = guidance && JSON.stringify(guidance);
 	const guide = dismissed === guideKey ? undefined : guidance;
-	useEffect(() => {
-		if (gone) stopFollowing();
-	}, [gone, stopFollowing]);
+	useLayoutEffect(() => {
+		if (following !== undefined && followedKey === undefined) stopFollowing();
+	}, [following, followedKey, stopFollowing]);
 	useEffect(() => {
 		if (dismissed !== guideKey) setDismissed(undefined);
 	}, [dismissed, guideKey]);
@@ -185,6 +199,20 @@ function MapPane({
 	const highlights = guide?.highlights ?? [];
 	const callouts = guide?.callouts ?? [];
 	const selection = { revision, focus, point, highlights };
+	const guideNodes = guide && [
+		...new Set(
+			[point, guide.focus?.node, ...highlights, ...callouts.map((item) => item.node)].flatMap((node) =>
+				node ? [node] : [],
+			),
+		),
+	];
+	const peerOutlines = read
+		? viewers.flatMap((viewer) =>
+				viewer.revision === revision && viewer.viewport
+					? [{ ...viewer.viewport, id: viewer.key, label: viewer.name, following: viewer.key === followedKey }]
+					: [],
+			)
+		: [];
 	function choose(next: SystemMapFocus | null) {
 		stopFollowing();
 		setDismissed(guideKey);
@@ -211,12 +239,12 @@ function MapPane({
 					read={read}
 					tab={tab}
 					current={() => {
-						const visible = followed?.viewport ?? viewport.current;
+						const visible = followed ? null : viewport.current;
 						return {
 							revision,
-							focus,
+							focus: local,
 							cursor: visible ? cursor.current : null,
-							// Forward the original bounds, not a series of fits between differently shaped panes.
+							// A viewer who is following does not lead another camera (and cannot form a cycle).
 							viewport: visible,
 							point: null,
 							highlights: [],
@@ -226,7 +254,23 @@ function MapPane({
 			)}
 			<div className={styles.body}>
 				<SystemMap
+					ref={mapRef}
 					spec={display}
+					peers={peerOutlines}
+					navigationContext={{
+						scope: `${workspace}:${thing}:${read ? "map" : "unavailable"}`,
+						revision: String(revision),
+					}}
+					guidance={
+						guide && guideNodes?.length && !dirty
+							? {
+									id: guideKey ?? JSON.stringify([guide.identity, revision, guideNodes]),
+									name: guide.name,
+									actor: guide.identity,
+									nodes: guideNodes,
+								}
+							: undefined
+					}
 					focus={focus}
 					onFocusChange={choose}
 					follow={followed?.viewport ?? null}
@@ -248,16 +292,33 @@ function MapPane({
 						zoom: t("zoom"),
 						zoomIn: t("zoomIn"),
 						zoomOut: t("zoomOut"),
+						fitSelection: t("fitSelection"),
+						overview: t("overview"),
+						overviewKeys: t("overviewKeys"),
+						showGuide: t("showGuide"),
+						back: t("back"),
 						agent: guide?.name ?? t("agent"),
 						map: t("kindTitle"),
 					}}
 					heading={<TitleRow level={2} name={liveSpec.headline || liveSpec.title || t("kindTitle")} />}
 					actions={
 						<div className={styles.actions}>
+							{read && nodes.length > 1 && (
+								<TargetPicker
+									label={t("findCard")}
+									placeholder={t("findCard")}
+									value={null}
+									items={nodes.map(({ id, title }) => ({ value: id, label: title }))}
+									onChange={(id) => {
+										stopFollowing();
+										mapRef.current?.reveal(id);
+									}}
+								/>
+							)}
 							{viewers.length > 0 && (
 								<fieldset aria-label={t("here")} className={styles.peers}>
 									{viewers.map((v) => {
-										const active = v.identity === following;
+										const active = v.key === followedKey;
 										const label = active ? t("stopFollowing", v.name) : t("follow", v.name);
 										return (
 											<Button
@@ -266,10 +327,13 @@ function MapPane({
 												aria-label={label}
 												title={label}
 												aria-pressed={active}
+												disabled={!canFollow(v)}
 												density="compact"
 												hierarchy={active ? "secondary" : "tertiary"}
 												style={{ color: cursorColor(v.identity) }}
-												onClick={() => setFollowing(active ? undefined : v.identity)}
+												onClick={() => {
+													if (canFollow(v)) setFollowing(active ? undefined : v.key);
+												}}
 											>
 												{active ? t("following", v.name) : v.name}
 											</Button>

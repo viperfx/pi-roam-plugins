@@ -14,10 +14,12 @@ import {
 	bool,
 	type Context,
 	type Ctx,
+	callerKeyOf,
 	constant,
 	contribute,
 	defineFacet,
 	deny,
+	forbidden,
 	invalid,
 	nul,
 	obj,
@@ -30,11 +32,13 @@ import {
 	union,
 	withAbortSignal,
 } from "@earendil-works/pi-roam/v1";
-import { ServerRuntime, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { OwnerAccess, ServerRuntime, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { Secrets, valueUnavailable, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import { serveCredentialCleanup } from "../../shared/saved-connection/credential-cleanup.server.ts";
 import { createSavedConnectionGate, type SavedConnectionGuard } from "../../shared/saved-connection/guard.server.ts";
+import { assertConnectionScope, publicConnectionStamp } from "../../shared/saved-connection/preferences.server.ts";
+import type { ConnectionMatch } from "../../shared/saved-connection/preferences.ts";
 import {
 	assertPublicProxmoxHost,
 	DraftProbePolicyError,
@@ -65,6 +69,10 @@ import {
 	type SetProxmoxConnection,
 	validateProxmoxTokenId,
 } from "./contract.ts";
+import { connectGuestConsole, consoleUnavailable, createGuestConsoles } from "./guest-console.server.ts";
+import { advanceGuestEpoch, GuestEpoch } from "./guest-lifecycle.ts";
+import { serveGuestMachines } from "./guest-machine.server.ts";
+import { checkGuestReadinessAuthority, readGuestReadinessRegistration } from "./guest-readiness.server.ts";
 import { createMachineLinkReviews, MachineLinkSchema, machineLinkMethods } from "./machine-links.server.ts";
 import { retainOverview } from "./overview-cache.ts";
 import { proxmoxPlugin } from "./plugin.ts";
@@ -230,6 +238,7 @@ export default defineFacet((host, self) => {
 
 	const staging = new ProxmoxSecretStaging();
 	const machineReviews = createMachineLinkReviews();
+	const guestConsoles = createGuestConsoles();
 	const overviewCache = new Map<
 		ClusterId,
 		{ expiresAt: number; stored: StoredClusterRecord; overview: ProxmoxClusterOverview }
@@ -243,10 +252,63 @@ export default defineFacet((host, self) => {
 		putSecretWithRetry,
 	);
 
+	const lifecycleInFlight = new Map<string, number>();
+	const lifecycleKey = (source: ClusterId, vmid: number) => `${source}:${vmid}`;
+	const lifecyclePending = (source: ClusterId, vmid: number) => lifecycleInFlight.has(lifecycleKey(source, vmid));
+
+	const guestMachines = serveGuestMachines(host, lifecyclePending, async (thing, context, run, publish) => {
+		const nativeStore = await context.get(ClusterRecord["~owner"].Store, {});
+		const nativeSecrets = await context.get(Secrets, {});
+		const read = async () => (await nativeStore.values.get(thing, context))?.value as StoredClusterRecord | undefined;
+		return gate.run(
+			thing,
+			context.abortSignal,
+			async () => {
+				const saved = await read();
+				if (
+					!saved?.baseUrl.startsWith("https://") ||
+					!saved.secretToken ||
+					!saved.tokenId ||
+					saved.readOnly ||
+					!saved.allowDestructive
+				)
+					throw forbidden(
+						"Proxmox guest Machines require saved HTTPS with mutations and destructive workflows enabled.",
+					);
+				return saved;
+			},
+			read,
+			(saved, guard) => {
+				if (saved.secretToken === null) throw changedConnection();
+				return withSecret(
+					nativeSecrets,
+					{ thing, token: saved.secretToken },
+					(bytes) =>
+						run(
+							{
+								baseUrl: saved.baseUrl,
+								tokenId: saved.tokenId,
+								secret: new TextDecoder().decode(bytes),
+								allowInsecureTls: saved.allowInsecureTls,
+								readOnly: saved.readOnly,
+								allowDestructive: saved.allowDestructive,
+								dispatch: guard.dispatch,
+							},
+							saved.connectionRevision,
+							guard,
+						),
+					withAbortSignal(guard.signal, context),
+				);
+			},
+			(result, _saved, guard) => publish(result, withAbortSignal(guard.signal, context)),
+		);
+	});
+
 	contribute(host, proxmoxPlugin.id("lifecycle"), (lifeSelf) => {
 		lifeSelf.open(
 			async () => null,
 			async () => {
+				guestConsoles.closeAll();
 				gate.close();
 				staging.close();
 				machineReviews.clear();
@@ -314,10 +376,25 @@ export default defineFacet((host, self) => {
 	);
 
 	// 2. Workspace-inheritable `rcarmo.proxmox.cluster` Thing server.
+	const acceptsPreviousConnection = {
+		state: {
+			config: ({ connectionStamp: _stamp, ...config }: ProxmoxClusterConfig & { connectionStamp?: string | null }) =>
+				config,
+		},
+		methods: {
+			setConnection: { args: (old: SetProxmoxConnection) => old },
+			testConnection: { args: () => ({}) },
+		},
+	};
 	thingServer(host, ClusterKind, {
 		policy: { restrict: {} },
-		accepts: { 1: {} },
-		values: [ClusterRecord],
+		accepts: {
+			1: acceptsPreviousConnection,
+			2: acceptsPreviousConnection,
+			3: acceptsPreviousConnection,
+			4: acceptsPreviousConnection,
+		},
+		values: [ClusterRecord, GuestEpoch],
 		making: async ({ thing, input, by }, ctx) => {
 			let baseUrl: string;
 			let origin: string;
@@ -364,6 +441,8 @@ export default defineFacet((host, self) => {
 			await ClusterRecord.start(thing, initial, ctx);
 		},
 		deleted: async (thing, ctx) => {
+			guestMachines.invalidateSource(thing);
+			guestConsoles.closeSource(thing);
 			gate.invalidate(thing);
 			overviewCache.delete(thing);
 			await gate.edit(thing, ctx.abortSignal, async () => {
@@ -376,13 +455,81 @@ export default defineFacet((host, self) => {
 			const runtime = objSelf.registry(ServerRuntime);
 			const secrets = objSelf.get(Secrets, {});
 			const person = caller.kind === "person" ? caller.person : undefined;
+			const things = objSelf.get(Things, {});
+
+			const guestReadinessAuthority = (ctx: Ctx<PiRoamPrincipal>, context: Context = ctx) =>
+				checkGuestReadinessAuthority(context, async (bounded) => {
+					const refused = () =>
+						forbidden("Proxmox guest readiness requires a Pi owner with cluster Edit", {
+							message: messages.message("guestReadinessAuthority"),
+						});
+					if (caller.kind !== "person") throw refused();
+					const callerKey = callerKeyOf(caller);
+					const owner = await ctx.get(OwnerAccess, { callerKey });
+					bounded.abortSignal?.throwIfAborted();
+					const cluster = await things.answerOf({ workspace, thing, callerKey }, bounded);
+					bounded.abortSignal?.throwIfAborted();
+					if (
+						owner.state.value.kind !== "live" ||
+						!owner.owner.value ||
+						cluster?.kind !== ClusterKind.name ||
+						cluster.version !== ClusterKind.contract.version ||
+						!cluster.ticks.includes("edit")
+					)
+						throw refused();
+					return cluster.name;
+				});
 
 			const store = objSelf.get(ClusterRecord["~owner"].Store, {});
 			const readCurrent = async (ctx: Context) =>
 				(await store.values.get(thing, ctx))?.value as StoredClusterRecord | undefined;
 			const invalidate = () => {
+				guestMachines.invalidateSource(thing);
+				guestConsoles.closeSource(thing);
 				overviewCache.delete(thing);
 				gate.invalidate(thing);
+			};
+
+			const epoch = GuestEpoch.at(objSelf, thing);
+			const withGuestLifecycle = async <T>(
+				auth: ProxmoxAuthConfig,
+				ctx: Ctx<PiRoamPrincipal>,
+				run: (auth: ProxmoxAuthConfig) => Promise<T>,
+			) => {
+				const fenced = new Set<number>();
+				try {
+					return await run({
+						...auth,
+						beforeGuestLifecycle: async (vmid, signal) => {
+							// This hook runs inside the saved-connection dispatch turn, before the first byte is sent.
+							signal?.throwIfAborted();
+							const token = randomUUID();
+							let all = false;
+							await epoch.update((value) => {
+								signal?.throwIfAborted();
+								const next = advanceGuestEpoch(value, vmid, token);
+								all = value.era !== next.era;
+								return next;
+							}, ctx);
+							guestMachines.invalidateSource(thing, all ? undefined : vmid);
+							guestConsoles.closeSource(thing, all ? undefined : vmid);
+							signal?.throwIfAborted();
+							if (!fenced.has(vmid)) {
+								fenced.add(vmid);
+								lifecycleInFlight.set(
+									lifecycleKey(thing, vmid),
+									(lifecycleInFlight.get(lifecycleKey(thing, vmid)) ?? 0) + 1,
+								);
+							}
+						},
+					});
+				} finally {
+					for (const vmid of fenced) {
+						const count = lifecycleInFlight.get(lifecycleKey(thing, vmid)) ?? 0;
+						if (count <= 1) lifecycleInFlight.delete(lifecycleKey(thing, vmid));
+						else lifecycleInFlight.set(lifecycleKey(thing, vmid), count - 1);
+					}
+				}
 			};
 
 			const credentialEdit = (current: StoredClusterRecord, expected: StoredClusterRecord) =>
@@ -443,24 +590,40 @@ export default defineFacet((host, self) => {
 				return transition.committed;
 			};
 
+			const checkScope = (match: ConnectionMatch, ctx: Context) =>
+				assertConnectionScope(things, caller, ClusterKind.name, thing, workspace, match.scope, ctx);
+			const checkStamp = (match: ConnectionMatch, stored: StoredClusterRecord) => {
+				if (publicConnectionStamp(stored.connectionRevision) !== match.stamp) throw changedConnection();
+			};
+
 			const withClusterAuth = async <T>(
 				ctx: Ctx<PiRoamPrincipal>,
-				run: (auth: ProxmoxAuthConfig, stored: StoredClusterRecord, signal: AbortSignal) => Promise<T>,
+				run: (
+					auth: ProxmoxAuthConfig,
+					stored: StoredClusterRecord,
+					signal: AbortSignal,
+					guard: SavedConnectionGuard<StoredClusterRecord>,
+				) => Promise<T>,
 				publish?: (
 					result: T,
 					stored: StoredClusterRecord,
 					guard: SavedConnectionGuard<StoredClusterRecord>,
 				) => void | Promise<void>,
+				validate?: (stored: StoredClusterRecord) => void,
+				match?: ConnectionMatch,
 			): Promise<T> => {
 				try {
 					return await gate.run(
 						thing,
 						ctx.abortSignal,
 						async () => {
+							if (match) await checkScope(match, ctx);
 							const stored = await readCurrent(ctx);
 							if (!stored?.baseUrl || !stored.tokenId || stored.secretToken === null) {
 								throw invalid("args", "Proxmox cluster has no bound API token. Add one in cluster Settings.");
 							}
+							validate?.(stored);
+							if (match) checkStamp(match, stored);
 							return stored;
 						},
 						() => readCurrent(ctx),
@@ -478,15 +641,27 @@ export default defineFacet((host, self) => {
 											allowInsecureTls: stored.allowInsecureTls,
 											readOnly: stored.readOnly,
 											allowDestructive: stored.allowDestructive,
-											dispatch: guard.dispatch,
+											dispatch: match
+												? (start, beforeStart) =>
+														guard.dispatch(start, async () => {
+															await beforeStart?.();
+															await checkScope(match, withAbortSignal(guard.signal, ctx));
+														})
+												: guard.dispatch,
 										},
 										stored,
 										guard.signal,
+										guard,
 									),
 								withAbortSignal(guard.signal, ctx),
 							);
 						},
-						publish,
+						match
+							? async (result, stored, guard) => {
+									await checkScope(match, withAbortSignal(guard.signal, ctx));
+									await publish?.(result, stored, guard);
+								}
+							: publish,
 					);
 				} catch (err) {
 					if (valueUnavailable(err))
@@ -510,8 +685,21 @@ export default defineFacet((host, self) => {
 				await guard.assertCurrent();
 			};
 
-			const setConnection = async (input: SetProxmoxConnection, ctx: Ctx<PiRoamPrincipal>) =>
+			const setConnection = async (
+				input: SetProxmoxConnection & { match?: ConnectionMatch },
+				ctx: Ctx<PiRoamPrincipal>,
+			) =>
 				gate.edit(thing, ctx.abortSignal, async () => {
+					if (input.match) {
+						if (
+							input.allowInsecureTls === undefined ||
+							input.baseUrl !== undefined ||
+							input.tokenHandle !== undefined ||
+							input.tokenId !== undefined
+						)
+							throw invalid("args", "A saved certificate preference can only change certificate verification.");
+						await checkScope(input.match, ctx);
+					}
 					let baseUrl: string | undefined;
 					let origin: string | undefined;
 					let tokenId: string | undefined;
@@ -547,6 +735,10 @@ export default defineFacet((host, self) => {
 					}
 
 					const committed = await commitEdit(ctx, (cur) => {
+						if (input.match) {
+							checkStamp(input.match, cur);
+							if (!cur.baseUrl.startsWith("https://")) throw changedConnection();
+						}
 						if (expected && !credentialEdit(cur, expected)) {
 							if (expected.baseUrl !== cur.baseUrl) {
 								throw invalid("args", "proxmox: destination changed during token replacement", {
@@ -572,18 +764,137 @@ export default defineFacet((host, self) => {
 							tokenId: tokenId ?? cur.tokenId,
 							secretToken: candidate ?? cur.secretToken,
 							tokenHint: hint ?? cur.tokenHint,
-							allowInsecureTls: input.allowInsecureTls ?? cur.allowInsecureTls,
+							allowInsecureTls:
+								baseUrl !== undefined && baseUrl !== cur.baseUrl
+									? false
+									: (input.allowInsecureTls ?? cur.allowInsecureTls),
 						};
 					});
 					return toClusterConfig(committed);
 				});
 
+			const consoleScope = () => {
+				if (caller.kind !== "person") throw consoleUnavailable();
+				return { actor: callerKeyOf(caller), workspace, cluster: thing };
+			};
+			const withConsoleAuthority = async (id: string, ctx: Ctx<PiRoamPrincipal>) => {
+				const scope = consoleScope();
+				try {
+					await guestReadinessAuthority(ctx);
+					ctx.abortSignal?.throwIfAborted();
+					return scope;
+				} catch (error) {
+					guestConsoles.close(scope, id);
+					throw error;
+				}
+			};
+
 			return {
+				guestReadinessSource: () => {
+					if (caller.kind !== "person") return constant(null);
+					const owner = objSelf.get(OwnerAccess, { callerKey: callerKeyOf(caller) }).owner;
+					return objSelf.derive([record.value, owner], ([stored, isOwner]) =>
+						isOwner ? stored.connectionRevision : null,
+					);
+				},
+				reviewGuestReadiness: async ({ guest, sourceRevision }, ctx) => {
+					await guestReadinessAuthority(ctx);
+					return withClusterAuth(
+						ctx,
+						async (auth, _stored, signal, guard) => {
+							const registration = await readGuestReadinessRegistration(
+								auth,
+								guard.dispatch,
+								guest,
+								signal,
+								() => guestReadinessAuthority(ctx, withAbortSignal(signal, ctx)),
+							);
+							return { cluster: thing, guest, ...registration, route: "unavailable" as const };
+						},
+						async (_result, _stored, guard) => {
+							await guestReadinessAuthority(ctx, withAbortSignal(guard.signal, ctx));
+						},
+						(stored) => {
+							if (stored.connectionRevision !== sourceRevision) {
+								throw invalid("args", "Proxmox: guestReadinessSourceChanged", {
+									message: messages.message("guestReadinessSourceChanged"),
+								});
+							}
+							if (!stored.baseUrl.startsWith("https://")) {
+								throw invalid("args", "Proxmox: guestReadinessVerifiedHttps", {
+									message: messages.message("guestReadinessVerifiedHttps"),
+								});
+							}
+						},
+					);
+				},
+				openGuestConsole: async ({ guest, sourceRevision, serial, acceptLxcRoot }, ctx) => {
+					const scope = consoleScope();
+					const principal = ctx.principal;
+					if (principal?.kind !== "person" || caller.kind !== "person" || principal.person !== caller.person)
+						throw consoleUnavailable();
+					await guestReadinessAuthority(ctx);
+					if (lifecyclePending(thing, guest.vmid)) throw consoleUnavailable();
+					return guestConsoles.open(scope, guest.vmid, ctx.abortSignal, (signal, output, publish) =>
+						runtime.value.host.root(
+							async (session) => {
+								await withClusterAuth(
+									session,
+									(auth, _stored, guarded, guard) =>
+										connectGuestConsole({
+											auth,
+											dispatch: guard.dispatch,
+											guest,
+											serial,
+											acceptLxcRoot,
+											signal: guarded,
+											output,
+											publish,
+											approve: async (beforeStart) => {
+												if (lifecyclePending(thing, guest.vmid)) throw consoleUnavailable();
+												await guestReadinessAuthority(session, withAbortSignal(beforeStart, session));
+											},
+										}),
+									undefined,
+									(stored) => {
+										if (
+											stored.connectionRevision !== sourceRevision ||
+											!stored.baseUrl.startsWith("https://") ||
+											stored.readOnly ||
+											!stored.allowDestructive
+										)
+											throw consoleUnavailable();
+									},
+								);
+							},
+							withAbortSignal(signal, BACKGROUND_CONTEXT),
+							{ principal },
+						),
+					);
+				},
+				readGuestConsole: async ({ console }, ctx) =>
+					guestConsoles.read(await withConsoleAuthority(console, ctx), console),
+				inputGuestConsole: async ({ console, input }, ctx) => {
+					const scope = await withConsoleAuthority(console, ctx);
+					const bytes = Buffer.from(input, "base64");
+					if (bytes.toString("base64") !== input) throw consoleUnavailable();
+					await guestConsoles.wire(scope, console).input(bytes);
+					return null;
+				},
+				resizeGuestConsole: async ({ console, cols, rows }, ctx) => {
+					const scope = await withConsoleAuthority(console, ctx);
+					await guestConsoles.wire(scope, console).resize(cols, rows);
+					return null;
+				},
+				closeGuestConsole: async ({ console }) => {
+					guestConsoles.close(consoleScope(), console);
+					return null;
+				},
 				...machineLinkMethods({
 					thing,
 					workspace,
 					caller,
-					things: objSelf.get(Things, {}),
+					things,
 					reviews: machineReviews,
 					readCurrent,
 					update: record.update,
@@ -591,7 +902,11 @@ export default defineFacet((host, self) => {
 					serialize: (ctx, run) => gate.edit(thing, ctx.abortSignal, run),
 				}),
 				summary: () => objSelf.derive([record.value], ([stored]) => toClusterSummary(stored)),
-				config: () => objSelf.derive([record.value], ([stored]) => toClusterConfig(stored)),
+				config: () =>
+					objSelf.derive([record.value], ([stored]) => ({
+						...toClusterConfig(stored),
+						connectionStamp: publicConnectionStamp(stored.connectionRevision),
+					})),
 
 				overview: async ({ refresh }, ctx) => {
 					if (!refresh && overviewCache.has(thing)) {
@@ -647,7 +962,8 @@ export default defineFacet((host, self) => {
 				workflow: async (call, ctx) =>
 					withClusterAuth(
 						ctx,
-						(auth, _stored, signal) => runProxmoxWorkflow(auth, call, { signal }),
+						(auth, _stored, signal) =>
+							withGuestLifecycle(auth, ctx, (guarded) => runProxmoxWorkflow(guarded, call, { signal })),
 						(out) => {
 							const spec = out.workflow;
 							if (
@@ -662,7 +978,9 @@ export default defineFacet((host, self) => {
 					),
 
 				request: async (call, ctx) =>
-					withClusterAuth(ctx, (auth, _stored, signal) => executeProxmoxRequestCall(auth, call, { signal })),
+					withClusterAuth(ctx, (auth, _stored, signal) =>
+						withGuestLifecycle(auth, ctx, (guarded) => executeProxmoxRequestCall(guarded, call, { signal })),
+					),
 
 				setConnection,
 				setToken: (input, ctx) => setConnection(input, ctx),
@@ -690,7 +1008,7 @@ export default defineFacet((host, self) => {
 						return toClusterConfig(committed);
 					}),
 
-				testConnection: async (_args, ctx) => {
+				testConnection: async ({ match }, ctx) => {
 					const { result } = await withClusterAuth(
 						ctx,
 						(auth, _stored, signal) => probeProxmoxConnection(auth, { signal }),
@@ -698,6 +1016,8 @@ export default defineFacet((host, self) => {
 							await publishHealth(health, guard, ctx);
 							overviewCache.delete(thing);
 						},
+						undefined,
+						match,
 					);
 					return result;
 				},

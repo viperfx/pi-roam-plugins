@@ -1,12 +1,17 @@
-// Synchronous `<head>` script (`PageHeadScripts`) that applies the remembered palette,
-// explicit light/dark scheme, table stripes, theme colour, and cached custom properties before first paint.
+// Synchronous `<head>` script (`PageHeadScripts`) that applies the remembered personal palette,
+// explicit light/dark scheme, table stripes, theme colour, and cached custom properties before
+// first paint. Folder-theme cache entries are not painted here: the head script cannot know
+// which folder the page will show, and painting another folder's colours is worse than one
+// frame of the personal palette. The page hold applies the folder entry on mount.
 
 import { THEME_IDS } from "./catalogue.ts";
 import {
 	MAX_REMEMBERED_CHARS,
+	MAX_REMEMBERED_TOTAL_CHARS,
 	REMEMBERED_KEY,
 	REMEMBERED_KEYS,
 	REMEMBERED_VALUE,
+	REMEMBERED_VERSION,
 	THEMES_META_ATTR,
 } from "./remembered.ts";
 
@@ -17,20 +22,29 @@ export const THEME_HEAD_SCRIPT = `(() => {
 	} catch {
 		return;
 	}
-	if (!raw || raw.length > ${MAX_REMEMBERED_CHARS}) return;
-	let state;
+	if (!raw || raw.length > ${MAX_REMEMBERED_TOTAL_CHARS}) return;
+	let parsed;
 	try {
-		state = JSON.parse(raw);
+		parsed = JSON.parse(raw);
 	} catch {
 		return;
 	}
+	if (!parsed || typeof parsed !== "object") return;
+	if (typeof parsed.version === "number" && parsed.version > ${REMEMBERED_VERSION}) return;
+	if (parsed.version !== ${REMEMBERED_VERSION} && raw.length > ${MAX_REMEMBERED_CHARS}) return;
+	const state = parsed.version === ${REMEMBERED_VERSION} ? parsed.personal : parsed;
 	if (!state || typeof state !== "object") return;
 	const root = document.documentElement;
 	root.toggleAttribute("data-rcarmo-striped-tables", state.stripedTables === true);
+	// Auto and Default tint colours belong to one rendering, not both schemes.
+	const fixed = state.explicitScheme === "light" || state.explicitScheme === "dark";
+	const scheme = fixed ? state.explicitScheme : root.dataset.colorScheme ??
+		(typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+	if ((state.renderedScheme ?? (fixed ? state.explicitScheme : null)) !== scheme) return;
 	if (typeof state.palette === "string" && state.palette !== "default" && ${JSON.stringify(THEME_IDS)}.includes(state.palette)) {
 		root.dataset.piTheme = state.palette;
 	}
-	if (state.explicitScheme === "light" || state.explicitScheme === "dark") {
+	if (fixed) {
 		root.dataset.colorScheme = state.explicitScheme;
 	}
 	if (typeof state.themeColor === "string" && /^#[0-9a-fA-F]{6}$/.test(state.themeColor)) {

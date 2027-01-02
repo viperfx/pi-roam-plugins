@@ -1,10 +1,10 @@
 # Viewer
 
-Preview 3D models, SVG diagrams and interactive HTML scenes in **Files**. The **Viewer** pane can reload previews as files change on a local machine or SSH host.
+Check a 3D model, SVG diagram or interactive HTML scene without leaving Pi Roam. Preview it in **Files**, or in the **Viewer** pane, which reloads it as the file changes on a local machine or SSH host.
 
 [![Viewer showing a 3D camera model on a grid, with its triangle count, dimensions and Wire, Spin and Reset controls.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/viewer-pane.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/viewer-pane.png)
 
-Download the [sample 3D camera model](https://github.com/rcarmo/pi-roam-plugins/raw/refs/heads/main/demo-data/viewer/camera.glb) and open it in **Files**.
+Download the [sample 3D camera model](https://github.com/rcarmo/pi-roam-plugins/raw/refs/heads/main/demo-data/viewer/camera.glb), add it to a workspace folder and open it in **Files**.
 
 ## Inspect a 3D model
 

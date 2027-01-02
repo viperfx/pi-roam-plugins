@@ -18,8 +18,10 @@ import { AgentKind } from "@earendil-works/pi-roam/v1/sessions";
 import { DESKTOP, ids, PHONE, ROOT_CONVERSATION, type Viewport } from "@earendil-works/pi-roam/v1/testing";
 import { useHostedRoute, useRegistry } from "@earendil-works/pi-roam/v1/web";
 import { PreferenceSections } from "@earendil-works/pi-roam/v1/web/preferences";
+import { SessionSideProvider } from "@earendil-works/pi-roam/v1/web/transcript";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { useState } from "react";
+import { FolderTerminalAction } from "../../../shared/folder-terminal.web.ts";
 import { sendStandIn } from "../../../shared/send-to-agent/test/stand-in.ts";
 import { fixturePage, standIn, standInValue } from "../../../shared/test/component.ts";
 import {
@@ -31,7 +33,7 @@ import {
 	WebtermService,
 	type WebtermSummary,
 } from "../contract.ts";
-import { webtermRoute } from "../contract.web.ts";
+import { WebtermPane, webtermRoute } from "../contract.web.ts";
 import webtermWeb, { WebtermIcon, WebtermSidePane } from "../web.tsx";
 import { terminalFixture } from "./terminal-fixture.ts";
 
@@ -103,6 +105,7 @@ async function openWebtermPane(
 		uploadAborted,
 		socketInputs,
 		refuseFirstOpen = false,
+		activated = true,
 		viewport,
 	}: {
 		rows?: WebtermSummary[];
@@ -117,6 +120,7 @@ async function openWebtermPane(
 		uploadAborted?: () => void;
 		socketInputs?: string[];
 		refuseFirstOpen?: boolean;
+		activated?: boolean;
 		viewport?: Viewport;
 	} = {},
 ) {
@@ -272,7 +276,7 @@ async function openWebtermPane(
 				"layout",
 				"coding",
 			],
-			facets: [{ name: "rcarmo.webterm", facet: webtermWeb }],
+			facets: activated ? [{ name: "rcarmo.webterm", facet: webtermWeb }] : [],
 			address: "/",
 		},
 		context,
@@ -967,3 +971,48 @@ it("refuses an oversized local paste without losing the attached terminal", asyn
 	assert.deepEqual(page.terminalCalls(), [attachCall()]);
 	assert.deepEqual(page.errors, []);
 });
+
+for (const activated of [false, true]) {
+	it(`offers a folder terminal only with Ghostty ${activated ? "enabled" : "off"}`, async (t) => {
+		const page = await openWebtermPane(t, { activated, allowOpen: true, refuseFirstOpen: true });
+		await page.behavior.setViewport(DESKTOP, "light");
+		const opened: unknown[][] = [];
+		const folder = "/fixture/a folder with spaces";
+		page.render(
+			<SessionSideProvider value={{ area: "fixture-area", open: (...args: unknown[]) => opened.push(args) }}>
+				<button type="button">Fixture ready</button>
+				<FolderTerminalAction session={testSession} machine={remoteMachine} folder={folder} />
+			</SessionSideProvider>,
+		);
+		await page.screen.findByRole("button", { name: "Fixture ready" });
+		if (!activated) {
+			assert.ok(!page.screen.queryByRole("button", { name: /^Open in Ghostty/ }));
+			assert.deepEqual(page.terminalCalls(), []);
+			return;
+		}
+		const trigger = await page.screen.findByRole<HTMLButtonElement>("button", {
+			name: `Open in Ghostty: ${folder}`,
+		});
+		assert.equal(trigger.textContent?.trim(), "");
+		await waitFor(() => assert.equal(trigger.disabled, false));
+		await page.user.click(trigger);
+		await page.screen.findByText(/Selected machine cannot be reached/);
+		assert.equal(opened.length, 0);
+		await page.user.click(trigger);
+		await waitFor(() => assert.deepEqual(opened, [[WebtermPane, "wt_new"]]));
+		assert.deepEqual(
+			page.terminalCalls(),
+			Array.from({ length: 2 }, () => ({
+				method: "openTerminal",
+				args: { session: testSession, machine: remoteMachine, cwd: folder, scheme: "light" },
+			})),
+		);
+		page.machines.set({
+			rows: choices.map((row) => (row.machine === remoteMachine ? { ...row, access: "read" as const } : row)),
+			moreAfter: false,
+		});
+		await waitFor(() =>
+			assert.equal(Boolean(page.screen.queryByRole("button", { name: /^Open in Ghostty/ })), false),
+		);
+	});
+}

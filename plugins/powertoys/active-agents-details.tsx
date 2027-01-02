@@ -1,19 +1,12 @@
 import { IconButton, Meter, Tooltip } from "@earendil-works/elanor-react";
 import type { Static } from "@earendil-works/pi-roam/v1";
-import { type MachineRow, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
-import {
-	CloudIcon,
-	ComputerIcon,
-	TerminalIcon,
-	useHeld,
-	useKindIcon,
-	useLocate,
-	useMessages,
-} from "@earendil-works/pi-roam/v1/web";
+import type { MachineRow } from "@earendil-works/pi-roam/v1/environments";
+import { useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { type ComponentType, useEffect, useId, useState } from "react";
 import { ActiveAgentContext, matchingContext } from "./active-agent-context.ts";
 import styles from "./active-agents.module.css";
 import type { ActiveAgent } from "./active-agents.ts";
+import { useMachineIcon } from "./machine-icon.ts";
 import { messages } from "./messages.ts";
 
 const SAMPLE = ["sample"] as const;
@@ -30,22 +23,7 @@ export function ActiveAgentLocation({
 	const { t } = useMessages(messages);
 	const location = row.location;
 	const machine = machines.find((entry) => entry.machine === location?.machine && entry.access !== "none");
-	// Use the kind of this admitted machine at the session, not a name heuristic or a worker call.
-	const located = useLocate(machine ? { kind: "thing", workspace: row.session, thing: machine.machine } : undefined);
-	const iconOf = useKindIcon();
-	const kind =
-		located.kind === "ready" && "thing" in located.row && located.row.letIn && located.row.thing === machine?.machine
-			? located.row.kind
-			: undefined;
-
-	const Icon =
-		kind === "pi.ssh.host"
-			? TerminalIcon
-			: kind === "pi.radius.machine"
-				? CloudIcon
-				: kind && kind !== ThisDevice.name
-					? iconOf(kind)
-					: ComputerIcon;
+	const { kind, Icon } = useMachineIcon(row.session, machine?.machine);
 	return (
 		<LocationTip
 			Icon={Icon}

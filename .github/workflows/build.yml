@@ -6,29 +6,31 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Main pushes and manual publication do not cancel the active run, but GitHub can
-# replace a pending run. Push routing therefore looks back to a checked ancestor.
-concurrency:
-  group: plugins-${{ github.event.pull_request.number || 'publication' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
+# Never queue catalogue validation behind publication. Each push routes from an
+# independently validated ancestor; the publication job checks main again.
 permissions:
   contents: read
+
+env:
+  SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
   routes:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      actions: read # Look up guarded main push attempts, never cancel or rerun them.
+      actions: read
     outputs:
       plugins: ${{ steps.route.outputs.plugins }}
-      site_only: ${{ steps.route.outputs.site_only }}
+      shared_checks: ${{ steps.route.outputs.shared_checks }}
       test_matrix: ${{ steps.route.outputs.test_matrix }}
+      site_check: ${{ steps.route.outputs.site_check }}
+      publish: ${{ steps.route.outputs.publish }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0 # Resolve PR merge bases and checked main ancestors.
+          ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 0 # PR merge bases, checked ancestors, and the trusted gh-pages ref.
           persist-credentials: false
       - uses: ./.github/actions/setup-pinned-bun
       - name: Route checks from pull request or push diff
@@ -37,83 +39,120 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          GITHUB_ACTIONS_READ_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.token || '' }}
+          HEAD_SHA: ${{ env.SOURCE_SHA }}
+          GITHUB_ACTIONS_READ_TOKEN: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.token || '' }}
 
-  build:
+  repository:
     needs: routes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0 # The catalogue homepage sorts by the last commit in each plugin directory.
+          ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
       - uses: ./.github/actions/setup-pinned-bun
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: needs.routes.outputs.site_only != 'true' # The site and repository tests run on Bun.
         with:
           node-version-file: NODE_VERSION
-      - name: Install workspace devDependencies
-        run: bun install --frozen-lockfile --ignore-scripts
-      - name: Validate catalog, manifests, TypeScript, and Biome
-        if: needs.routes.outputs.site_only != 'true'
-        run: bun run check
-        env:
-          SELECTED_PLUGINS: ${{ needs.routes.outputs.plugins }}
-      - name: Validate catalogue metadata for the site
-        if: needs.routes.outputs.site_only == 'true'
-        run: bun run check:catalog
-      - name: Build the catalogue and run repository and site tests
+      - uses: ./.github/actions/install-frozen-bun
+      - name: Check catalogue and shared sources
+        run: bun run check:repo
+      - name: Run repository tests
         run: bun run test:repo
-      # site-layout.test.ts rebuilds docs/ from scratch. Publish the exact output it checked.
-      - name: Upload the publication build
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: catalog-site
-          path: docs/
-          if-no-files-found: error
-          include-hidden-files: true # Keep docs/.nojekyll.
-          overwrite: true # Allow rerunning the build within the same workflow run.
-          retention-days: 3
+      - name: Run shared component tests
+        if: needs.routes.outputs.shared_checks == 'true'
+        run: bun run test:shared
 
   plugin-tests:
-    name: Plugin tests (shard ${{ matrix.shard }})
+    name: Plugin checks (${{ matrix.plugin }})
     needs: routes
-    if: needs.routes.outputs.site_only != 'true'
+    if: needs.routes.outputs.plugins != ''
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
+      max-parallel: 6
       matrix: ${{ fromJSON(needs.routes.outputs.test_matrix) }}
+    env:
+      SELECTED_PLUGINS: ${{ matrix.plugin }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
       - uses: ./.github/actions/setup-pinned-bun
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: NODE_VERSION
-      - name: Install workspace devDependencies
-        run: bun install --frozen-lockfile --ignore-scripts
-      - name: Run plugin test suites
+      - uses: ./.github/actions/install-frozen-bun
+      - name: Check selected plugin
+        run: bun scripts/check-plugins.ts --plugin
+      - name: Test selected plugin
         run: bun run test:plugins
+
+  site:
+    needs: routes
+    if: needs.routes.outputs.site_check == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 0 # Preserve the homepage's last-change ordering on real publication.
+          persist-credentials: false
+      - uses: ./.github/actions/setup-pinned-bun
+      - uses: ./.github/actions/install-frozen-bun
+      - name: Build and validate the catalogue site
+        run: bun run test:site
+      - name: Upload the publication build
+        if: needs.routes.outputs.publish == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: catalog-site-${{ github.run_attempt }}
+          path: docs/
+          if-no-files-found: error
+          include-hidden-files: true # Keep docs/.nojekyll.
+          retention-days: 3
+
+  validation:
+    needs: [routes, repository, plugin-tests, site]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Record validated checks
         env:
-          SELECTED_PLUGINS: ${{ matrix.plugins }}
+          ROUTES: ${{ needs.routes.result }}
+          REPOSITORY: ${{ needs.repository.result }}
+          PLUGIN_RESULT: ${{ needs.plugin-tests.result }}
+          SELECTED: ${{ needs.routes.outputs.plugins }}
+          SITE_RESULT: ${{ needs.site.result }}
+          SITE_REQUIRED: ${{ needs.routes.outputs.site_check }}
+        run: |
+          set -euo pipefail
+          [[ "$ROUTES" == success && "$REPOSITORY" == success ]]
+          if [[ -n "$SELECTED" ]]; then [[ "$PLUGIN_RESULT" == success ]]; else [[ "$PLUGIN_RESULT" == skipped ]]; fi
+          case "$SITE_REQUIRED" in
+            true) [[ "$SITE_RESULT" == success ]] ;;
+            false) [[ "$SITE_RESULT" == skipped ]] ;;
+            *) exit 1 ;;
+          esac
+      # The history reader verifies these exact jobs and steps from this attempt.
+      - name: "Validated selection: plugins=${{ needs.routes.outputs.plugins || '-' }}; site=${{ needs.routes.outputs.site_check }}; shared=${{ needs.routes.outputs.shared_checks }}"
+        run: ':'
 
   deploy:
-    needs: [routes, build, plugin-tests]
+    needs: [routes, validation]
     if: >-
-      !cancelled() && needs.build.result == 'success' &&
-      (needs.plugin-tests.result == 'success' ||
-        (needs.plugin-tests.result == 'skipped' && needs.routes.outputs.site_only == 'true')) &&
+      !cancelled() && needs.validation.result == 'success' && needs.routes.outputs.publish == 'true' &&
       github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    concurrency:
+      group: catalog-publication
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
-      contents: write # Publish to the existing gh-pages branch.
+      contents: write
     steps:
-      # Keep the name in sync with scripts/lib/main-push-baseline.ts. A stale run
-      # that reaches this step has still passed the gate and may seed a later diff.
-      - name: Confirm validated main snapshot
+      - name: Check the live main tip
         id: main-tip
         env:
           GH_TOKEN: ${{ github.token }}
@@ -129,12 +168,12 @@ jobs:
           else
             echo 'Skipping publication because main no longer points at this validated commit.'
           fi
-      # Only consume this run's completed site. No checkout, dependencies or build scripts run with write access.
+      # No checkout or source-controlled commands with write permission.
       - name: Download the publication build
         if: steps.main-tip.outputs.current == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: catalog-site
+          name: catalog-site-${{ github.run_attempt }}
           path: docs/
       - name: Deploy to GitHub Pages
         if: steps.main-tip.outputs.current == 'true'
@@ -143,3 +182,4 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./docs
           force_orphan: true
+          full_commit_message: 'deploy: ${{ github.sha }}'

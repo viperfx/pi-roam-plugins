@@ -52,6 +52,8 @@ import {
 	ProxmoxWorkflowNameSchema,
 	ProxmoxWorkflowResultSchema,
 } from "./contract.ts";
+import { contributeGuestMachineEnvs } from "./guest-machine.worker.ts";
+import { GuestMachine } from "./guest-machine-contract.ts";
 import { ProxmoxPaneCloseRequests, serveProxmoxPaneClose } from "./pane-close.worker.ts";
 import { proxmoxPlugin } from "./plugin.ts";
 
@@ -215,8 +217,10 @@ async function resolveTargetClusterId(
 }
 
 export default defineFacet((host, self) => {
+	contributeGuestMachineEnvs(host);
 	serveProxmoxPaneClose(host);
 	thingHarness(self, ClusterKind);
+	thingHarness(self, GuestMachine);
 
 	thingTools(self, ClusterKind, {
 		description:

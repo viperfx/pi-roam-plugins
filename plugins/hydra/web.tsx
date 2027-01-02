@@ -18,7 +18,8 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { MachineSettingsExtras } from "@earendil-works/pi-roam/v1/web/environments";
 import { useEffect, useRef, useState } from "react";
-import { Hydra } from "./contract.ts";
+import { Hydra, HydraDashboard, HydraDashboardView } from "./contract.ts";
+import { HydraDashboardView as HydraDashboardScreen } from "./dashboard.tsx";
 import { HydraIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import { contributeHydraPane } from "./pane-web.tsx";
@@ -101,41 +102,6 @@ function Pairing({ mode, pair }: { mode: string; pair: NonNullable<SetupProps["h
 	const inherited = mode.startsWith("private") ? t("parentRelay") : t("publicRelay");
 	return (
 		<Stack gap="small">
-			{mode !== "direct" && !secret ? (
-				<div>
-					<RowHeading>{t("connection")}</RowHeading>
-					<RowList>
-						<PickRow<"default" | "custom">
-							label={t("relayLabel")}
-							value={choice}
-							options={[
-								{ value: "default", label: inherited },
-								{ value: "custom", label: t("customRelay") },
-							]}
-							onPick={action.pending ? undefined : choose}
-						/>
-						{choice === "custom" ? (
-							<InputRow
-								label={t("relayUrl")}
-								value={relay}
-								onChange={(v) => {
-									if (!action.pending) setRelay(v);
-								}}
-								placeholder={t("origin")}
-							/>
-						) : null}
-						<CheckRow
-							label={t("rendezvous")}
-							description={canDiscover ? t("discoveryNote") : t("noDiscovery")}
-							checked={discover}
-							onChange={canDiscover ? setDiscover : undefined}
-							disabled={action.pending || !canDiscover}
-						/>
-					</RowList>
-					{choice === "custom" ? <RowNote>{t("customHint")}</RowNote> : null}
-					{invalidRelay && selected ? <ErrorLine text={t("invalidOrigin")} /> : null}
-				</div>
-			) : null}
 			{!secret ? (
 				<div>
 					<RowHeading>{t("installation")}</RowHeading>
@@ -163,6 +129,51 @@ function Pairing({ mode, pair }: { mode: string; pair: NonNullable<SetupProps["h
 					{invalidAccount ? <ErrorLine text={t("invalidAccount")} /> : null}
 				</div>
 			) : null}
+			{mode !== "direct" && !secret ? (
+				<details>
+					<summary>
+						{t(
+							"relaySettings",
+							choice === "custom" ? t("customRelayActive") : inherited,
+							t(discover ? "discoveryOn" : "discoveryOff"),
+						)}
+					</summary>
+					<Stack gap="small" style={{ marginBlockStart: "var(--semantic-dimension-space-gap-small)" }}>
+						<RowList>
+							<PickRow<"default" | "custom">
+								label={t("relayLabel")}
+								value={choice}
+								options={[
+									{ value: "default", label: inherited },
+									{ value: "custom", label: t("customRelay") },
+								]}
+								presentation="dropdown"
+								pending={action.pending}
+								onPick={choose}
+							/>
+							{choice === "custom" ? (
+								<InputRow
+									label={t("relayUrl")}
+									value={relay}
+									onChange={(v) => {
+										if (!action.pending) setRelay(v);
+									}}
+									placeholder={t("origin")}
+								/>
+							) : null}
+							<CheckRow
+								label={t("rendezvous")}
+								description={canDiscover ? t("discoveryNote") : t("noDiscovery")}
+								checked={discover}
+								onChange={canDiscover ? setDiscover : undefined}
+								disabled={action.pending || !canDiscover}
+							/>
+						</RowList>
+						{choice === "custom" ? <RowNote>{t("customHint")}</RowNote> : null}
+					</Stack>
+				</details>
+			) : null}
+			{!secret && invalidRelay && <ErrorLine text={t("invalidOrigin")} />}
 			{manual ? (
 				<>
 					<RowNote>
@@ -212,6 +223,20 @@ function Pairing({ mode, pair }: { mode: string; pair: NonNullable<SetupProps["h
 export default defineFacet((host, self) => {
 	contributeHydraPane(host, self);
 	requestForm(self, ProvisionReview);
+	thingPage(self, HydraDashboard, {
+		title: messages.message("kindTitle"),
+		icon: HydraIcon,
+		configuration: true,
+		views: [
+			{
+				id: HydraDashboardView,
+				title: messages.message("viewTitle"),
+				area: "main",
+				component: HydraDashboardScreen,
+				read: ["machines"] as const,
+			},
+		],
+	});
 	thingPage(self, Hydra, {
 		title: messages.message("title"),
 		icon: HydraIcon,

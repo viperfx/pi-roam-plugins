@@ -8,9 +8,11 @@ interface SourceProps {
 	readonly initialValue: string;
 	readonly label: string;
 	readonly writable: boolean;
+	readonly focusableReadOnly?: boolean;
 	readonly lineWrap?: boolean;
 	readonly saveOnModEnter?: boolean;
-	readonly onChange: (text: string) => void;
+	/** Omit when an extension owns incremental draft sync (for example Flint). */
+	readonly onChange?: (text: string) => void;
 	readonly onSave: (text: string) => void;
 	/** Built once per buffer. Reconfigure plugin-specific settings with compartments. */
 	readonly extensions: () => Extension;
@@ -36,11 +38,14 @@ const baseTheme = EditorView.theme({
 });
 
 const options = new Compartment();
-function viewOptions(label: string, writable: boolean, lineWrap: boolean): Extension {
+function viewOptions(label: string, writable: boolean, lineWrap: boolean, focusableReadOnly: boolean): Extension {
 	return [
 		EditorState.readOnly.of(!writable),
 		EditorView.editable.of(writable),
-		EditorView.contentAttributes.of({ "aria-label": label }),
+		EditorView.contentAttributes.of({
+			"aria-label": label,
+			...(!writable && focusableReadOnly ? { tabindex: "0" } : {}),
+		}),
 		lineWrap ? EditorView.lineWrapping : [],
 	];
 }
@@ -50,6 +55,7 @@ export function CodeMirrorSource({
 	initialValue,
 	label,
 	writable,
+	focusableReadOnly = false,
 	lineWrap = true,
 	saveOnModEnter = false,
 	onChange,
@@ -82,7 +88,7 @@ export function CodeMirrorSource({
 				doc: initialValue,
 				extensions: [
 					EditorState.lineSeparator.of("\n"),
-					options.of(viewOptions(label, writable, lineWrap)),
+					options.of(viewOptions(label, writable, lineWrap, focusableReadOnly)),
 					extensions(),
 					baseTheme,
 					history(),
@@ -110,7 +116,7 @@ export function CodeMirrorSource({
 						}),
 					),
 					EditorView.updateListener.of(({ docChanged, state }) => {
-						if (docChanged) callbacks.current.onChange(state.doc.toString());
+						if (docChanged) callbacks.current.onChange?.(state.doc.toString());
 					}),
 				],
 			}),
@@ -126,8 +132,10 @@ export function CodeMirrorSource({
 	}, []);
 
 	useLayoutEffect(() => {
-		viewRef.current?.dispatch({ effects: options.reconfigure(viewOptions(label, writable, lineWrap)) });
-	}, [label, writable, lineWrap]);
+		viewRef.current?.dispatch({
+			effects: options.reconfigure(viewOptions(label, writable, lineWrap, focusableReadOnly)),
+		});
+	}, [label, writable, lineWrap, focusableReadOnly]);
 
 	return <div {...hostProps} ref={hostRef} />;
 }

@@ -13,6 +13,8 @@ import {
 	opt,
 	PluginError,
 	Server,
+	Session,
+	SessionId,
 	type Static,
 	str,
 	union,
@@ -432,6 +434,109 @@ export function counterDelta(current: TokenUsage, previous: TokenUsage): TokenUs
 	return delta;
 }
 
+// --- Demand-driven hardware meters (issue #6) ---------------------------------------------
+// Bounded wire shapes only: every array is capped, sensors that cannot be read are listed in
+// `unavailable` and their values stay null/empty — never fabricated. No process command lines,
+// user data, or hostnames cross this contract; `machineLabel` is a fixed label ("This device").
+
+export const HARDWARE_SAMPLE_INTERVAL_MS = 2_000;
+export const HARDWARE_HISTORY_MAX = 60;
+export const HARDWARE_MACHINE_LABEL = "This device";
+
+const Percent = num({ min: 0, max: 100 });
+const NullablePercent = union([Percent, nul()]);
+const ByteCount = num({ min: 0, max: MAX_SAFE_COUNT });
+
+export const PressureReadingSchema = obj({
+	someAvg10: num({ min: 0, max: 100 }),
+	fullAvg10: num({ min: 0, max: 100 }),
+});
+export type PressureReading = Static<typeof PressureReadingSchema>;
+
+export const HardwareSnapshotSchema = obj({
+	sampledAt: str(),
+	platform: str({ max: 32 }),
+	machineLabel: str({ max: 80 }),
+	cpuPercent: NullablePercent,
+	cpuCores: int({ min: 0, max: 4096 }),
+	load1: union([num({ min: 0, max: 100_000 }), nul()]),
+	memory: obj({
+		totalBytes: ByteCount,
+		usedBytes: ByteCount,
+		percent: Percent,
+	}),
+	disks: arr(
+		obj({
+			mount: str({ max: 200 }),
+			totalBytes: ByteCount,
+			freeBytes: ByteCount,
+			percent: Percent,
+		}),
+		{ max: 8 },
+	),
+	pressure: union([
+		obj({
+			cpu: union([PressureReadingSchema, nul()]),
+			memory: union([PressureReadingSchema, nul()]),
+			io: union([PressureReadingSchema, nul()]),
+		}),
+		nul(),
+	]),
+	// Primary interface only (default route; see hardware.ts).
+	network: arr(
+		obj({
+			name: str({ max: 32 }),
+			rxBytesPerSec: union([ByteCount, nul()]),
+			txBytesPerSec: union([ByteCount, nul()]),
+		}),
+		{ max: 1 },
+	),
+	temperatures: arr(obj({ label: str({ max: 64 }), celsius: num({ min: -50, max: 200 }) }), { max: 8 }),
+	accelerators: arr(
+		obj({
+			label: str({ max: 64 }),
+			kind: union([lit("gpu"), lit("npu"), lit("unknown")]),
+			percent: NullablePercent,
+			memoryPercent: NullablePercent,
+		}),
+		{ max: 4 },
+	),
+	unavailable: arr(str({ max: 64 }), { max: 16 }),
+	history: arr(
+		obj({
+			at: str(),
+			cpuPercent: NullablePercent,
+			memoryPercent: Percent,
+			network: arr(
+				obj({
+					name: str({ max: 32 }),
+					rxBytesPerSec: union([ByteCount, nul()]),
+					txBytesPerSec: union([ByteCount, nul()]),
+				}),
+				{ max: 1 },
+			),
+		}),
+		{ max: HARDWARE_HISTORY_MAX },
+	),
+});
+export type HardwareSnapshot = Static<typeof HardwareSnapshotSchema>;
+
+/** Owner-only live hardware meters. Releasing the last hold stops sampling without a linger window. */
+export const TelemetryHardware = telemetryPlugin.remote(
+	"hardware",
+	{
+		version: 1,
+		params: {},
+		hostAddress: () => Server(),
+		admission: obj({}),
+		state: {
+			snapshot: union([HardwareSnapshotSchema, nul()]),
+		},
+		methods: {},
+	},
+	{ linger: false },
+);
+
 /** Owner-only remote contract for Graphite/VictoriaMetrics settings, 7-day queries, and live queue status. */
 export const TelemetryAdmin = telemetryPlugin.remote("admin", {
 	version: 1,
@@ -463,4 +568,17 @@ export const TelemetryWorkerReader = telemetryPlugin.remote("worker-reader", {
 	methods: {
 		status: method(obj({}), TelemetryStatusSchema),
 	},
+});
+
+// A live request, not saved layout state. Reopening later cannot replay a close.
+export const TelemetryPaneCloseEvent = obj({});
+
+export const TelemetryPaneClose = telemetryPlugin.remote("pane-close", {
+	version: 1,
+	params: { session: SessionId },
+	hostAddress: ({ session }) => Session({ session }),
+	admission: obj({}),
+	state: {},
+	events: { requested: TelemetryPaneCloseEvent },
+	ticks: { read: { gives: ["requested"] } },
 });

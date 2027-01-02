@@ -50,10 +50,35 @@ import {
 	MachineDraft,
 	PORTAINER_MACHINE_RELEASED,
 } from "../machine-contract.ts";
-import { daemonArgs, inspectContainer, inspectEndpoint, PI_ENV, WORKLOAD_LABEL } from "../machine-policy.ts";
+import {
+	daemonArgs,
+	inspectContainer,
+	inspectEndpoint,
+	MachineConnectionError,
+	machineConnectionFailure,
+	PI_ENV,
+	WORKLOAD_LABEL,
+} from "../machine-policy.ts";
 import { watchStanding } from "../machine-standing.server.ts";
 import { MachineTargets } from "../machine-targets.ts";
 import { DockerStdout, dockerChannel } from "../machine-wire.server.ts";
+
+it("presents only recognised saved connection failures as neutral Machine refusals", () => {
+	for (const [code, message] of [
+		["DEPTH_ZERO_SELF_SIGNED_CERT", "self-signed certificate"],
+		["ERR_TLS_CERT_ALTNAME_INVALID", "incorrect certificate name"],
+		["ECONNRESET", "Client network socket disconnected before secure TLS connection was established"],
+	]) {
+		const transport = Object.assign(new Error(message), { code });
+		const result = machineConnectionFailure(transport);
+		assert.ok(result instanceof MachineConnectionError);
+		assert.equal(result.cause, transport);
+		assert.match(result.message, /Check Endpoint Settings or choose another source/);
+		assert.doesNotMatch(result.message, /TLS|certificate|HTTPS/i);
+	}
+	const unrelated = Object.assign(new Error("Docker socket reset after a reply"), { code: "ECONNRESET" });
+	assert.equal(machineConnectionFailure(unrelated), unrelated);
+});
 
 const CONTAINER = "a".repeat(64);
 const EXEC = "b".repeat(64);

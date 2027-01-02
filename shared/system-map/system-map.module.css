@@ -157,6 +157,7 @@
 }
 
 .root {
+	container-type: inline-size;
 	--sm-bg: var(--semantic-color-background-canvas);
 	--sm-dot: var(--semantic-color-border-edge);
 	--sm-zone-bg: var(--semantic-color-background-surface);
@@ -279,6 +280,15 @@
 }
 .zoomPill {
 	margin-inline-start: auto;
+	flex-wrap: wrap;
+}
+.overview {
+	inline-size: 7rem;
+}
+@container (width < 29rem) {
+	.overview {
+		display: none;
+	}
 }
 .highlight {
 	fill: color-mix(in srgb, currentColor 6%, transparent);

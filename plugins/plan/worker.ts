@@ -19,9 +19,10 @@ import {
 	opt,
 	type PiRoamPrincipal,
 	str,
+	union,
 	until,
 } from "@earendil-works/pi-roam/v1";
-import { ConversationKey, conversationId, inputDraft } from "@earendil-works/pi-roam/v1/harness";
+import { ConversationKey, conversationId, conversationKey, inputDraft } from "@earendil-works/pi-roam/v1/harness";
 import {
 	admitBySessionAccess,
 	chord,
@@ -65,7 +66,7 @@ import {
 	PlanPatchBlockSchema,
 	preparePlanArguments,
 	renderPlanContextText,
-	SessionPlan,
+	SessionPlanV2,
 	type StructuredSessionPlan,
 	StructuredSessionPlanSchema,
 	structuredPlanDetails,
@@ -73,8 +74,16 @@ import {
 	updatePlanArgsToMarkdown,
 	utf8ByteLength,
 } from "./contract.ts";
+import { proposedOrder } from "./markdown.ts";
 import { planPlugin } from "./plugin.ts";
-import { isPlanResultRevision, PLAN_NAMESPACE } from "./result-subject.ts";
+import {
+	isPlanResultRevision,
+	OrderIndices,
+	PLAN_NAMESPACE,
+	ProposalSchema,
+	proposalBasis,
+	proposalSubject,
+} from "./result-subject.ts";
 
 export type StoredSessionPlan = {
 	adopted: boolean;
@@ -108,6 +117,7 @@ const MAX_PLAN_CONTEXT_COMMIT_ATTEMPTS = 8;
 const PLAN_NAMESPACE_INSTRUCTIONS = [
 	"Tools operate on the active session's 3-state Plan checklist (`[ ]` pending, `[-]` in_progress, `[x]` completed; <= 64 KiB; at most one `in_progress` item).",
 	'Prefer `rcarmo__plan__patch` for multi-item `add | update | remove` by 1-based `index` or unique `match`, `rcarmo__plan__update` for full structured replacement, `rcarmo__plan__edit` for exact Markdown edits, or `rcarmo__plan__plan` with `action: "read" | "patch" | "update" | "edit" | "write" | "reset"`.',
+	'For review without writing, call rcarmo__plan__plan with action: "propose", expectedRevision and order (2–6 consecutive 1-based task indices in proposed order). No answer is sent.',
 	"Pass `expectedRevision` from your read when editing from a snapshot. On conflict, read the current plan before retrying.",
 ].join(" ");
 
@@ -136,14 +146,20 @@ function revisionConflict(
 	session: string,
 	doc: Readonly<StoredSessionPlan>,
 	expectedRevision: number | undefined,
+	expectedMarkdown?: string,
 ): Extract<PlanMutationResult, { ok: false }> | undefined {
 	const revision = doc.adopted ? doc.revision : 0;
-	if (expectedRevision === undefined || expectedRevision === revision) return undefined;
+	const replaced =
+		expectedMarkdown !== undefined &&
+		(expectedRevision === undefined || !doc.adopted || doc.markdown !== expectedMarkdown);
+	if (!replaced && (expectedRevision === undefined || expectedRevision === revision)) return undefined;
 	return {
 		ok: false,
 		conflict: true,
 		current: toStructuredPlan(session, doc),
-		error: `Plan changed remotely (expected revision ${expectedRevision}, current is ${revision}).`,
+		error: replaced
+			? "The reviewed Plan source changed. Review it again."
+			: `Plan changed remotely (expected revision ${expectedRevision}, current is ${revision}).`,
 	};
 }
 
@@ -190,13 +206,14 @@ class WorkerPlanCoordinator {
 		session: string,
 		options: {
 			readonly expectedRevision?: number;
+			readonly expectedMarkdown?: string;
 			readonly transform: (baseMarkdown: string) => string;
 		},
 		ctx: Context,
 	): Promise<PlanMutationResult> {
 		const result = await open.durable.commit(async (tx): Promise<PlanMutationResult> => {
 			const doc = await tx.doc(SessionPlanDoc);
-			const conflict = revisionConflict(session, doc, options.expectedRevision);
+			const conflict = revisionConflict(session, doc, options.expectedRevision, options.expectedMarkdown);
 			if (conflict) return conflict;
 
 			let nextMarkdown: string;
@@ -235,7 +252,10 @@ function mutationSubject(_args: object, outcome?: ToolOutcome): JsonObject {
 }
 
 function unifiedSubject(args: object, outcome?: ToolOutcome): JsonObject {
-	if (!outcome || preparePlanArguments(args).action === "read") return {};
+	if (!outcome) return {};
+	const { action } = preparePlanArguments(args);
+	if (action === "read") return {};
+	if (action === "propose") return proposalSubject(outcome.structuredOutput) ?? {};
 	return mutationSubject(args, outcome);
 }
 
@@ -347,9 +367,10 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 			name: `${PLAN_NAMESPACE}__plan`,
 			subject: unifiedSubject,
 			description:
-				"Read or mutate the current session's 3-state Plan checklist (`action`: `read`/`get`, `patch`, `update`, `edit`, `write`/`set`, or `reset`). Normalizes at most one `in_progress` (`[-]`) item.",
+				"Read or mutate the current session's 3-state Plan checklist (`action`: `read`/`get`, `propose`, `patch`, `update`, `edit`, `write`/`set`, or `reset`). Normalizes at most one `in_progress` (`[-]`) item. propose: offer an order for private review only, no write or reply. Pass only expectedRevision and order, e.g. [3,2] to swap tasks 2 and 3. Use 2–6 consecutive unique top-level dash tasks without notes, each title up to 120 characters.",
 			parameters: obj({
-				action: opt(oneOf("read", "get", "patch", "update", "edit", "write", "set", "reset")),
+				order: opt(OrderIndices),
+				action: opt(oneOf("read", "get", "propose", "patch", "update", "edit", "write", "set", "reset")),
 				explanation: opt(str({ max: MAX_PLAN_BYTES })),
 				plan: opt(arr(PlanItemSchema, { max: MAX_PLAN_ITEMS })),
 				markdown: opt(str({ max: MAX_PLAN_BYTES })),
@@ -359,9 +380,28 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 				patches: opt(arr(PlanPatchBlockSchema, { min: 1, max: MAX_PLAN_PATCHES })),
 				expectedRevision: opt(int({ min: 0 })),
 			}),
-			structuredOutputSchema: StructuredSessionPlanSchema,
-			execute: async (args, _api, context) =>
-				answered(await executeUnifiedAction(args as Record<string, unknown>, context)),
+			structuredOutputSchema: union([StructuredSessionPlanSchema, ProposalSchema]),
+			execute: async (args, api, context) => {
+				if (args.action !== "propose") {
+					if (args.order !== undefined) throw invalid("args", "order requires action=propose.");
+					return answered(await executeUnifiedAction(args as Record<string, unknown>, context));
+				}
+				const { expectedRevision, order } = args;
+				if (!isPlanResultRevision(expectedRevision) || !order || Object.keys(args).length !== 3)
+					throw invalid("args", "Pass only action=propose, expectedRevision and order.");
+				const plan = await coordinator.read(await requireOpen(context), session, context);
+				if (!plan.adopted || plan.revision !== expectedRevision)
+					throw invalid("args", "The saved plan changed. Read it again before proposing an order.");
+				if (!proposedOrder(plan.markdown, order))
+					throw invalid("args", "Provide a permutation of 2–6 consecutive, distinct, single-line dash tasks.");
+				const conversation = conversationKey(api.conversationId);
+				return answered({
+					revision: expectedRevision,
+					conversation,
+					order,
+					basis: await proposalBasis(plan, conversation, order),
+				});
+			},
 		});
 
 		const readTool = defineTool({
@@ -571,7 +611,7 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 
 	// 2. Serve `SessionPlan` on the session worker (`admitBySessionAccess` for RBAC `read` vs `send` ticks).
 	host.serve(
-		SessionPlan,
+		SessionPlanV2,
 		(params, _principal, _admitted, self) => {
 			const harness = self.registry(SessionHarness);
 			const session = params.session;
@@ -580,16 +620,37 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 			);
 
 			// A delayed snapshot read must not undo an update already published by a commit.
+			// A same-revision snapshot with different content (a recreated document) still wins.
 			const publishPlan = (next: StructuredSessionPlan) => {
-				if (next.revision > planCell.value.revision) planCell.set(next);
+				const current = planCell.value;
+				if (
+					next.revision > current.revision ||
+					(next.revision === current.revision &&
+						(next.markdown !== current.markdown ||
+							next.adopted !== current.adopted ||
+							next.updatedAt !== current.updatedAt))
+				) {
+					planCell.set(next);
+				}
+			};
+			const refreshPlan = async (open: OpenHarness, ctx: Context) => {
+				const before = planCell.value;
+				const snap = await coordinator.read(open, session, ctx);
+				// Don't overwrite a replacement published while this snapshot was in flight.
+				if (
+					harness.value === open &&
+					!open.closing &&
+					(planCell.value === before || snap.revision > planCell.value.revision)
+				)
+					publishPlan(snap);
+				return snap;
 			};
 			self.onLive(async (ctx) => {
 				const unsub = coordinator.subscribe(publishPlan);
 				const syncFromOpen = async (open: OpenHarness | undefined) => {
 					if (!open || open.closing) return;
 					try {
-						const snap = await coordinator.read(open, session, BACKGROUND_CONTEXT);
-						publishPlan(snap);
+						await refreshPlan(open, BACKGROUND_CONTEXT);
 					} catch {
 						// Ignore transient close races.
 					}
@@ -622,21 +683,23 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 				plan: () => self.derive([planCell], ([current]) => current),
 				readPlan: async (_args, ctx) => {
 					const open = await requireOpen(ctx);
-					const snap = await coordinator.read(open, session, ctx);
-					publishPlan(snap);
-					return snap;
+					return refreshPlan(open, ctx);
 				},
-				write: async ({ markdown, expectedRevision }, ctx) => {
+				write: async ({ markdown, expectedRevision, expectedMarkdown }, ctx) => {
 					const open = await requireOpen(ctx);
-					return coordinator.mutate(
+					const result = await coordinator.mutate(
 						open,
 						session,
 						{
 							...(expectedRevision !== undefined ? { expectedRevision } : {}),
+							...(expectedMarkdown !== undefined ? { expectedMarkdown } : {}),
 							transform: () => normalizeStoredPlanMarkdown(markdown),
 						},
 						ctx,
 					);
+					// A replaced document may have bypassed the live watch. Re-read rather than publish a late conflict.
+					if (!result.ok && expectedMarkdown !== undefined) await refreshPlan(open, ctx);
+					return result;
 				},
 				edit: async ({ edits, expectedRevision }, ctx) => {
 					const open = await requireOpen(ctx);
@@ -698,7 +761,7 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 						ctx,
 					);
 				},
-				submit: async ({ conversation, markdown, expectedRevision, requestId }, ctx) => {
+				submit: async ({ conversation, markdown, expectedRevision, expectedMarkdown, requestId }, ctx) => {
 					const principal = ctx.principal;
 					if (principal?.kind !== "person") {
 						throw forbidden("rcarmo.plan: only a signed-in person may submit the plan prompt");
@@ -720,7 +783,7 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 							return { ok: true, plan: toStructuredPlan(session, doc) };
 						if (!(await tx.conversation(convId))) throw noConversation();
 
-						const conflict = revisionConflict(session, doc, expectedRevision);
+						const conflict = revisionConflict(session, doc, expectedRevision, expectedMarkdown);
 						if (conflict) return conflict;
 						const saved = doc.adopted ? doc.markdown : DEFAULT_PLAN;
 						let nextMarkdown: string;
@@ -741,10 +804,15 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 						return { ok: true, plan: toStructuredPlan(session, doc) };
 					}, ctx);
 					if (result.ok) coordinator.notify(result.plan);
+					else if (expectedMarkdown !== undefined) await refreshPlan(open, ctx);
 					return result;
 				},
 			};
 		},
-		{ admit: admitBySessionAccess(SessionPlan) },
+		{
+			admit: admitBySessionAccess(SessionPlanV2),
+			// Chord validates v1 calls against the released schema before forwarding them.
+			accepts: { 1: { methods: { write: { args: (old) => old }, submit: { args: (old) => old } } } },
+		},
 	);
 });

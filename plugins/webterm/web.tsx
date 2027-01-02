@@ -3,13 +3,16 @@
 // - Registers command-palette actions (open, new, search, prompt navigation, text/HTML/VT export).
 // - Exposes `Your preferences -> Webterm` (font size, Canvas 2D vs WebGPU renderer, row-local RTL/BiDi).
 
+import { FolderTerminalAction } from "../../shared/folder-terminal.web.ts";
 import { closableSidePaneIds } from "../../shared/pane-close/pane-close.ts";
 import "./webterm.css";
 import { SegmentedControl, Stack } from "@earendil-works/elanor-react";
 import { contribute, defineFacet, type SessionId, Translations } from "@earendil-works/pi-roam/v1";
 import {
 	CheckRow,
+	Components,
 	command,
+	componentOf,
 	ErrorLine,
 	PickRow,
 	pageHold,
@@ -43,6 +46,7 @@ import {
 	WebtermRendererPreference,
 } from "./contract.ts";
 import { WebtermPane, webtermRoute } from "./contract.web.ts";
+import { WebtermFolderAction } from "./folder-terminal.tsx";
 import { WebtermIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import { webtermPlugin } from "./plugin.ts";
@@ -113,6 +117,7 @@ export default defineFacet((host, self) => {
 	const Hold = () => <WebtermHold onMenuChange={(inMenu) => setMenuVisible?.(inMenu)} />;
 
 	self.contribute(Translations, messages.translations);
+	self.contribute(Components, [componentOf(FolderTerminalAction, WebtermFolderAction)]);
 	pageHold(self, Hold);
 	for (const cmd of [
 		OpenWebtermPaneCommand,

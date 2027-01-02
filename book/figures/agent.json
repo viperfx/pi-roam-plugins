@@ -1,0 +1,262 @@
+{
+  "id": "fig-agent-scene",
+  "title": "Session harness pipeline and Code Mode execution",
+  "description": "How a session worker builds harness contributions and prompt sections from held workspace things and launches a 64 MiB QuickJS isolate when the model calls Code Mode, paired with prompt representation and update frequency.",
+  "width": 960,
+  "height": 684,
+  "panels": [
+    {
+      "x": 24,
+      "y": 34,
+      "w": 912,
+      "h": 358,
+      "title": "Held workspace path → harness contributions → Code Mode isolate"
+    }
+  ],
+  "labels": [
+    {
+      "x": 24,
+      "y": 420,
+      "text": "Prompt content and update frequency",
+      "caps": true
+    }
+  ],
+  "tables": [
+    {
+      "x": 24,
+      "y": 436,
+      "width": 912,
+      "columns": [
+        {
+          "title": "Context surface",
+          "width": 236,
+          "mono": true
+        },
+        {
+          "title": "Inclusion or format",
+          "width": 204
+        },
+        {
+          "title": "Prompt representation & update rule",
+          "width": 472
+        }
+      ],
+      "rows": [
+        [
+          "Enabled direct tools",
+          "Every request",
+          "Full schemas (I/O, codemode, handoff)"
+        ],
+        [
+          "Code Mode namespaces",
+          "1 line / ns",
+          "Signatures fetched via api()"
+        ],
+        [
+          "Keyed prompt sections",
+          "Each request",
+          "Logs changes; tool edits affect cache"
+        ],
+        [
+          "Skills (SKILL.md)",
+          "Name, summary, path",
+          "Read on demand; @skill inline"
+        ],
+        [
+          "Mutable plugin state",
+          "Conversation entry",
+          "Catalogue: append entries, not prompt"
+        ]
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "ag-path",
+      "x": 44,
+      "y": 92,
+      "w": 272,
+      "h": 106,
+      "title": "Ancestor places",
+      "lines": [
+        "inherited things in effect",
+        "inert path without a role"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "ag-leaf",
+      "x": 344,
+      "y": 92,
+      "w": 272,
+      "h": 106,
+      "title": "Session leaf",
+      "lines": [
+        "agent:S holds Editor",
+        "holds agent record"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "ag-withheld",
+      "x": 644,
+      "y": 92,
+      "w": 272,
+      "h": 106,
+      "title": "Withheld boundary",
+      "lines": [
+        "vault keys · unshared peers",
+        "no inherited Configure"
+      ],
+      "role": "error"
+    },
+    {
+      "id": "ag-shape",
+      "x": 44,
+      "y": 242,
+      "w": 272,
+      "h": 106,
+      "title": "Harness contributions",
+      "lines": [
+        "held configuration",
+        "targets opened per call"
+      ],
+      "role": "value"
+    },
+    {
+      "id": "ag-prompt",
+      "x": 344,
+      "y": 242,
+      "w": 272,
+      "h": 106,
+      "title": "Prompt sections",
+      "lines": [
+        "baseline, then changes",
+        "one line per namespace"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "ag-qjs",
+      "x": 644,
+      "y": 242,
+      "w": 272,
+      "h": 106,
+      "title": "QuickJS 64 MiB isolate",
+      "lines": [
+        "api() · store/load state",
+        "replay from journal"
+      ],
+      "role": "code"
+    }
+  ],
+  "edges": [
+    {
+      "id": "ag-e1",
+      "points": [
+        [
+          316,
+          145
+        ],
+        [
+          344,
+          145
+        ]
+      ],
+      "kind": "flow",
+      "from": "ag-path",
+      "to": "ag-leaf"
+    },
+    {
+      "id": "ag-e2",
+      "points": [
+        [
+          616,
+          145
+        ],
+        [
+          644,
+          145
+        ]
+      ],
+      "kind": "error",
+      "from": "ag-leaf",
+      "to": "ag-withheld"
+    },
+    {
+      "id": "ag-e3",
+      "points": [
+        [
+          480,
+          198
+        ],
+        [
+          480,
+          220
+        ],
+        [
+          180,
+          220
+        ],
+        [
+          180,
+          242
+        ]
+      ],
+      "kind": "flow",
+      "from": "ag-leaf",
+      "to": "ag-shape",
+      "label": {
+        "x": 330,
+        "y": 216,
+        "text": "holds"
+      }
+    },
+    {
+      "id": "ag-e4",
+      "points": [
+        [
+          316,
+          295
+        ],
+        [
+          344,
+          295
+        ]
+      ],
+      "kind": "flow",
+      "from": "ag-shape",
+      "to": "ag-prompt"
+    },
+    {
+      "id": "ag-e5",
+      "points": [
+        [
+          480,
+          348
+        ],
+        [
+          480,
+          372
+        ],
+        [
+          780,
+          372
+        ],
+        [
+          780,
+          348
+        ]
+      ],
+      "kind": "flow",
+      "from": "ag-prompt",
+      "to": "ag-qjs",
+      "label": {
+        "x": 630,
+        "y": 368,
+        "text": "model calls codemode"
+      }
+    }
+  ],
+  "notes": []
+}

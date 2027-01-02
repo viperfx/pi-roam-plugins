@@ -1,3 +1,4 @@
+import { connectionPreferenceLabels } from "../../shared/saved-connection/preferences.ts";
 // Sentence-case UI labels, preference captions, and refusal messages for `rcarmo.proxmox`.
 
 import { recipientLabels, sendLabels } from "../../shared/send-to-agent/messages.ts";
@@ -5,6 +6,7 @@ import { proxmoxPlugin } from "./plugin.ts";
 
 export const messages = proxmoxPlugin.messages({
 	en: {
+		...connectionPreferenceLabels,
 		...sendLabels,
 		...recipientLabels,
 		sendReferenceLabel: (item: string) => `Send to Agent — ${item}`,
@@ -86,11 +88,73 @@ export const messages = proxmoxPlugin.messages({
 		showGuest: (name: string) => `Show details for ${name}`,
 		hideGuest: (name: string) => `Hide details for ${name}`,
 		guestDetails: "Details",
-		machineLinkHeading: "SSH Machine association",
+		guestReadinessLoading: "Checking guest registration…",
+		guestReadinessVerified: "Guest registration verified",
+		guestReadinessCluster: "Cluster",
+		guestReadinessClusterThing: "Cluster Thing ID",
+		guestReadinessGuest: "Guest",
+		guestReadinessNode: "Node",
+		guestReadinessVmid: "VMID",
+		guestReadinessType: "Guest type",
+		guestReadinessQemu: "QEMU VM",
+		guestReadinessLxc: "LXC container",
+		guestReadinessUid: "Registration UID",
+		guestReadinessRegistration: "Registration time (rtime)",
+		guestMachineTitle: "Proxmox guest Machine",
+		guestMachineManage: "Manage delegation",
+		guestMachineDisconnect: "Disconnect",
+		guestMachineRevoke: "Revoke delegation",
+		guestMachineRevokeTitle: "Revoke this guest Machine's delegation?",
+		guestMachineRevokeNote:
+			"This ends the current Work and Files connections and prevents new ones. It does not change the guest. To grant access again, enrol a new Machine.",
+		guestMachineRevoked: "Guest Machine delegation was revoked.",
+		guestMachineManageNote:
+			"Disconnect ends current Work and Files connections. They can reconnect while access is still granted.",
+		guestMachineEnrol: "Enrol QEMU Machine",
+		guestMachineLead:
+			"Connect Work and Files to a running Linux QEMU VM using its guest agent. Choose an existing non-root guest account. This does not install anything or open a console.",
+		guestMachineChooseCluster: "Choose a Proxmox cluster",
+		guestMachineClusterMissing: "The selected cluster is unavailable here. Choose a cluster to change the target.",
+		guestMachineTarget: (cluster: string, node: string, vmid: number, name: string) =>
+			`${cluster} · ${node} · QEMU #${vmid}: ${name}`,
+		guestMachineTargetFields: "Guest target",
+		guestMachineChangeTarget: "Change target",
+		guestMachineAccount: "Linux guest account",
+		guestMachineStandingConsent:
+			"Delegate Files and Work for this account to people and agents with native Machine access",
+		guestMachineReview: "Review guest Machine",
+		guestMachineReviewFirst: "Review the running guest and account before making a Machine.",
+		guestMachineOwnerRequired: "Only a Pi owner with cluster Edit and permission to add a Machine can enrol a guest.",
+		guestMachineHome: "Account home",
+		guestMachineRunningInstance: "Current running instance only (no inventory registration available)",
+		guestMachineRoute: "Route",
+		guestMachineWorkFiles: "QEMU Guest Agent · Work and Files",
+
+		guestConsoleRootWarning:
+			"Console only. An LXC console can open a root shell without a login prompt. Open it only if you intend to use that access.",
+		guestConsoleSerialNote:
+			"Console only. Opens the configured QEMU serial port. Pi does not enter a login or boot input.",
+		guestConsoleSerial: "Serial port",
+		guestConsoleOpenSerial: "Open serial console",
+		guestConsoleOpenLxc: "Open LXC console",
+		guestConsoleDisconnect: "Disconnect console",
+		guestConsoleTerminal: "Guest console terminal",
+		guestConsoleUnavailable:
+			"The guest console is unavailable. Check the cluster connection, token permissions and guest configuration.",
+		guestReadinessAuthority: "This review requires a Pi owner with cluster Edit in this workspace.",
+		guestReadinessSourceChanged: "The cluster connection changed. Review the guest again.",
+		guestReadinessVerifiedHttps: "Guest readiness requires an HTTPS URL in cluster Settings.",
+		guestReadinessUnavailable:
+			"Pi could not read the live guest inventory. Check the cluster connection and token access.",
+		guestReadinessChanged:
+			"The selected guest changed or is no longer visible. Refresh the dashboard and review again.",
+		guestReadinessMissing:
+			"Pi could not verify a unique guest registration. The guest may be locked, or its registration UID and time may be missing or conflicting.",
+		machineLinkHeading: (guest: string) => `SSH Machine association for ${guest}`,
 		machineLinkLead:
-			"To associate an SSH Machine, Proxmox must report the guest’s registration UID and time. Verify that the Machine points to this guest and uses the approved account (prefer a non-root account). Pi does not check the SSH destination or account here.",
+			"To link an existing SSH Machine, check that it points to this guest and uses the approved account (prefer non-root). The review checks the guest registration, not the SSH destination or account.",
 		machineLinkIndependentNote:
-			"You can add an SSH host or open an existing one in Pi’s workspace settings without a Proxmox association. Adding a host here will not link it to this guest or move the conversation.",
+			"Add SSH host opens separate setup. It does not link the host or move this conversation.",
 		machineLinkAddHost: "Add SSH host",
 		machineLinkWorkspaceSettings: "Open workspace settings",
 		machineLinkLoading: "Checking the saved association…",
@@ -145,8 +209,10 @@ export const messages = proxmoxPlugin.messages({
 		noSessionClustersHint: "Add a Proxmox cluster in This Pi, your project, or this session's Settings → Things.",
 		refreshButton: "Refresh",
 		testConnectionButton: "Test connection",
-		testingConnection: "Testing…",
-		saveAnywayButton: "Save anyway",
+		connectionFailure: (error: string) => `Connection test failed — ${error}`,
+		connectionUnreachable: "unreachable",
+		connectionReady: (latency: number, version: string | null, nodes: number, guests: number) =>
+			`Connected (${latency} ms)${version ? ` · PVE ${version}` : ""} · ${nodes} node${nodes === 1 ? "" : "s"} · ${guests} guest${guests === 1 ? "" : "s"}`,
 		saveConnectionButton: "Save connection",
 		sealTokenButton: "Seal token",
 		replaceTokenButton: "Replace token",
@@ -161,8 +227,6 @@ export const messages = proxmoxPlugin.messages({
 		tokenSecretLabel: "Token secret",
 		tokenSecretPlaceholder: "Paste UUID secret or user@realm!id=secret",
 		replaceTokenPlaceholder: "•••••••• (enter new secret to replace)",
-		allowInsecureTlsLabel: "Allow self-signed TLS",
-		allowInsecureTlsDescription: "Accept self-signed certificates on port 8006 for lab clusters.",
 		readOnlyModeLabel: "Read-only mode",
 		readOnlyModeDescription: "Block mutating workflows and non-GET raw API requests.",
 		allowDestructiveLabel: "Allow destructive workflows",
@@ -170,8 +234,11 @@ export const messages = proxmoxPlugin.messages({
 			"Permit destructive workflows and non-GET raw API requests. Read-only mode still blocks all changes.",
 		makeMissingUrl: "Enter a Proxmox host or API URL.",
 		makeMissingTokenId: "Enter a Proxmox API token ID (such as root@pam!piroam).",
-		makeMissingSecret: "Enter the Proxmox API token secret, then test the connection.",
-		makeTestFirst: "Test the connection before adding this cluster, or choose Save anyway after a failed test.",
+		makeMissingSecret: "Enter the Proxmox API token secret, then stage it.",
+		makeStageFirst: "Stage the credential, then use Make to save the connection.",
+		stageCredentialButton: "Stage API token",
+		credentialStaged: (hint: string) => `Credential staged · ${hint}`,
+		makeConnectionNext: "After Make, test the saved connection in Preferences.",
 		statusConnected: "Connected",
 		statusUnconfigured: "Token required",
 		statusError: "Connection failed",

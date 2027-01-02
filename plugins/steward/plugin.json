@@ -1,0 +1,10 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"default": "off",
+	"description": "Expose a folder-scoped whitelist and a separate Auto routing pool from an existing chat model provider.",
+	"icon": "visibility_off",
+	"name": "rcarmo.steward",
+	"requires": ["pi.harness", "pi.providers", "pi.sessions", "pi.transcript"],
+	"title": "Steward",
+	"version": "0.2.2"
+}

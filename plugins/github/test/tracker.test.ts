@@ -7,7 +7,7 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { owner, person, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { stagePlugin } from "../../../scripts/lib/stage-plugin.ts";
 import { api, type Cli } from "../api.ts";
-import { DAY, recent, Tracker } from "../contract.ts";
+import { DAY, freshness, recent, Tracker, TrackerHistory } from "../contract.ts";
 import { type CachedRepo, collect, discover, overview } from "../github.ts";
 import { due, Store } from "../store.ts";
 
@@ -238,6 +238,41 @@ it("prunes cached activity on paused ticks and on restart without running gh", a
 	assert.deepEqual(await cache(), []);
 	assert.equal(checks, 1);
 });
+it("projects separate rolling windows from the paused cache without polling or exposing closed work", async (test) => {
+	const dir = await mkdtemp(join(tmpdir(), "gh-freshness-"));
+	test.after(() => rm(dir, { recursive: true, force: true }));
+	let checks = 0;
+	const github = withListing(settings.repos, async () => {
+		checks++;
+		return response({
+			...result(),
+			visibility: "PUBLIC",
+			issues: {
+				nodes: [work(1, 2), work(2, DAY + 1), work(3, 2 * DAY, "CLOSED"), work(4, 7 * DAY + 1)],
+				pageInfo: end,
+			},
+			pulls: { nodes: [work(5, 3 * DAY), work(6, 6 * DAY), work(7, 2 * DAY, "MERGED")], pageInfo: end },
+		});
+	});
+	const store = new Store(dir, github, now);
+	await store.discover();
+	store.configure({ ...settings, enabled: false });
+	await store.refresh(true, undefined, now);
+	const read = (window: keyof typeof freshness, at = now) => store.rowsFor(at, freshness[window])[0]!;
+	const numbers = (row: ReturnType<typeof read>) => row.items.map(({ number }) => number);
+	assert.deepEqual(numbers(store.state.rows[0]!), [1]);
+	assert.deepEqual(numbers(read("3d")), [1, 2, 5]);
+	assert.deepEqual(numbers(read("3d", now + 1)), [1, 2]);
+	assert.deepEqual(numbers(read("7d")), [1, 2, 5, 6]);
+	assert.deepEqual(read("7d").days, read("24h").days);
+	assert.equal(read("7d").public, true);
+	const reopened = new Store(dir, github, now);
+	assert.equal(await reopened.refresh(false, undefined, now + 100), false);
+	assert.equal(reopened.rowsFor(now + 100, freshness["7d"])[0]?.public, undefined);
+	assert.deepEqual(numbers(reopened.rowsFor(now, freshness["7d"])[0]!), [1, 2, 5, 6]);
+	assert.equal(checks, 1);
+});
+
 it("serves an empty tracker to owners only without contacting gh", async (test) => {
 	const dir = await mkdtemp(join(tmpdir(), "gh-test-"));
 	test.after(() => rm(dir, { recursive: true, force: true }));
@@ -248,11 +283,16 @@ it("serves an empty tracker to owners only without contacting gh", async (test) 
 		await admin.root(async (call) => {
 			const ref = await call.get(Tracker, {});
 			assert.equal(await ref.refresh({}, call), false);
+			await call.get(TrackerHistory, { window: "7d" });
 			await assert.rejects(ref.configure(settings, call), /available/);
 		}, context);
 		const guest = await server.client(await person(server, { name: "Guest", in: [] }, context), context);
 		await assert.rejects(
 			guest.root((call) => call.get(Tracker, {}), context),
+			/owner/i,
+		);
+		await assert.rejects(
+			guest.root((call) => call.get(TrackerHistory, { window: "7d" }), context),
 			/owner/i,
 		);
 	} finally {

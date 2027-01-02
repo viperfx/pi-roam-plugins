@@ -35,11 +35,11 @@ export const historyStart = (at: number) => midnight(at) - 29 * DAY;
 // Keep closed work for daily counts, but never send it (or old titles) to the browser.
 type RecordOfWork = Item & { open: boolean };
 export type CachedRepo = Omit<Repo, "items"> & { work: RecordOfWork[] };
-export function overview({ work, ...row }: CachedRepo, now: number): Repo {
+export function overview({ work, ...row }: CachedRepo, now: number, duration = DAY): Repo {
 	return {
 		...row,
 		items: work
-			.filter((item) => item.open && item.updated >= now - DAY)
+			.filter((item) => item.open && item.updated >= now - duration)
 			.map(({ number, title, created, updated, pr }) => ({ number, title, created, updated, pr })),
 	};
 }

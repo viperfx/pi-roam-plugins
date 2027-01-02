@@ -1,7 +1,18 @@
 // Server facet for `rcarmo.telemetry`: serves the owner-only `TelemetryAdmin` configuration/status
-// contract and contributes the Graphite / VictoriaMetrics remote exporter into `rcarmo.usage.exporters`.
+// contract and `TelemetryHardware` demand-driven meters, and contributes the Graphite /
+// VictoriaMetrics remote exporter into `rcarmo.usage.exporters`. Hardware readings are pane-only:
+// sampled only on demand, never exported.
 
-import { allow, constant, contribute, defineFacet, deny, plugin, type TableItem } from "@earendil-works/pi-roam/v1";
+import {
+	allow,
+	constant,
+	contribute,
+	defineFacet,
+	deny,
+	plugin,
+	type TableItem,
+	untilAborted,
+} from "@earendil-works/pi-roam/v1";
 import { admitOwner, ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import type { UsageExporter } from "../usage/contract.server.ts";
 import {
@@ -9,11 +20,14 @@ import {
 	DEFAULT_INTERVAL_MINUTES,
 	DEFAULT_METRIC_PREFIX,
 	DEFAULT_QUERY_PORT,
+	type HardwareSnapshot,
 	TelemetryAdmin,
+	TelemetryHardware,
 	type TelemetryStatus,
 	TelemetryWorkerReader,
 	WEEKLY_WINDOW_DAYS,
 } from "./contract.ts";
+import { DemandMeters, HardwareSampler } from "./hardware.ts";
 import { telemetryPlugin } from "./plugin.ts";
 import { TokenTelemetryService } from "./service.ts";
 
@@ -42,36 +56,46 @@ const INITIAL_STATUS: TelemetryStatus = {
 	droppedBatches: 0,
 };
 
+interface TelemetryBundle {
+	readonly service: TokenTelemetryService;
+	readonly meters: DemandMeters;
+}
+
 export default defineFacet((host) => {
-	let activeService: TokenTelemetryService | undefined;
+	let bundle: TelemetryBundle | undefined;
 	const statusCell = {
 		current: INITIAL_STATUS,
 		listeners: new Set<() => void>(),
 	};
 
 	const refreshWatchables = async () => {
-		if (!activeService) return;
-		const status = await activeService.status();
-		statusCell.current = status;
+		if (!bundle) return;
+		statusCell.current = await bundle.service.status();
 		for (const notify of statusCell.listeners) notify();
+	};
+
+	const ensureBundle = (runtime: {
+		readonly dataDir: string;
+		readonly machine: { readonly hostname: string };
+	}): TelemetryBundle => {
+		if (!bundle) {
+			const service = new TokenTelemetryService({
+				dataDir: runtime.dataDir,
+				defaultInstance: runtime.machine.hostname,
+				onChange: () => {
+					void refreshWatchables().catch(() => {});
+				},
+			});
+			const meters = new DemandMeters(new HardwareSampler());
+			bundle = { service, meters };
+		}
+		return bundle;
 	};
 
 	contribute(host, telemetryPlugin.id("service"), (self) => {
 		const runtime = self.registry(ServerRuntime);
 
-		const ensureService = (): TokenTelemetryService => {
-			if (!activeService) {
-				const { dataDir, machine } = runtime.value;
-				activeService = new TokenTelemetryService({
-					dataDir,
-					defaultInstance: machine.hostname,
-					onChange: () => {
-						void refreshWatchables().catch(() => {});
-					},
-				});
-			}
-			return activeService;
-		};
+		const ensureService = (): TokenTelemetryService => ensureBundle(runtime.value).service;
 
 		const exporter: UsageExporter = {
 			id: "rcarmo.telemetry",
@@ -125,14 +149,15 @@ export default defineFacet((host) => {
 
 		self.open(
 			async () => {
-				const service = ensureService();
-				await service.start();
+				const active = ensureBundle(runtime.value);
+				await active.service.start();
 				await refreshWatchables();
-				return service;
+				return active;
 			},
-			async (service) => {
-				if (activeService === service) activeService = undefined;
-				await service.close();
+			async (active) => {
+				if (bundle === active) bundle = undefined;
+				active.meters.close();
+				await active.service.close();
 			},
 		);
 	});
@@ -160,19 +185,8 @@ export default defineFacet((host) => {
 				}
 			});
 
-			const requireService = (): TokenTelemetryService => {
-				if (!activeService) {
-					const { dataDir, machine } = runtime.value;
-					activeService = new TokenTelemetryService({
-						dataDir,
-						defaultInstance: machine.hostname,
-						onChange: () => {
-							void refreshWatchables().catch(() => {});
-						},
-					});
-				}
-				return activeService;
-			};
+			const requireBundle = (): TelemetryBundle => ensureBundle(runtime.value);
+			const requireService = (): TokenTelemetryService => requireBundle().service;
 
 			return {
 				status: self.derive([statusWatchable], ([value]) => value),
@@ -207,7 +221,7 @@ export default defineFacet((host) => {
 	host.serve(
 		TelemetryWorkerReader,
 		() => ({
-			status: async () => (activeService ? activeService.status() : statusCell.current),
+			status: async () => (bundle ? bundle.service.status() : statusCell.current),
 		}),
 		{
 			admit: (_params, principal) =>
@@ -215,5 +229,32 @@ export default defineFacet((host) => {
 					? constant(allow({}))
 					: constant(deny("rcarmo.telemetry: worker reader only")),
 		},
+	);
+
+	// Owner-only live meters: subscribing onLive is the demand signal — sampling starts with the
+	// first viewer and stops when the last one leaves (zero idle polling).
+	host.serve(
+		TelemetryHardware,
+		(_params, _principal, _admitted, self) => {
+			const runtime = self.registry(ServerRuntime);
+			const snapshotWatchable = self.writable<HardwareSnapshot | null>(null);
+
+			self.onLive(async (ctx) => {
+				if (ctx.abortSignal?.aborted) return;
+				const { meters } = ensureBundle(runtime.value);
+				snapshotWatchable.set(null);
+				const unsubscribe = meters.subscribe((snapshot) => snapshotWatchable.set(snapshot));
+				try {
+					await untilAborted(ctx);
+				} finally {
+					unsubscribe();
+				}
+			});
+
+			return {
+				snapshot: self.derive([snapshotWatchable], ([value]) => value),
+			};
+		},
+		{ admit: admitOwner },
 	);
 });

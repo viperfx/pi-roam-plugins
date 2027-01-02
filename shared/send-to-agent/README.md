@@ -35,6 +35,8 @@ If the pane removes expired actions, call `usePaneSendDeadline` from `use-deadli
 
 For structured submissions, retain the plugin’s own permission checks, revision checks and retry protocol. [Plan](../../plugins/plan/) and [System Map](../../plugins/systemmap/) need more than a text snapshot.
 
+An Escape that cancels a gesture in another pane leaves the preview and note in place. The [popup guard](../draft-keys/README.md) runs before the preview can discard them. Press Escape again to close the preview. A fresh Escape still closes a pending review and prevents submission after a late source check. It cannot recall a message already submitted.
+
 ## Test the boundary
 
 Use [`sendStandIn(session, onSend, canSend)`](test/stand-in.ts) in the `serve` array of [`fixturePage`](../test/README.md). Put that session in the test tree. Use a real pointer click for DOM selections. Verify the exact submitted text, recipient and omitted fields, not just the presence of the icon. See the [control tests](../../plugins/usage/test/send-control.test.tsx) and [Viewer browser test](../../plugins/viewer/test/finder-browser.test.ts).

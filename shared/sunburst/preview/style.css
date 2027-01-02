@@ -1,1 +1,6 @@
 @import "../sunburst.module.css";
+
+/* This specimen has no zoom or breadcrumb actions. */
+[data-sunburst] :is([data-sunburst-segment], nav span) {
+	cursor: default;
+}

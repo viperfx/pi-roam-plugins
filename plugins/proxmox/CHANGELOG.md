@@ -1,5 +1,36 @@
 # Changelog
 
+## [1.2.4] - 2027-01-01
+
+- Place Send to Agent and Refresh before settings in both dashboards. The empty session pane keeps setup guidance without repeating the tab title.
+
+## [1.2.3] - 2027-01-01
+
+- Stage the API token without a probe in New. Test saved connections and manage the HTTPS certificate setting in Preferences.
+- Summarise the exact QEMU target in native Machine intake and keep SSH setup separate from association.
+
+## [1.2.2] - 2027-01-01
+
+- Move SSH Machine association to a guest-card icon. Guest registration is checked only when a Pi owner opens that panel, not when expanding Details.
+- Use the saved **Allow self-signed TLS** setting for guest readiness, QEMU guest Machines, and guest consoles including the WebSocket. These routes still require HTTPS.
+
+## [1.2.1] - 2027-01-01
+
+- Document how agents request owner-reviewed guest enrolment and verify the resulting Machine grant.
+
+## [1.2.0] - 2026-12-31
+
+- Enrol an owner-reviewed Linux QEMU guest as a Machine for bounded Work and Files using its guest agent and an existing non-root account. Verify source and guest authority at use. Disconnect or revoke in the Machine’s Settings without deleting the VM. Guest lifecycle changes invalidate the native Machine and close consoles.
+- Add a person-only **Console only** route for configured QEMU serial sockets and LXC consoles. Pi verifies the running guest and cluster authority, forwards human input, and keeps tickets and console data out of agent tools and previews.
+
+## [1.1.0] - 2026-12-31
+
+- Pi owners with cluster **Edit** can review a guest’s current registration in **Details** over verified HTTPS. This read-only check does not enrol a Machine, verify a guest account or offer a console. SSH Machine association is unchanged.
+
+## [1.0.0] - 2026-12-29
+
+- Mark the cluster dashboard and permission-checked management tools as the 1.0 release.
+
 ## [0.2.17] - 2026-12-28
 
 - The dashboard and session pane share matching overview and chart history requests.

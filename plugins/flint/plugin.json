@@ -1,0 +1,23 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"default": "off",
+	"description": "Obsidian-style Markdown vault editor with cursor-aware live preview, typed properties, wikilinks, editable tables, image insert/resize/crop, outline, backlinks and autosave.",
+	"icon": "edit_square",
+	"name": "rcarmo.flint",
+	"requires": [
+		"pi.chrome",
+		"pi.coding",
+		"pi.commands",
+		"pi.environments",
+		"pi.files",
+		"pi.harness",
+		"pi.layout",
+		"pi.markdown-documents",
+		"pi.preferences",
+		"pi.sessions",
+		"pi.things",
+		"pi.transcript"
+	],
+	"title": "Flint",
+	"version": "0.2.1"
+}

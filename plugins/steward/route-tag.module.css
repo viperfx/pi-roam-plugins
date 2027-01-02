@@ -1,0 +1,22 @@
+.caption {
+	margin: 0;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	overflow-wrap: anywhere;
+}
+
+.caption a {
+	color: inherit;
+	text-decoration: underline;
+}
+
+.caption a:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+.hint {
+	min-inline-size: 0;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-caption, 500 12px / 16px system-ui, sans-serif);
+	overflow-wrap: anywhere;
+}

@@ -35,6 +35,7 @@ import {
 	detectPromptCacheRebills,
 	RETENTION_DAYS,
 	UsageAdmin,
+	UsageFleet,
 	UsagePanePreference,
 	type UsageReport,
 } from "../contract.ts";
@@ -203,7 +204,9 @@ it("records live worker turns and exposes rcarmo__usage__ledger__read in Code Mo
 					code: `const r = await tools.rcarmo__usage__ledger__read({ windowDays: 30, sessionOnly: true });
 					await tools.rcarmo__usage__pane__open({});
 					await tools.rcarmo__usage__pane__close({});
-					return r.windowDays + ":" + (r.totals.total > 0);`,
+					let unconfigured = false;
+					try { await tools.rcarmo__usage__ledger__fleet({}); } catch (error) { unconfigured = String(error).includes("fleet usage is not configured"); }
+					return r.windowDays + ":" + (r.totals.total > 0) + ":" + unconfigured;`,
 				}),
 				{ stopReason: "toolUse" },
 			),
@@ -211,7 +214,7 @@ it("records live worker turns and exposes rcarmo__usage__ledger__read in Code Mo
 	]);
 	const sub = await harness.ask("Read usage ledger", context);
 	assert.equal(sub.status, "done");
-	assert.match(harness.results()[0]?.text ?? "", /30:true/);
+	assert.match(harness.results()[0]?.text ?? "", /30:true:true/);
 	assert.deepEqual(harness.errors, []);
 	assert.deepEqual(server.errors, []);
 });
@@ -358,6 +361,28 @@ it("enforces live session read access in UsageAdmin and keeps aggregate details 
 	assert.equal(publicRemote.source, "graphite");
 	assert.equal(publicRemote.totals.total, 900);
 	assert.deepEqual(publicRemote.cacheRebills, []);
+	const fleet = (actor: Host<PiRoamPrincipal>) =>
+		actor.root(async (call) => (await call.get(UsageFleet, {})).report({ windowDays: 7 }, call), context);
+	const fleetReport = await fleet(worker);
+	assert.equal(fleetReport.totals.total, 900);
+	assert.deepEqual(Object.keys(fleetReport).sort(), [
+		"days",
+		"endDate",
+		"source",
+		"startDate",
+		"totals",
+		"windowDays",
+	]);
+	assert.doesNotMatch(JSON.stringify(fleetReport), /remote-session|Fixture fleet/);
+	await assert.rejects(fleet(reader), /session workers only/);
+	await server.host.root(async (root) => {
+		await (await root.get(Workspace, { workspace })).setRole!(
+			{ party: { kind: "agent", session }, role: "none" },
+			root,
+		);
+	}, context);
+	await assert.rejects(fleet(worker), /session read access required/);
+
 	const ownerRemote = await query(ownerClient, remote);
 	assert.equal(ownerRemote.totals.total, 900);
 	assert.deepEqual(new Set(ownerRemote.cacheRebills.map((event) => event.id)), new Set([first.id, second.id]));

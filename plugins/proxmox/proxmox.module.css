@@ -319,3 +319,15 @@
 	font: var(--semantic-typography-ui-secondary);
 	font-size: var(--resource-text-size, 12px);
 }
+
+.guestConsoleTerminal {
+	box-sizing: border-box;
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	block-size: clamp(11rem, 38vh, 24rem);
+	padding: var(--semantic-dimension-space-gap-small);
+	overflow: hidden;
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-primary);
+	border: 1px solid var(--semantic-color-border, currentColor);
+}

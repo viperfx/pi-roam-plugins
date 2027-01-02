@@ -10,6 +10,8 @@ For a selected result, call `rcarmo__dream__notes__get({ chunkId, expectedRevisi
 
 ## Separate indexing from consolidation
 
-Ask a Pi owner to **Rebuild index** in Dream preferences if a cited file changed. Agents can read status and recall, but only the owner can change storage, rebuild the index or start **Consolidate now**. Consolidation may send a bounded digest of session excerpts to the configured model provider.
+If a stale source blocks the task and `storageNeedsReview` is false, use Pi Roam’s native Question tool (`pi__things__workspace__ask`) or ask in chat. Ask a Pi owner to choose **Rebuild index** in **Your preferences → Dream** and tell you when it finishes. Include only the minimum context; do not copy private note text into the request. A request receipt is not confirmation that the index changed. After the owner replies, check `rcarmo__dream__status`, search again and verify the new passage against its revision. Do not retry the old chunk citation.
+
+Only the owner changes storage, rebuilds the index or starts **Consolidate now**. Rebuild indexes existing notes. Consolidation can send a digest of session excerpts to a configured model provider; do not ask for it to fix stale search results.
 
 If `storageNeedsReview` is set, do not browse or move the old notes directory on the person's behalf. Dream leaves those files untouched. Ask the owner to review and save a managed location in **Dream** preferences. Hiding the pane does not stop recording.

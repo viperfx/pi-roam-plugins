@@ -27,14 +27,20 @@
     "sync:catalog": "bun scripts/sync-catalog.ts --write",
     "check:catalog": "bun scripts/sync-catalog.ts --check",
     "build:site": "bun build.ts",
-    "format": "./node_modules/.bin/biome check --write plugins shared",
+    "build:book": "bun scripts/site/book/build-pdf.ts",
+    "format": "./node_modules/.bin/biome check --write plugins shared build.ts site-layout.test.ts catalog-contrast.test.ts route-plugin-checks.test.ts scripts/route-plugin-checks.ts scripts/lib/catalog-theme.ts scripts/site",
+    "check:site": "./node_modules/.bin/biome check --error-on-warnings build.ts site-layout.test.ts catalog-contrast.test.ts route-plugin-checks.test.ts scripts/route-plugin-checks.ts scripts/lib/catalog-theme.ts scripts/site",
+    "check:repo": "bun run check:icons && bun run check:catalog && bun scripts/check-plugins.ts --repository",
     "check": "bun run check:icons && bun run check:catalog && bun scripts/check-plugins.ts",
-    "test:repo": "bun test catalog-contrast.test.ts icons.test.ts sync-catalog.test.ts route-plugin-checks.test.ts triage-issue.test.ts site-layout.test.ts catalog-markdown.test.ts shared/pane-read-cache/cache.test.ts shared/sunburst/sunburst.test.ts shared/file-revision/file-revision.test.ts",
+    "test:repo": "bun test catalog-contrast.test.ts icons.test.ts sync-catalog.test.ts route-plugin-checks.test.ts triage-issue.test.ts catalog-source.test.ts catalog-markdown.test.ts shared/pane-read-cache/cache.test.ts shared/sunburst/sunburst.test.ts shared/file-revision/file-revision.test.ts shared/model-allowlist/model-allowlist.test.ts shared/model-order/model-order.test.ts",
+    "test:site": "bun test site-layout.test.ts",
+    "test:shared": "bun scripts/test-shared-components.ts",
     "test:plugins": "bun scripts/run-plugin-tests.ts",
-    "test": "bun run test:repo && bun run test:plugins"
+    "test": "bun run test:repo && bun run test:site && bun run test:shared && bun run test:plugins"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-javascript": "^6.2.5",
     "@codemirror/lang-markdown": "^6.5.3",
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
@@ -50,8 +56,12 @@
     "@testing-library/user-event": "14.6.14",
     "@types/node": "22.19.19",
     "jsdom": "31.0.1",
+    "linkedom": "0.18.12",
     "marked": "18.3.0",
+    "pagedjs": "0.4.3",
+    "pdf-lib": "1.17.1",
     "pele": "1.13.0",
+    "playwright": "1.60.0",
     "typescript": "7.1.1-rc",
     "wawoff2": "2.0.1"
   }

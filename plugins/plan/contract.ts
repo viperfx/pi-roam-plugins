@@ -1,6 +1,8 @@
 // Shared contract, schemas, preferences, and worker remote for `rcarmo.plan`.
 
-import { bool, obj, Session, SessionId } from "@earendil-works/pi-roam/v1";
+import { bool, evolve, int, obj, opt, Session, SessionId, str } from "@earendil-works/pi-roam/v1";
+import { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
+import { MAX_PLAN_BYTES, SessionPlan } from "../../shared/plan-contract.ts";
 import { DEFAULT_PLAN, type SessionPlanSnapshot } from "./markdown.ts";
 import { planPlugin } from "./plugin.ts";
 
@@ -71,6 +73,24 @@ export {
 	SessionPlan,
 	StructuredSessionPlanSchema,
 } from "../../shared/plan-contract.ts";
+
+// Keep SessionPlan v1 intact for older panes and Goals. Only the two publication arguments change.
+// Never downgrade a guarded request to v1: it cannot compare the reviewed source.
+const guard = {
+	expectedRevision: opt(int({ min: 0 })),
+	expectedMarkdown: opt(str({ max: MAX_PLAN_BYTES })),
+};
+export const SessionPlanV2 = evolve(SessionPlan, (plan) =>
+	plan.args("write", obj({ markdown: str({ max: MAX_PLAN_BYTES }), ...guard })).args(
+		"submit",
+		obj({
+			conversation: ConversationKey,
+			markdown: opt(str({ max: MAX_PLAN_BYTES })),
+			...guard,
+			requestId: str({ min: 1, max: 200 }),
+		}),
+	),
+);
 
 // A live request, not saved layout state. Reopening later cannot replay a close.
 export const PlanPaneCloseEvent = obj({});

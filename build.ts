@@ -27,6 +27,13 @@ import {
 import { pluginsByLastChange } from "./scripts/lib/catalog-order.ts";
 import { CATALOG_COLOURS, CATALOG_FONTS, publishCatalogFonts } from "./scripts/lib/catalog-theme.ts";
 import { OG_HEIGHT, OG_WIDTH, type SocialCard, writeSocialCards } from "./scripts/lib/social-cards.ts";
+import { BOOK_PDF, buildBookArtifacts, publishBookPdf } from "./scripts/site/book/build-pdf.ts";
+import {
+	publishBookDecorations,
+	renderBookBanner,
+	renderBookWeb,
+	verifyBookLinks,
+} from "./scripts/site/book/render-web.ts";
 import { collectComponents, exampleStyles, publishExamples } from "./scripts/site/components.ts";
 import { catalogMarkdown } from "./scripts/site/markdown.ts";
 import { componentPage, designPage } from "./scripts/site/pages.ts";
@@ -40,6 +47,9 @@ const OG_DIR = join(OUT, "assets", "og");
 
 const catalog = JSON.parse(readFileSync(join(ROOT, "catalog.json"), "utf8")) as Catalog;
 const shippedSlugs = new Set(catalog.plugins.map((p) => p.slug));
+const book = await buildBookArtifacts();
+const testStandalone = process.env.BOOK_TEST_STANDALONE;
+if (testStandalone) writeFileSync(testStandalone, book.standaloneHtml, { flag: "wx", mode: 0o600 });
 const iconBySlug = new Map(ICON_ITEMS.map((i) => [i.slug, i]));
 
 rmSync(OUT, { recursive: true, force: true });
@@ -168,6 +178,7 @@ const CSS = `${publishCatalogFonts(join(OUT, "assets"))}
   --font-serif: ${CATALOG_FONTS.serif};
   --font-sans: ${CATALOG_FONTS.sans};
   --font-mono: ${CATALOG_FONTS.mono};
+  --font-pixel: ${CATALOG_FONTS.pixel};
 
   /* Symmetric centered tracks: central reading prose, outset media/code/tables, and wide tile grids */
   --gutter: clamp(1.25rem, 4.5vw, 3rem);
@@ -263,7 +274,7 @@ body {
   font-kerning: normal;
   font-variant-ligatures: common-ligatures contextual;
   font-variant-numeric: lining-nums proportional-nums;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -274,7 +285,6 @@ a {
   text-decoration-color: var(--link-rule);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.18em;
-  transition: color 0.14s ease, text-decoration-color 0.14s ease;
 }
 a:hover {
   color: var(--link-hover);
@@ -809,19 +819,31 @@ main {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
 }
+table {
+  overflow-wrap: normal;
+  word-break: normal;
+}
 .prose table {
   width: 100%;
+  min-width: 30rem;
   border-collapse: collapse;
   font-family: var(--font-sans);
   font-size: 0.84rem;
   line-height: 1.42;
   font-variant-numeric: lining-nums tabular-nums;
 }
+.prose table:not(:has(th:nth-child(3))) {
+  min-width: 0;
+}
 .prose th, .prose td {
   border-bottom: 1px solid var(--border);
   padding: 0.5rem 0.65rem;
   text-align: left;
   vertical-align: top;
+  min-width: 7.5rem;
+}
+.prose table:not(:has(th:nth-child(3))) :is(th, td) {
+  min-width: 0;
 }
 .prose th {
   font-size: 0.7rem;
@@ -866,6 +888,7 @@ main {
   .copy-btn { align-self: flex-end; }
 }
 ${readFileSync(join(ROOT, "scripts/site/guide.css"), "utf8")}
+${readFileSync(join(ROOT, "scripts/site/book/book-web.css"), "utf8")}
 
 `;
 
@@ -905,7 +928,7 @@ function renderShell(opts: {
 	path: string;
 	ogImage: ReturnType<typeof social>;
 	rootRel: string;
-	activeNav: "catalog" | "design" | "components";
+	activeNav: "catalog" | "book" | "design" | "components";
 	body: string;
 }): string {
 	const r = opts.rootRel;
@@ -953,6 +976,7 @@ function renderShell(opts: {
       <div class="nav-links">
         <a href="${r}" class="${opts.activeNav === "catalog" ? "active" : ""}">Catalog</a>
         <a href="${r}#roadmap">Roadmap</a>
+        <a href="${r}book/"${opts.activeNav === "book" ? ' class="active" aria-current="page"' : ""}>Book</a>
         <a href="${r}design/" ${opts.activeNav === "design" ? 'class="active" aria-current="page"' : ""}>Design</a>
         <a href="${r}components/"${opts.activeNav === "components" ? ' class="active" aria-current="page"' : ""}>Components</a>
         <div class="nav-links-aux">
@@ -967,8 +991,8 @@ ${opts.body}
   </main>
   <footer class="site-footer">
     <div class="site-footer-inner">
-      <span>Community &amp; operator plugins for Pi Roam · <a href="${r}design/">Design</a></span>
-      <span><a href="${REPO_URL}">rcarmo/pi-roam-plugins</a> · MIT License</span>
+      <span>Community &amp; operator plugins for Pi Roam · <a href="${r}book/">Book</a> · <a href="${r}book/${BOOK_PDF}">PDF</a> · <a href="${r}design/">Design</a></span>
+      <span><a href="${REPO_URL}">rcarmo/pi-roam-plugins</a> · MIT License · Telemetry via <a href="https://clarity.microsoft.com/" rel="noopener noreferrer">Microsoft Clarity</a></span>
     </div>
   </footer>
   <script>
@@ -1203,6 +1227,8 @@ const indexBody = `    <section class="hero col-prose">
       <button class="copy-btn" type="button" data-copy="${esc(installRootCmd)}">Copy</button>
     </div>
 
+    ${renderBookBanner(catalog.plugins.length, book.audit.pages, (book.structure.meta.edition ?? "").replace(/^Version /u, ""))}
+
     <div class="toolbar col-wide">
       <input class="search" id="q" type="search" placeholder="Filter plugins by name, capability, maintainer, or tier…"/>
       <div class="filter-pills" id="filters">
@@ -1278,6 +1304,29 @@ writeFileSync(
 		body: indexBody,
 	}),
 );
+
+const bookTitle = "Pi Roam architecture";
+const bookDescription = "Core abstractions, runtime components and plugin extension patterns across Pi Roam 1.12.0.";
+const bookImage = social("book", {
+	title: bookTitle,
+	description: bookDescription,
+	kicker: "ARCHITECTURE REFERENCE · PDF + WEB",
+	identifier: `${book.publicationLabel} · ${book.audit.pages} pp`,
+	icon: "brand",
+});
+publishBookPdf(OUT, book.pdfBytes);
+publishBookDecorations(OUT, book.decorations);
+const bookHtml = renderShell({
+	title: bookTitle,
+	description: bookDescription,
+	path: "book/",
+	ogImage: bookImage,
+	rootRel: "../",
+	activeNav: "book",
+	body: renderBookWeb(book, catalog, gallery),
+});
+writeFileSync(join(OUT, "book", "index.html"), bookHtml);
+verifyBookLinks(OUT, bookHtml);
 
 await writeSocialCards(OG_DIR, socialCards);
 

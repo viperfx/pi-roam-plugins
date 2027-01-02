@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { lstat, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { Marked } from "marked";
+import { withoutComments } from "./lib/markdown-comments.ts";
 
 const REPO_SOURCE = "git:github.com/rcarmo/pi-roam-plugins";
 const SITE_BASE = "https://rcarmo.github.io/pi-roam-plugins";
@@ -141,10 +142,14 @@ const GITHUB_LOGIN_RE = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/;
 const SINGLE_WORD_SLUG_RE = /^[a-z][a-z0-9]*$/;
 const commonMark = new Marked();
 
-/** Reject raw HTML at the token boundary, without treating code or autolinks as markup. */
+/**
+ * Reject raw HTML at the token boundary, without treating code or autolinks
+ * as markup. Well-formed HTML comments are allowed: they render as nothing
+ * and carry author notes (e.g. grounding for rewrites).
+ */
 export function assertPureCommonMark(markdown: string, label: string): void {
 	commonMark.walkTokens(commonMark.lexer(markdown), (token) => {
-		if (token.type === "html") {
+		if (token.type === "html" && withoutComments(token.raw).includes("<")) {
 			throw new Error(`${label}: raw HTML is not supported in Pi Roam plugin Markdown; use pure CommonMark`);
 		}
 	});

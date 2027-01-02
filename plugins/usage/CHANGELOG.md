@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.14] - 2027-01-01
+
+- Place Refresh usage charts before Telemetry settings. Refresh keeps keyboard focus and chart positions while the report loads.
+
+## [0.1.13] - 2027-01-01
+
+- Add a fleet aggregate tool for configured remote usage, without instance identifiers, routes or individual events.
+
 ## [0.1.12] - 2026-12-28
 
 - Instances of the Usage pane now share reads for the same scope, window and ledger revision.

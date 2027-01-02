@@ -119,6 +119,18 @@ describe("shared/system-map layout and routing invariants", () => {
 		);
 	});
 
+	test("strips XML-forbidden control characters from rendered text (#201)", () => {
+		const spec = {
+			...DEPLOYMENT_MAP_SPEC,
+			title: "Bad\u0000\u0007 title\u001f",
+			headline: "Bad\u0000\u0007 title\u001f",
+		};
+		const svg = renderSystemMapSvg(spec, { theme: "light", includeChrome: true });
+		// biome-ignore lint/suspicious/noControlCharactersInRegex: asserting no control characters remain.
+		assert.ok(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(svg));
+		assert.match(svg, /Bad title/);
+	});
+
 	test("renders valid standalone SVG in auto, dark, and light modes", () => {
 		for (const theme of ["auto", "dark", "light"] as const) {
 			const svg = renderSystemMapSvg(DEPLOYMENT_MAP_SPEC, { theme, includeChrome: true });

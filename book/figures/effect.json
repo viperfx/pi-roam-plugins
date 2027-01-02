@@ -1,0 +1,457 @@
+{
+  "id": "fig-effect-scene",
+  "title": "Configuration cascade and policy precedence",
+  "description": "Propagation from Global through Project to Session across additive rules, override switches, subtree suppression and downward role caps, paired with a table of file-level policy locks enforced inside ThingsStore.",
+  "width": 960,
+  "height": 672,
+  "panels": [
+    {
+      "x": 190,
+      "y": 34,
+      "w": 758,
+      "h": 404
+    }
+  ],
+  "nodes": [
+    {
+      "id": "ef-global",
+      "x": 24,
+      "y": 108,
+      "w": 154,
+      "h": 81,
+      "title": "Global",
+      "lines": [
+        "root place"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "ef-project",
+      "x": 24,
+      "y": 226,
+      "w": 154,
+      "h": 81,
+      "title": "Project",
+      "lines": [
+        "child place"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "ef-session",
+      "x": 24,
+      "y": 344,
+      "w": 154,
+      "h": 81,
+      "title": "Session",
+      "lines": [
+        "leaf place"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "ef-c00",
+      "x": 204,
+      "y": 108,
+      "w": 174,
+      "h": 81,
+      "title": "Rules A",
+      "lines": [
+        "seeded at Global"
+      ],
+      "role": "value"
+    },
+    {
+      "id": "ef-c01",
+      "x": 390,
+      "y": 108,
+      "w": 174,
+      "h": 81,
+      "title": "All tools on",
+      "lines": [
+        "override: true"
+      ],
+      "role": "value"
+    },
+    {
+      "id": "ef-c02",
+      "x": 576,
+      "y": 108,
+      "w": 174,
+      "h": 81,
+      "title": "Server M",
+      "lines": [
+        "active at Global"
+      ],
+      "role": "value"
+    },
+    {
+      "id": "ef-c03",
+      "x": 762,
+      "y": 108,
+      "w": 174,
+      "h": 81,
+      "title": "Owner: Admin",
+      "lines": [
+        "Team: Editor"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "ef-c10",
+      "x": 204,
+      "y": 226,
+      "w": 174,
+      "h": 81,
+      "title": "Rules B",
+      "lines": [
+        "appends after A"
+      ],
+      "role": "value"
+    },
+    {
+      "id": "ef-c11",
+      "x": 390,
+      "y": 226,
+      "w": 174,
+      "h": 81,
+      "title": "bash = off",
+      "lines": [
+        "overrides Global"
+      ],
+      "role": "value"
+    },
+    {
+      "id": "ef-c12",
+      "x": 576,
+      "y": 226,
+      "w": 174,
+      "h": 81,
+      "title": "Disable here",
+      "lines": [
+        "hides M below"
+      ],
+      "role": "error"
+    },
+    {
+      "id": "ef-c13",
+      "x": 762,
+      "y": 226,
+      "w": 174,
+      "h": 81,
+      "title": "Project role",
+      "lines": [
+        "Team = Editor"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "ef-c20",
+      "x": 204,
+      "y": 344,
+      "w": 174,
+      "h": 81,
+      "title": "A, then B",
+      "lines": [
+        "path-ordered"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "ef-c21",
+      "x": 390,
+      "y": 344,
+      "w": 174,
+      "h": 81,
+      "title": "bash = off",
+      "lines": [
+        "nearest wins"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "ef-c22",
+      "x": 576,
+      "y": 344,
+      "w": 174,
+      "h": 81,
+      "title": "Withheld",
+      "lines": [
+        "no fallback"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "ef-c23",
+      "x": 762,
+      "y": 344,
+      "w": 174,
+      "h": 81,
+      "title": "Participant cap",
+      "lines": [
+        "agent:S = Editor"
+      ],
+      "role": "code"
+    }
+  ],
+  "edges": [
+    {
+      "id": "ef-p1",
+      "points": [
+        [
+          101,
+          189
+        ],
+        [
+          101,
+          226
+        ]
+      ],
+      "kind": "flow",
+      "from": "ef-global",
+      "to": "ef-project"
+    },
+    {
+      "id": "ef-p2",
+      "points": [
+        [
+          101,
+          307
+        ],
+        [
+          101,
+          344
+        ]
+      ],
+      "kind": "flow",
+      "from": "ef-project",
+      "to": "ef-session"
+    },
+    {
+      "id": "ef-e10",
+      "points": [
+        [
+          291,
+          189
+        ],
+        [
+          291,
+          226
+        ]
+      ],
+      "kind": "optional",
+      "from": "ef-c00",
+      "to": "ef-c10"
+    },
+    {
+      "id": "ef-e11",
+      "points": [
+        [
+          477,
+          189
+        ],
+        [
+          477,
+          226
+        ]
+      ],
+      "kind": "optional",
+      "from": "ef-c01",
+      "to": "ef-c11"
+    },
+    {
+      "id": "ef-e12",
+      "points": [
+        [
+          663,
+          189
+        ],
+        [
+          663,
+          226
+        ]
+      ],
+      "kind": "optional",
+      "from": "ef-c02",
+      "to": "ef-c12"
+    },
+    {
+      "id": "ef-e13",
+      "points": [
+        [
+          849,
+          189
+        ],
+        [
+          849,
+          226
+        ]
+      ],
+      "kind": "optional",
+      "from": "ef-c03",
+      "to": "ef-c13"
+    },
+    {
+      "id": "ef-e20",
+      "points": [
+        [
+          291,
+          307
+        ],
+        [
+          291,
+          344
+        ]
+      ],
+      "kind": "optional",
+      "from": "ef-c10",
+      "to": "ef-c20"
+    },
+    {
+      "id": "ef-e21",
+      "points": [
+        [
+          477,
+          307
+        ],
+        [
+          477,
+          344
+        ]
+      ],
+      "kind": "optional",
+      "from": "ef-c11",
+      "to": "ef-c21"
+    },
+    {
+      "id": "ef-e22",
+      "points": [
+        [
+          663,
+          307
+        ],
+        [
+          663,
+          344
+        ]
+      ],
+      "kind": "error",
+      "from": "ef-c12",
+      "to": "ef-c22"
+    },
+    {
+      "id": "ef-e23",
+      "points": [
+        [
+          849,
+          307
+        ],
+        [
+          849,
+          344
+        ]
+      ],
+      "kind": "optional",
+      "from": "ef-c13",
+      "to": "ef-c23"
+    }
+  ],
+  "labels": [
+    {
+      "x": 204,
+      "y": 62,
+      "text": "Additive config",
+      "caps": true
+    },
+    {
+      "x": 204,
+      "y": 86,
+      "text": "accumulates in order",
+      "serif": true
+    },
+    {
+      "x": 390,
+      "y": 62,
+      "text": "Override config",
+      "caps": true
+    },
+    {
+      "x": 390,
+      "y": 86,
+      "text": "nearest visible wins",
+      "serif": true
+    },
+    {
+      "x": 576,
+      "y": 62,
+      "text": "Disabled subtree",
+      "caps": true
+    },
+    {
+      "x": 576,
+      "y": 86,
+      "text": "suppressed below",
+      "serif": true
+    },
+    {
+      "x": 762,
+      "y": 62,
+      "text": "Role propagation",
+      "caps": true
+    },
+    {
+      "x": 762,
+      "y": 86,
+      "text": "capped on ancestors",
+      "serif": true
+    },
+    {
+      "x": 24,
+      "y": 466,
+      "text": "Policy lock precedence on seeded global kinds · enforced at ThingsStore commit",
+      "caps": true
+    }
+  ],
+  "tables": [
+    {
+      "x": 24,
+      "y": 482,
+      "width": 912,
+      "columns": [
+        {
+          "title": "Layer (highest first)",
+          "width": 196,
+          "mono": true
+        },
+        {
+          "title": "Authority",
+          "width": 184
+        },
+        {
+          "title": "Enforcement inside ThingsStore",
+          "width": 532
+        }
+      ],
+      "rows": [
+        [
+          "/etc/pi/pi.json",
+          "Device administrator",
+          "Locks fields; denied kinds or MCP URLs return no answer"
+        ],
+        [
+          "<data>/pi.json",
+          "Instance owner",
+          "Seeds values and locks fields left open by device policy"
+        ],
+        [
+          "Settings UI / RPC",
+          "Workspace Admin",
+          "Mutates unlocked fields only; locked writes reject"
+        ]
+      ]
+    }
+  ],
+  "notes": [
+    "Propagation fixture above; policy precedence derived from docs/things.md and plugins/mcp/README.md."
+  ]
+}

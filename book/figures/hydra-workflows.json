@@ -1,0 +1,266 @@
+{
+  "id": "fig-hydra-workflows-scene",
+  "title": "Hydra provisioning, mutual key pinning and pairing revocation",
+  "description": "Top: Inbox-approved provisioning reserves the slot with a durable lease and 10-minute ticket, delivers one installation attempt over a native host or handoff profile, verifies the downloaded archive against the pinned digest, and claims the slot over Iroh. Bottom: owner revocation checks the peer generation under flock, removes outstanding invitations and syncs the folder, rechecks authority and generation before unlinking peer and history.v1, and closes active channels.",
+  "width": 960,
+  "height": 816,
+  "panels": [
+    {
+      "x": 24,
+      "y": 34,
+      "w": 912,
+      "h": 364,
+      "title": "Workflow 1 · Inbox-approved provisioning, archive check and key pinning"
+    },
+    {
+      "x": 24,
+      "y": 418,
+      "w": 912,
+      "h": 344,
+      "title": "Workflow 2 · Pairing revocation, invitation removal and channel teardown"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "hw-p1",
+      "x": 36,
+      "y": 104,
+      "w": 204,
+      "h": 136,
+      "title": "1. Inbox review",
+      "lines": [
+        "agent proposes",
+        "owner approves",
+        "no ticket in chat"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "hw-p2",
+      "x": 260,
+      "y": 104,
+      "w": 208,
+      "h": 136,
+      "title": "2. Lease & send",
+      "lines": [
+        "fsync lease + invite",
+        "host or profile",
+        "1 delivery attempt"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "hw-p3",
+      "x": 488,
+      "y": 104,
+      "w": 204,
+      "h": 136,
+      "title": "3. Verified setup",
+      "lines": [
+        "checks digest",
+        "sets up systemd",
+        "new or kept key"
+      ],
+      "role": "value"
+    },
+    {
+      "id": "hw-p4",
+      "x": 712,
+      "y": 104,
+      "w": 212,
+      "h": 136,
+      "title": "4. Claim & pin",
+      "lines": [
+        "hello: 3 s",
+        "admit + ack: 10 s",
+        "writes <slot>/peer"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "hw-mir",
+      "x": 360,
+      "y": 280,
+      "w": 460,
+      "h": 92,
+      "title": "Release archive mirror (HTTPS)",
+      "lines": [
+        "receives archive filename only · no invitation sent"
+      ],
+      "role": "neutral"
+    },
+    {
+      "id": "hw-r1",
+      "x": 36,
+      "y": 492,
+      "w": 204,
+      "h": 136,
+      "title": "1. Pin check",
+      "lines": [
+        "owner + pair tick",
+        "pairingRevision",
+        "matches peer gen"
+      ],
+      "role": "control"
+    },
+    {
+      "id": "hw-r2",
+      "x": 260,
+      "y": 492,
+      "w": 208,
+      "h": 136,
+      "title": "2. Clear invites",
+      "lines": [
+        "under dir flock",
+        "unlink invite files",
+        "fsync slot folder"
+      ],
+      "role": "error"
+    },
+    {
+      "id": "hw-r3",
+      "x": 488,
+      "y": 492,
+      "w": 204,
+      "h": 136,
+      "title": "3. Unlink peer",
+      "lines": [
+        "recheck owner+gen",
+        "unlink peer+history",
+        "fsync slot folder"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "hw-r4",
+      "x": 712,
+      "y": 492,
+      "w": 212,
+      "h": 136,
+      "title": "4. Teardown",
+      "lines": [
+        "closeBrokers",
+        "reconnectMachine",
+        "250 ms sweep"
+      ],
+      "role": "effect"
+    }
+  ],
+  "edges": [
+    {
+      "id": "hw-e1",
+      "points": [
+        [
+          240,
+          172
+        ],
+        [
+          260,
+          172
+        ]
+      ],
+      "kind": "flow",
+      "from": "hw-p1",
+      "to": "hw-p2"
+    },
+    {
+      "id": "hw-e2",
+      "points": [
+        [
+          468,
+          172
+        ],
+        [
+          488,
+          172
+        ]
+      ],
+      "kind": "flow",
+      "from": "hw-p2",
+      "to": "hw-p3"
+    },
+    {
+      "id": "hw-e3",
+      "points": [
+        [
+          692,
+          172
+        ],
+        [
+          712,
+          172
+        ]
+      ],
+      "kind": "flow",
+      "from": "hw-p3",
+      "to": "hw-p4"
+    },
+    {
+      "id": "hw-em",
+      "points": [
+        [
+          590,
+          280
+        ],
+        [
+          590,
+          240
+        ]
+      ],
+      "kind": "data",
+      "from": "hw-mir",
+      "to": "hw-p3"
+    },
+    {
+      "id": "hw-e4",
+      "points": [
+        [
+          240,
+          560
+        ],
+        [
+          260,
+          560
+        ]
+      ],
+      "kind": "flow",
+      "from": "hw-r1",
+      "to": "hw-r2"
+    },
+    {
+      "id": "hw-e5",
+      "points": [
+        [
+          468,
+          560
+        ],
+        [
+          488,
+          560
+        ]
+      ],
+      "kind": "flow",
+      "from": "hw-r2",
+      "to": "hw-r3"
+    },
+    {
+      "id": "hw-e6",
+      "points": [
+        [
+          692,
+          560
+        ],
+        [
+          712,
+          560
+        ]
+      ],
+      "kind": "flow",
+      "from": "hw-r3",
+      "to": "hw-r4"
+    }
+  ],
+  "notes": [
+    "Re-pairing issues a fresh invitation while preserving workspace roles; deleting calls machineGone and forgetSlot."
+  ]
+}

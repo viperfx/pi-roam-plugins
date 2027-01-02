@@ -258,9 +258,18 @@ it("uses real machine ticks and environment I/O, detects conflicts and exposes t
 					try {
 						await tools.rcarmo__drawio__diagram__write({ path: "escape/drafts/new.drawio", xml: ${JSON.stringify(xml)} });
 					} catch (error) { escapeRefused = String(error).includes("escapes the working folder"); }
+					const edited = await tools.rcarmo__drawio__diagram__write({ path: "example.drawio", xml: ${JSON.stringify(xml)}, expectedRevision: inspect.revision });
+					const after = await tools.rcarmo__drawio__diagram__inspect({ path: "example.drawio" });
+					let staleRefused = false;
+					try { await tools.rcarmo__drawio__diagram__write({ path: "example.drawio", xml: ${JSON.stringify(xml.replace("Client", "Must not write"))}, expectedRevision: inspect.revision }); }
+					catch (error) { staleRefused = String(error).includes("Diagram changed"); }
+					let missingRefused = false;
+					try { await tools.rcarmo__drawio__diagram__write({ path: "absent/never-created.drawio", xml: ${JSON.stringify(xml)}, expectedRevision: inspect.revision }); }
+					catch { missingRefused = true; }
+					const revisionMatches = edited.revision === after.revision && edited.revision !== inspect.revision;
 					const open = await tools.rcarmo__drawio__diagram__open({ path: "nested/drafts/authored.dio" });
 					const closed = await tools.rcarmo__drawio__diagram__close({ path: "nested/drafts/authored.dio" });
-					return { validate, corrupt, inspect, write, open, closed, linkRefused, escapeRefused };
+					return { validate, corrupt, inspect, write, open, closed, linkRefused, escapeRefused, revisionMatches, staleRefused, missingRefused };
 				`,
 						}),
 						{ stopReason: "toolUse" },
@@ -277,6 +286,11 @@ it("uses real machine ticks and environment I/O, detects conflicts and exposes t
 			assert.match(result.text, /"closed":true/);
 			assert.match(result.text, /"linkRefused":true/);
 			assert.match(result.text, /"escapeRefused":true/);
+			assert.match(result.text, /"revisionMatches":true/);
+			assert.match(result.text, /"staleRefused":true/);
+			assert.match(result.text, /"missingRefused":true/);
+			assert.equal(await readFile(path, "utf8"), xml);
+			await assert.rejects(stat(join(folder, "absent")), /ENOENT/);
 			await assert.rejects(stat(join(escapeDir, "drafts")), /ENOENT/);
 			assert.equal(await readFile(join(folder, "nested", "drafts", "authored.dio"), "utf8"), xml);
 			assert.deepEqual(server.errors, []);

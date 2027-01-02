@@ -7,6 +7,7 @@ export const CATALOG_FONTS = {
 	serif: '"Niphra Serif", "Niphra Serif Fallback", Georgia, serif',
 	sans: '"Niphra Sans", "Helvetica Neue", Arial, sans-serif',
 	mono: '"Niphra Mono", "SFMono-Regular", ui-monospace, Menlo, Monaco, Consolas, monospace',
+	pixel: '"DepartureMono", "Niphra Mono", ui-monospace, monospace',
 } as const;
 
 export const NIPHRA_ROOT = dirname(fileURLToPath(import.meta.resolve("@earendil-works/elanor-fonts/niphra-serif.css")));
@@ -19,15 +20,17 @@ export function publishCatalogFonts(assets: string): string {
 	mkdirSync(out, { recursive: true });
 	cpSync(join(NIPHRA_ROOT, "files"), join(out, "files"), {
 		recursive: true,
-		filter: (src) => src === join(NIPHRA_ROOT, "files") || /[/\\]Niphra[^/\\]+\.woff2$/u.test(src),
+		filter: (src) =>
+			src === join(NIPHRA_ROOT, "files") || /[/\\](?:Niphra[^/\\]+|DepartureMono-Regular)\.woff2$/u.test(src),
 	});
 	cpSync(join(NIPHRA_ROOT, "licenses"), join(out, "licenses"), {
 		recursive: true,
-		filter: (src) => src === join(NIPHRA_ROOT, "licenses") || /[/\\]niphra-[^/\\]+\.txt$/u.test(src),
+		filter: (src) =>
+			src === join(NIPHRA_ROOT, "licenses") || /[/\\](?:niphra-[^/\\]+|departure-mono)\.txt$/u.test(src),
 	});
-	return ["serif", "sans", "mono"]
+	return ["niphra-serif", "niphra-sans", "niphra-mono", "departure-mono"]
 		.map((family) =>
-			readFileSync(join(NIPHRA_ROOT, `niphra-${family}.css`), "utf8").replaceAll(
+			readFileSync(join(NIPHRA_ROOT, `${family}.css`), "utf8").replaceAll(
 				"url('./files/",
 				`url('./${folder}/files/`,
 			),

@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { it, type MockTracker } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, type ThingId } from "@earendil-works/pi-roam/v1";
 import type { ModelId } from "@earendil-works/pi-roam/v1/providers";
 import { Things } from "@earendil-works/pi-roam/v1/server";
@@ -33,6 +34,7 @@ import {
 	validateHttpsDestinationUrl,
 } from "../dispatcher.ts";
 import { postPublicWebhook } from "../webhook-transport.ts";
+import { runTransition } from "../worker.ts";
 
 const fakeVaultId = ids.thing("vault") as ThingId;
 
@@ -554,6 +556,229 @@ it("migrates an unscoped legacy delivery without disclosing it to workers", asyn
 			assert.deepEqual(store.workerStatus(undefined).recentDeliveries, []);
 		} finally {
 			store.close();
+		}
+	} finally {
+		await rm(isolated, { recursive: true, force: true });
+	}
+});
+
+it("only publishes safe run-end classifications and matching final provider errors", async () => {
+	const taskId = "notify-run-end-task" as never;
+	const answerId = "notify-run-end-answer" as never;
+	const secret = "provider request body: token=secret";
+	const withEntry = (entry: unknown) => ({ entry: async (): Promise<never> => entry as never });
+	const unanswered = (reason: string, detail?: string, last = answerId) => ({
+		kind: "unanswered",
+		reason,
+		...(detail === undefined ? {} : { detail }),
+		taskId,
+		last,
+	});
+	const finalError = {
+		byTaskId: taskId,
+		kind: "pi.assistant",
+		model: [{ role: "assistant", stopReason: "error", errorMessage: secret, content: [] }],
+	};
+
+	assert.deepEqual(await runTransition(unanswered("model_error", secret) as never, withEntry(finalError), context), {
+		kind: "failed",
+		summary: secret,
+	});
+	const longDetail = `${secret}${"x".repeat(400)}`;
+	assert.equal(
+		(
+			await runTransition(
+				unanswered("model_error", longDetail) as never,
+				withEntry({
+					...finalError,
+					model: [{ role: "assistant", stopReason: "error", errorMessage: longDetail, content: [] }],
+				}),
+				context,
+			)
+		)?.summary.length,
+		300,
+	);
+	assert.deepEqual(
+		await runTransition(
+			unanswered("model_error", secret) as never,
+			withEntry({ ...finalError, byTaskId: "other" }),
+			context,
+		),
+		{ kind: "failed", summary: "Generation failed: the model could not answer." },
+	);
+	assert.deepEqual(
+		await runTransition(
+			unanswered("model_error", secret) as never,
+			withEntry({
+				...finalError,
+				model: [{ role: "assistant", stopReason: "error", errorMessage: "different provider detail", content: [] }],
+			}),
+			context,
+		),
+		{ kind: "failed", summary: "Generation failed: the model could not answer." },
+	);
+	for (const [reason, summary] of [
+		["faulted", "Generation failed: an internal task failed."],
+		["interrupted", "Generation failed: the host stopped while the model was answering."],
+		["no_model", "Generation failed: no model is configured."],
+		["orphaned", "Generation failed: a required task became unavailable."],
+		["restart_limit", "Generation failed: the restart limit was reached."],
+	] as const) {
+		assert.deepEqual(
+			await runTransition(
+				unanswered(reason, "internal /private/path and token=secret") as never,
+				withEntry(finalError),
+				context,
+			),
+			{ kind: "failed", summary },
+		);
+	}
+	for (const reason of ["aborted", "reset", "nothing_to_answer", "turn_limit"]) {
+		assert.equal(await runTransition(unanswered(reason, secret) as never, withEntry(finalError), context), null);
+	}
+
+	const answered = (cut: "aborted" | "faulted" | "orphaned" | "restart_limit" | undefined, stopReason: string) => ({
+		kind: "answered",
+		reason: "answer",
+		taskId,
+		answer: answerId,
+		first: answerId,
+		last: answerId,
+		...(cut === undefined ? {} : { cut }),
+		__entry: {
+			byTaskId: taskId,
+			kind: "pi.assistant",
+			model: [{ role: "assistant", stopReason, content: [{ type: "text", text: "Finished." }] }],
+		},
+	});
+	for (const cut of ["aborted", "faulted", "orphaned", "restart_limit"] as const) {
+		const end = answered(cut, "stop");
+		assert.equal(await runTransition(end as never, withEntry(end.__entry), context), null);
+	}
+	for (const stopReason of ["length", "toolUse", "error", "aborted", "deferred"]) {
+		const end = answered(undefined, stopReason);
+		assert.equal(await runTransition(end as never, withEntry(end.__entry), context), null);
+	}
+	const terminated = answered(undefined, "stop");
+	assert.equal(
+		await runTransition({ ...terminated, reason: "terminate" } as never, withEntry(terminated.__entry), context),
+		null,
+	);
+	assert.deepEqual(await runTransition(terminated as never, withEntry(terminated.__entry), context), {
+		kind: "completed",
+		summary: "Finished.",
+	});
+});
+
+it("alerts once for how a run ended, not for each response that was retried", async () => {
+	const isolated = await mkdtemp(join(tmpdir(), "notify-run-end-"));
+	try {
+		const notifyDir = await stagePlugin(isolated, "notify");
+		const server = await testServer({ plugins: [isolated, TEST_MODEL_PROVIDER, TEST_PLACES] }, context);
+		try {
+			const user = await owner(server, context);
+			const deliveries = async (count: number) => {
+				const deadline = Date.now() + 10_000;
+				for (;;) {
+					const recent = await server.host.root(
+						async (ctx) => {
+							const admin = await ctx.get(NotifyAdmin, {});
+							try {
+								return (await admin.status({}, ctx)).recentDeliveries;
+							} finally {
+								admin.release();
+							}
+						},
+						context,
+						{ principal: user },
+					);
+					if (recent.length >= count || Date.now() > deadline)
+						return recent.map(({ trigger, message }) => ({ trigger, message }));
+					await delay(50);
+				}
+			};
+			const harness = await testHarness(server, { plugins: [notifyDir, TEST_PLACES] }, context);
+			try {
+				const sleepingGeneration = async (open: Awaited<ReturnType<typeof harness.harness>>) => {
+					const deadline = Date.now() + 10_000;
+					for (;;) {
+						const inspection = await open.durable.inspect(context);
+						const generation = inspection.tasks.find((task) => task.state.kind === "sleeping");
+						if (generation) return generation.record.id;
+						assert.ok(Date.now() < deadline, "generation did not enter retry backoff");
+						await delay(20);
+					}
+				};
+				const failing = (errorMessage: string) => () =>
+					fauxAssistantMessage("", { stopReason: "error", errorMessage });
+				harness.respond([
+					failing("429 rate limit exceeded on attempt 1"),
+					failing("429 rate limit exceeded on attempt 2"),
+					() => fauxAssistantMessage("Finished after two retries."),
+				]);
+				assert.equal((await harness.ask("Retry and finish", context)).status, "done");
+				const completed = { trigger: "completed", message: "Finished after two retries." };
+				assert.deepEqual(await deliveries(1), [completed]);
+
+				harness.respond([
+					failing("429 exhausted attempt 1"),
+					failing("429 exhausted attempt 2"),
+					failing("429 exhausted attempt 3"),
+					failing("429 exhausted attempt 4"),
+				]);
+				assert.equal((await harness.ask("Exhaust retries", context)).status, "unanswered");
+				const exhausted = { trigger: "failed", message: "429 exhausted attempt 4" };
+				assert.deepEqual(await deliveries(2), [exhausted, completed]);
+
+				harness.respond([
+					failing("429 stop during backoff"),
+					() => fauxAssistantMessage("Recovered after the process restart."),
+				]);
+				const interrupted = harness.ask("Restart during backoff", context).catch((error) => error);
+				const beforeRestart = await harness.harness(context);
+				await sleepingGeneration(beforeRestart);
+				await harness.restart(context);
+				await interrupted;
+				const recovered = { trigger: "completed", message: "Recovered after the process restart." };
+				assert.deepEqual(await deliveries(3), [recovered, exhausted, completed]);
+
+				harness.respond([() => fauxAssistantMessage("Next run after recovery.")]);
+				assert.equal((await harness.ask("Run after the recovered one", context)).status, "done");
+				assert.deepEqual(await deliveries(4), [
+					{ trigger: "completed", message: "Next run after recovery." },
+					recovered,
+					exhausted,
+					completed,
+				]);
+
+				harness.respond([failing("429 abort during backoff")]);
+				const aborting = harness.ask("Abort during backoff", context);
+				const current = await harness.harness(context);
+				const task = await sleepingGeneration(current);
+				assert.equal(await current.durable.abortTask(task, context), "marked");
+				assert.equal((await aborting).status, "unanswered");
+				await delay(100);
+				assert.deepEqual(await deliveries(4), [
+					{ trigger: "completed", message: "Next run after recovery." },
+					recovered,
+					exhausted,
+					completed,
+				]);
+
+				harness.respond([() => fauxAssistantMessage("Fresh answer after abort.")]);
+				assert.equal((await harness.ask("Fresh run after abort", context)).status, "done");
+				assert.deepEqual(await deliveries(5), [
+					{ trigger: "completed", message: "Fresh answer after abort." },
+					{ trigger: "completed", message: "Next run after recovery." },
+					recovered,
+					exhausted,
+					completed,
+				]);
+			} finally {
+				await harness.close(context);
+			}
+		} finally {
+			await server.close(context);
 		}
 	} finally {
 		await rm(isolated, { recursive: true, force: true });

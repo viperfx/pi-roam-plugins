@@ -1,5 +1,50 @@
 # Changelog
 
+## [1.2.5] - 2027-01-02
+
+- Place Send to Agent and Refresh before settings in both dashboards. The empty session pane keeps setup guidance without repeating the tab title.
+
+## [1.2.4] - 2027-01-01
+
+- Standalone upgrades copy the inspected container settings and verify the pulled image ID and existing mount sources before starting the replacement.
+- Keep the original when readiness cannot be verified or a response is lost. Roll back confirmed failures without forcing removal or deleting volumes.
+
+## [1.2.3] - 2027-01-01
+
+- Stage the API key without a probe in New. Test saved connections and manage the HTTPS certificate setting in Preferences.
+- Show the exact card target and one sandbox image source at a time in native Machine intake. Keep the existing transport requirements.
+
+## [1.2.2] - 2027-01-01
+
+- Document how agents request a person-reviewed Machine or sandbox and verify its Work grant.
+
+## [1.2.1] - 2026-12-31
+
+- Use working API keys saved by older Portainer versions when making a Machine, without re-entering the key. If Pi cannot unlock the key, Machine setup points to Vault or endpoint Settings before contacting Portainer.
+- Reload dashboard inventory after connection changes and clear inventory from the old connection. A failed refresh on the same connection reports the failure and keeps the last sample.
+
+## [1.2.0] - 2026-12-31
+
+- Show every saved-source check that blocks the Docker host picker, with a link to endpoint Settings and a retry.
+- Keep Machines without an expiration. Generic removal detaches Pi Roam without stopping or deleting Docker containers. The former sandbox records and audit history are retained; access already held at upgrade stays held.
+- Offer a person-only **Remove Portainer Machine** confirmation in Machine Settings. Keep the container by default. After a fresh review and confirmed detach, optionally stop and delete the exact container without deleting volumes. The outcome stays in personal Portainer preferences.
+- Record creation details and the verified image and runtime profile. Failed setup rolls back only an exact container created by that Make. Pi Roam does not retry uncertain outcomes.
+
+- Pick a Docker host, local image or prepared container by name when making a Portainer Machine. Host and container cards open the native form with their target selected. Manual entry remains available.
+- Save personal sandbox image templates under Your preferences → Portainer. The sandbox form shows the selected full reference without pulling or preparing it.
+
+## [1.1.1] - 2026-12-31
+
+- Fix updates that left Portainer pending. Existing sandboxes and their audit history are retained.
+
+## [1.1.0] - 2026-12-30
+
+- Create disposable sandbox Machines through Portainer: pick a source, Docker environment and an image already on the host, review the desired CPU, RAM, PID and storage limits with a generated Compose audit copy, and Pi Roam provisions, verifies and enrols the container. Sandboxes have no network by default, expire and are deleted automatically, and are removed with their Machine. Egress and privileged Docker-in-Docker are people-only per-sandbox opt-ins with a confirm step; quotas count unresolved teardowns per verified Docker Engine, even across replacement sources. Cleanup checks the reviewed Docker host and never deletes a container based only on its labels. If the original source is removed, read-only reconciliation can confirm absence through an administrator connection to the same host. Enrolled container Machines are unchanged.
+
+## [1.0.0] - 2026-12-29
+
+- Mark the Docker inventory dashboard and permission-checked management tools as the 1.0 release.
+
 ## [0.3.2] - 2026-12-28
 
 - The dashboard and session pane share matching inventory and container snapshot requests.

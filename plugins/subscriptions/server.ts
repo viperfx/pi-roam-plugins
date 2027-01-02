@@ -35,6 +35,7 @@ import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { redactedAnswer } from "@earendil-works/pi-roam/v1/server/providers";
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { StewardAccountAccess, StewardMasking } from "../../shared/steward-contract.ts";
 import {
 	isSubscriptionProvider,
 	RailPanelPreference,
@@ -45,6 +46,14 @@ import {
 } from "./contract.ts";
 import { SubscriptionsModelUsage, SubscriptionsModelUsageWorker } from "./model-usage.ts";
 import { createSubscriptionService, type ResolvedSubscriptionAccount, type SubscriptionService } from "./service.ts";
+import {
+	maskingEntrySurfaces,
+	planMatchesFilter,
+	planStewardAccounts,
+	STEWARD_KIND,
+	type StewardAccountPlan,
+	type VerifiedMaskingEntry,
+} from "./steward-masking.ts";
 
 interface StoredSecretPayload {
 	readonly type?: string;
@@ -87,16 +96,16 @@ async function readSecretPayload(
 	ctx: ServerContext,
 	thing: ThingId,
 	provider: SubscriptionProvider,
-	allowed: () => boolean,
+	allowed: () => boolean | Promise<boolean>,
 ): Promise<StoredSecretPayload | null> {
 	const records = await ctx.get(ThingRecords, {});
-	if (!allowed()) return null;
+	if (!(await allowed())) return null;
 	const page = await records.records.ofThing.page({ owner: SECRETS_OWNER, thing }, 8, ctx);
 	// Tokens are opaque, not chronological. Don't guess which Codex account to bill during a sign-in change.
 	if (provider === "openai-codex" && page.items.length !== 1) return null;
 	const secrets = await ctx.get(Secrets, {});
 	for (const item of page.items.toReversed()) {
-		if (!allowed()) return null;
+		if (!(await allowed())) return null;
 		const payload = await withSecret(
 			secrets,
 			{ thing, token: item.token },
@@ -132,6 +141,7 @@ async function resolveAccount(
 	ctx: ServerContext,
 	entry: DiscoveredProviderThing,
 	allowed: () => boolean,
+	verifyCredential: () => boolean | Promise<boolean> = allowed,
 ): Promise<ResolvedSubscriptionAccount | null> {
 	const provider = inferProviderTypeFromKind(entry.kind);
 	if (!isSubscriptionProvider(provider) || !allowed()) return null;
@@ -154,7 +164,7 @@ async function resolveAccount(
 		// Direct ChatGPT sign-in is status-only, even for an explicit refresh.
 		if (provider === "openai") return { ...identity, provider, status: info.status };
 		if (info.status !== "signedIn") return null;
-		let payload = await readSecretPayload(ctx, entry.provider, provider, allowed);
+		let payload = await readSecretPayload(ctx, entry.provider, provider, verifyCredential);
 		if (payload?.type !== "oauth" || !allowed()) return null;
 		if (!freshAccess(payload)) {
 			const stillOAuth = async () => {
@@ -167,11 +177,11 @@ async function resolveAccount(
 					allowed()
 				);
 			};
-			if (!ref.authorize || !(await stillOAuth())) return null;
+			if (!ref.authorize || !(await stillOAuth()) || !(await verifyCredential())) return null;
 			// Trigger Pi's refresh but never pair request auth with an old account id or use a configured key.
 			await ref.authorize({}, ctx);
 			if (!(await stillOAuth())) return null;
-			payload = await readSecretPayload(ctx, entry.provider, provider, allowed);
+			payload = await readSecretPayload(ctx, entry.provider, provider, verifyCredential);
 			if (!freshAccess(payload) || !allowed()) return null;
 		}
 		return {
@@ -182,11 +192,17 @@ async function resolveAccount(
 		};
 	}
 
-	if (provider === "mistral") {
-		// Use only the effective inference key. The beta endpoint may refuse it;
-		// do not substitute a dashboard login or read a different stored credential.
-		if (info?.method !== "api_key" || !ref?.authorize || !allowed()) return null;
-		const token = (await ref.authorize({}, ctx))?.auth.apiKey;
+	if (
+		provider === "mistral" ||
+		provider === "minimax" ||
+		provider === "minimax-cn" ||
+		provider === "zai" ||
+		provider === "zai-coding-cn"
+	) {
+		// Use only the effective inference key. If it requires a model binding,
+		// skip the account rather than reading a different stored credential.
+		if (info?.method !== "api_key" || !ref?.authorize || !(await verifyCredential())) return null;
+		const token = (await ref.authorize({}, ctx).catch(() => null))?.auth.apiKey;
 		return token && allowed() ? { ...identity, provider, token } : null;
 	}
 
@@ -195,12 +211,12 @@ async function resolveAccount(
 		? (await ctx.get(OneThing, { kind: "pi.radius.account" as KindName })).thing.value
 		: entry.provider;
 	if (!thing || !allowed()) return null;
-	const payload = await readSecretPayload(ctx, thing, provider, allowed).catch(() => null);
+	const payload = await readSecretPayload(ctx, thing, provider, verifyCredential).catch(() => null);
 	if (!allowed()) return null;
 	const method = info?.method ?? payload?.type;
 	if (OAUTH_ONLY.has(provider) && method !== "oauth") return null;
 	const authorize = async () => {
-		if (!ref?.authorize || !allowed()) return undefined;
+		if (!ref?.authorize || !(await verifyCredential())) return undefined;
 		return (await ref.authorize({}, ctx).catch(() => null))?.auth.apiKey;
 	};
 	if (provider === "github-copilot") {
@@ -232,6 +248,104 @@ async function scopeModels(server: ServerContext, scope: SubscriptionScope) {
 	return models;
 }
 
+/**
+ * Read the Steward masking hook from this server facet. Admission there is
+ * server-principal only because entries name masked models; the entries are
+ * reduced to count-only labels by steward-masking.ts and model ids never
+ * leave this facet. Steward is optional: when its plugin is off or absent the
+ * read fails and discovery proceeds exactly as without it.
+ */
+async function readMaskingEntries(
+	server: ServerContext,
+	usable: ReadonlySet<ProviderId>,
+	allows: (id: ProviderId) => boolean,
+): Promise<VerifiedMaskingEntry[]> {
+	try {
+		// Short deadline: a live Steward facet answers locally at once, and an
+		// absent one must not stall subscription listing.
+		const masking = await server.get(StewardMasking, {}, { readyTimeout: 500 });
+		const entries = (await masking.list({}, server)).entries.filter(
+			(entry) => usable.has(entry.meta as ProviderId) && maskingEntrySurfaces(entry),
+		);
+		if (!entries.length) return [];
+		const access = await server.get(StewardAccountAccess, {}, { readyTimeout: 500 });
+		const verified = await Promise.all(
+			entries.map(async (entry) => {
+				const { meta, workspace, upstream, revision } = entry;
+				if (!allows(meta as ProviderId)) return null;
+				const verify = async () =>
+					(await access.verify({ meta, workspace, upstream, revision }, server).catch(() => null))?.upstreamHome;
+				const upstreamHome = await verify();
+				if (!upstreamHome || !allows(meta as ProviderId)) return null;
+				const recheck = async () =>
+					allows(meta as ProviderId) && (await verify()) === upstreamHome && allows(meta as ProviderId);
+				return { ...entry, upstreamHome, recheck };
+			}),
+		);
+		return verified.filter((entry): entry is VerifiedMaskingEntry => entry !== null);
+	} catch {
+		return [];
+	}
+}
+
+/**
+ * Resolve one Steward-masked upstream account. The upstream thing itself need
+ * not be usable in this scope — hiding it is the point of the Steward — but
+ * the representative provider (the direct upstream, or the first Steward)
+ * must stay usable throughout credential resolution, the steward things must
+ * really be stewards, and the upstream kind must agree with the provider type
+ * the hook reports. The row is keyed by the representative so scope checks,
+ * targeted refresh and the web roster filter keep working unchanged.
+ */
+async function resolveStewardPlan(
+	server: ServerContext,
+	scope: SubscriptionScope,
+	plan: StewardAccountPlan,
+	allows: (provider: ProviderId) => boolean,
+	kindOf: (thing: ProviderId) => Promise<KindName | undefined>,
+): Promise<ResolvedSubscriptionAccount | null> {
+	const allowed = () => allows(plan.representativeId) && plan.aliases.every(allows);
+	if (!allowed()) return null;
+	for (const steward of plan.direct ? plan.aliases : [plan.representativeId, ...plan.aliases]) {
+		if ((await kindOf(steward)) !== STEWARD_KIND || !allowed()) return null;
+	}
+	const upstreamKind = await kindOf(plan.upstreamId);
+	if (!upstreamKind || upstreamKind === STEWARD_KIND || !allowed()) return null;
+	const providerType = inferProviderTypeFromKind(upstreamKind);
+	if (!isSubscriptionProvider(providerType)) return null;
+	if (plan.providerType !== "" && plan.providerType !== providerType) return null;
+	// A direct account has its own Use grant. A hidden account must still
+	// have the same delegations at every credential and request boundary.
+	let denied = false;
+	const verifyDelegation = async () => {
+		if (!denied && allowed() && (await plan.verifyDelegation()) && allowed()) return true;
+		// A failed check must also block fallback authorisation for this discovery.
+		denied = true;
+		return false;
+	};
+	const account = await resolveAccount(
+		server,
+		{
+			provider: plan.upstreamId,
+			name: plan.direct ? "" : plan.upstreamName,
+			kind: upstreamKind,
+			workspace: plan.direct ? scope.workspace : plan.upstreamHome,
+		},
+		allowed,
+		plan.direct ? undefined : verifyDelegation,
+	).catch(() => null);
+	if (!account || !(await verifyDelegation())) return null;
+	return {
+		...account,
+		providerId: plan.representativeId,
+		thingKind: upstreamKind,
+		viaSteward: plan.labels,
+		aliases: plan.aliases,
+		additionalStewards: plan.additionalStewards,
+		verifyDelegation: plan.direct ? undefined : verifyDelegation,
+	};
+}
+
 export async function resolveScopedAccounts(
 	server: ServerContext,
 	scope: SubscriptionScope,
@@ -240,17 +354,49 @@ export async function resolveScopedAccounts(
 	filter?: ProviderId,
 ): Promise<ResolvedSubscriptionAccount[]> {
 	const listed = await valueOnce(models.listed, server);
-	const accounts: ResolvedSubscriptionAccount[] = [];
-	for (const { provider, name } of listed.rows) {
-		if ((filter !== undefined && provider !== filter) || !allows(provider)) continue;
-		const kind = await (await server.get(Things, {})).kindOf({ thing: provider }, server);
-		if (!kind) continue;
-		const account = await resolveAccount(server, { provider, name, kind, workspace: scope.workspace }, () =>
-			allows(provider),
-		).catch(() => null);
-		if (account && allows(provider)) accounts.push(account);
+	const usable = listed.rows.filter(({ provider }) => allows(provider));
+	const things = await server.get(Things, {});
+	const kindOf = async (thing: ProviderId) =>
+		(await things.kindOf({ thing }, server).catch(() => undefined)) as KindName | undefined;
+
+	// Steward-masked upstreams, grouped so each account resolves once. Plans
+	// whose upstream is also directly usable merge into that direct row.
+	const entries = await readMaskingEntries(server, new Set(usable.map((row) => row.provider)), allows);
+	const plans = planStewardAccounts(usable, entries).filter((plan) => planMatchesFilter(plan, filter));
+	const planByUpstream = new Map(plans.map((plan) => [plan.upstreamId, plan]));
+	const stewardIds = new Set(entries.map((entry) => entry.meta));
+
+	const resolved = new Map<ProviderId, { order: number; account: ResolvedSubscriptionAccount }>();
+	for (const [index, { provider, name }] of usable.entries()) {
+		if (stewardIds.has(provider)) continue;
+		const plan = planByUpstream.get(provider);
+		if (filter !== undefined && provider !== filter && !plan) continue;
+		const direct = async () => {
+			const kind = await kindOf(provider);
+			if (!kind || kind === STEWARD_KIND) return null;
+			return resolveAccount(server, { provider, name, kind, workspace: scope.workspace }, () =>
+				allows(provider),
+			).catch(() => null);
+		};
+		// A stale or unverifiable masking entry must not hide a directly
+		// visible account: fall back to the plain direct row without labels.
+		const account = plan
+			? ((await resolveStewardPlan(server, scope, plan, allows, kindOf)) ?? (await direct()))
+			: await direct();
+		if (account && allows(account.providerId)) {
+			// A direct row keeps its listed name; the hook's upstream name is a snapshot.
+			resolved.set(account.providerId, {
+				order: index,
+				account: plan && name.trim() ? { ...account, accountName: name.trim() } : account,
+			});
+		}
 	}
-	return accounts.filter(({ providerId }) => allows(providerId));
+	for (const plan of plans) {
+		if (plan.direct || resolved.has(plan.representativeId)) continue;
+		const account = await resolveStewardPlan(server, scope, plan, allows, kindOf);
+		if (account && allows(account.providerId)) resolved.set(account.providerId, { order: plan.order, account });
+	}
+	return [...resolved.values()].sort((a, b) => a.order - b.order).map(({ account }) => account);
 }
 
 async function readScope(
@@ -304,7 +450,11 @@ export default defineFacet((host, self) => {
 		Subscriptions,
 		(scope, _principal, _admitted, objSelf) => {
 			const runtime = objSelf.registry(ServerRuntime);
-			const service = createSubscriptionService({ billingDetails: true, redact: redactedAnswer });
+			const service = createSubscriptionService({
+				billingDetails: true,
+				includeStewardSelectors: true,
+				redact: redactedAnswer,
+			});
 			return {
 				// Chord aborts this uncommitted call if its admission is withdrawn. Forward that signal to
 				// the root context so both credential resolution and outbound reads stop at the guard.

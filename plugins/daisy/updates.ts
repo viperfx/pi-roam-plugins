@@ -12,6 +12,8 @@ export interface WatchOptions {
 	readonly ignoreDefaults: boolean;
 	readonly extraIgnores: readonly string[];
 	readonly oneFileSystem: boolean;
+	readonly gitignore: boolean;
+	readonly includePiFiles: boolean;
 }
 
 /** Identity of one shared scan stream: same machine, root and options share scans. */
@@ -23,6 +25,8 @@ export function watchKey(machine: string, root: string, options: WatchOptions): 
 		options.ignoreDefaults,
 		[...options.extraIgnores].sort(),
 		options.oneFileSystem,
+		options.gitignore,
+		options.includePiFiles,
 	]);
 }
 

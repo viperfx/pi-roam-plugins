@@ -1435,3 +1435,271 @@ export async function fetchMistralSubscriptionUsage(
 		...(details.length > 0 ? { details } : {}),
 	};
 }
+
+// ---------------------------------------------------------------------------
+// 11. MiniMax M Plan (`https://api.minimax.io/backend/account/token_plan/remains_percent` & `.cn`)
+// ---------------------------------------------------------------------------
+
+const miniMaxPercent = opt(union([str({ pattern: "^\\d+(?:\\.\\d+)?%$" }), nul()]));
+const miniMaxInt = opt(union([int({ min: 0 }), nul()]));
+const miniMaxPayloadSchema = obj({
+	base_resp: obj({ status_code: int() }),
+	model_remains: opt(
+		union([
+			arr(
+				obj({
+					model_name: str(),
+					current_interval_used_percent: miniMaxPercent,
+					current_interval_total_percent: miniMaxPercent,
+					current_interval_status: miniMaxInt,
+					end_time: miniMaxInt,
+					current_weekly_used_percent: miniMaxPercent,
+					current_weekly_total_percent: miniMaxPercent,
+					current_weekly_status: miniMaxInt,
+					weekly_end_time: miniMaxInt,
+				}),
+			),
+			nul(),
+		]),
+	),
+});
+
+const MINIMAX_ACTIVE = 1;
+const MINIMAX_EXHAUSTED = 2;
+const MINIMAX_NO_LIMIT = 3;
+
+interface MiniMaxWindow {
+	readonly used: string | null | undefined;
+	readonly total: string | null | undefined;
+	readonly status: number | null | undefined;
+	readonly endsAt: number | null | undefined;
+	readonly durationSeconds: number;
+}
+
+function miniMaxWindow(raw: MiniMaxWindow, unrecognized: string): Omit<UsageWindow, "kind"> | undefined {
+	// Scale has no 5-hour limit: the plan reports the window, but nothing counts towards it.
+	if (raw.status === MINIMAX_NO_LIMIT) return undefined;
+	const used = Number.parseFloat(raw.used ?? "");
+	const total = Number.parseFloat(raw.total ?? "100%");
+	const usedPercent = (used / total) * 100;
+	if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(usedPercent)) {
+		throw new SubscriptionUsageError(unrecognized);
+	}
+	// A window starts with its first use, so an unused one may have no reset time.
+	const reset = raw.endsAt ? new Date(raw.endsAt) : null;
+	if (reset && !Number.isFinite(reset.getTime())) throw new SubscriptionUsageError(unrecognized);
+	return {
+		limitName: "M Plan",
+		meteredFeature: null,
+		usedPercent,
+		durationSeconds: raw.durationSeconds,
+		resetsAt: reset?.toISOString() ?? null,
+		...(raw.status === MINIMAX_ACTIVE || raw.status === MINIMAX_EXHAUSTED
+			? { limitReached: raw.status === MINIMAX_EXHAUSTED }
+			: {}),
+	};
+}
+
+export async function fetchMiniMaxSubscriptionUsage(
+	apiKey: string,
+	fetcher: Fetcher = fetch,
+	region: "global" | "cn" = "global",
+): Promise<SubscriptionUsage> {
+	const label = region === "cn" ? "MiniMax CN" : "MiniMax";
+	const host = region === "cn" ? "https://api.minimax.cn" : "https://api.minimax.io";
+	const msgs = subscriptionUsageMessages(label);
+	const payload = await fetchSubscriptionUsageJson(
+		`${host}/backend/account/token_plan/remains_percent`,
+		{ headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" } },
+		miniMaxPayloadSchema,
+		msgs,
+		fetcher,
+	);
+	// MiniMax refuses a key with HTTP 200 and the reason in the body.
+	const code = payload.base_resp.status_code;
+	if (code === 1016) throw new SubscriptionAccessError(msgs.rejected);
+	if (code === 1003) {
+		throw new SubscriptionAccessError(
+			`${label} did not grant this API key access to M Plan usage. Use an M Plan key.`,
+		);
+	}
+	if (code !== 0) throw new SubscriptionUsageError(`${label} usage is unavailable (code ${code}). Try again later.`);
+	const plan = payload.model_remains?.find((entry) => entry.model_name === "general");
+	if (!plan) throw new SubscriptionUsageError(msgs.unrecognized);
+	const windows = [
+		miniMaxWindow(
+			{
+				used: plan.current_interval_used_percent,
+				total: plan.current_interval_total_percent,
+				status: plan.current_interval_status,
+				endsAt: plan.end_time,
+				durationSeconds: 5 * 3600,
+			},
+			msgs.unrecognized,
+		),
+		miniMaxWindow(
+			{
+				used: plan.current_weekly_used_percent,
+				total: plan.current_weekly_total_percent,
+				status: plan.current_weekly_status,
+				endsAt: plan.weekly_end_time,
+				durationSeconds: 7 * 86400,
+			},
+			msgs.unrecognized,
+		),
+	].flatMap((window) => (window ? [window] : []));
+	return {
+		plan: null,
+		checkedAt: new Date().toISOString(),
+		allowed: null,
+		// The weekly limit covers every model; past the 5-hour one, some models still run.
+		limitReached: plan.current_weekly_status === MINIMAX_EXHAUSTED,
+		// Some models never count towards the 5-hour window, so the weekly one is the account's summary.
+		windows: windows.map((window) => ({
+			...window,
+			kind: window.durationSeconds === 7 * 86400 || windows.length === 1 ? "primary" : "secondary",
+		})),
+	};
+}
+
+// ---------------------------------------------------------------------------
+// 12. Z.AI GLM Coding Plan (`https://api.z.ai/api/monitor/usage/quota/limit` & `open.bigmodel.cn`)
+// ---------------------------------------------------------------------------
+
+// Z.AI does not document this endpoint; its ZCode client reads it, so the schema follows
+// https://github.com/zai-org/ZCode/blob/main/docs/bigmodel-coding-plan-usage-quota.md
+const zaiPromptSchema = obj({
+	percentage: num({ min: 0 }),
+	nextResetTime: opt(union([int({ min: 0 }), nul()])),
+});
+const zaiPayloadSchema = obj({
+	code: int(),
+	msg: opt(union([str(), nul()])),
+	message: opt(union([str(), nul()])),
+	success: opt(bool()),
+	data: opt(
+		union([
+			obj({
+				level: opt(union([str(), nul()])),
+				limits: opt(union([arr(unknown()), nul()])),
+			}),
+			nul(),
+		]),
+	),
+});
+
+const ZAI_NO_PLAN = /不存在\s*coding\s*plan|没有资格|no\s+coding\s+plan|coding\s+plan.*(?:not\s+exist|expired)/i;
+
+function zaiWindow(
+	raw: Record<string, unknown>,
+	durationSeconds: number,
+	unrecognized: string,
+): Omit<UsageWindow, "kind"> {
+	if (checkValue(zaiPromptSchema, raw) !== undefined) throw new SubscriptionUsageError(unrecognized);
+	const limit = raw as Static<typeof zaiPromptSchema>;
+	const reset = limit.nextResetTime ? new Date(limit.nextResetTime) : null;
+	if (reset && !Number.isFinite(reset.getTime())) throw new SubscriptionUsageError(unrecognized);
+	return {
+		limitName: "GLM Coding Plan",
+		meteredFeature: null,
+		usedPercent: limit.percentage,
+		// A rounded percentage of 100 does not confirm exhaustion.
+		limitReached: false,
+		durationSeconds,
+		resetsAt: reset?.toISOString() ?? null,
+	};
+}
+
+function zaiCount(value: unknown): number | undefined {
+	return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+function zaiToolCalls(row: Record<string, unknown> | undefined) {
+	const total = zaiCount(row?.usage);
+	if (total === undefined) return undefined;
+	const remaining = zaiCount(row?.remaining);
+	const used =
+		row?.currentValue == null && remaining !== undefined && remaining <= total
+			? total - remaining
+			: zaiCount(row?.currentValue);
+	return used === undefined ? undefined : { label: "Tool calls this month", value: `${used} of ${total}` };
+}
+
+export async function fetchZaiCodingPlanUsage(
+	apiKey: string,
+	fetcher: Fetcher = fetch,
+	region: "global" | "cn" = "global",
+): Promise<SubscriptionUsage> {
+	const label = region === "cn" ? "Z.AI Coding CN" : "Z.AI";
+	const host = region === "cn" ? "https://open.bigmodel.cn" : "https://api.z.ai";
+	const msgs = subscriptionUsageMessages(label);
+	const key = apiKey.trim();
+	if (!key) throw new SubscriptionAccessError(msgs.rejected);
+	// This endpoint takes the raw key: a `Bearer` prefix fails authentication.
+	const response = await requestSubscriptionUsage(
+		`${host}/api/monitor/usage/quota/limit`,
+		{ headers: { Authorization: key, Accept: "application/json" } },
+		msgs.unreachable,
+		fetcher,
+	);
+	const retryAfter = usageRetryAfter(response);
+	if (response.status === 401) throw new SubscriptionAccessError(msgs.rejected, retryAfter);
+	if (response.status === 403) {
+		throw new SubscriptionAccessError(
+			`${label} did not grant this API key access to GLM Coding Plan usage. Use a Coding Plan key.`,
+			retryAfter,
+		);
+	}
+	if (!response.ok) throw new SubscriptionUsageError(msgs.unavailable(response.status), retryAfter);
+
+	const payload = await readSubscriptionUsageJson(response, zaiPayloadSchema, msgs);
+	const { code } = payload;
+	if (code === 401 || (code >= 1001 && code <= 1004) || code === 1006) {
+		throw new SubscriptionAccessError(msgs.rejected, retryAfter);
+	}
+	const noPlan = `${label} reports no GLM Coding Plan for this API key. Use a Coding Plan key.`;
+	if (code === 403 || code === 1309 || ZAI_NO_PLAN.test(`${payload.msg ?? ""} ${payload.message ?? ""}`)) {
+		throw new SubscriptionAccessError(noPlan, retryAfter);
+	}
+	if ((code !== 200 && code !== 0) || payload.success === false) {
+		throw new SubscriptionUsageError(`${label} usage is unavailable (code ${code}). Try again later.`, retryAfter);
+	}
+
+	let fiveHours: Omit<UsageWindow, "kind"> | undefined;
+	let week: Omit<UsageWindow, "kind"> | undefined;
+	let tools: Record<string, unknown> | undefined;
+	for (const raw of payload.data?.limits ?? []) {
+		const row = billingObject(raw);
+		if (!row) continue;
+		// Plans since 2026-07 report credits, older ones tokens.
+		if (row.type === "TOKENS_LIMIT" || row.type === "CREDIT_LIMIT") {
+			if (row.unit === 3 && row.number === 5) {
+				const window = zaiWindow(row, 5 * 3600, msgs.unrecognized);
+				fiveHours ??= window;
+			} else if (row.unit === 6 && (row.number == null || row.number === 1)) {
+				const window = zaiWindow(row, 7 * 86400, msgs.unrecognized);
+				week ??= window;
+			}
+		} else if (row.type === "TIME_LIMIT" && row.unit === 5 && row.number === 1) {
+			tools ??= row;
+		}
+	}
+	if (!fiveHours && !week) throw new SubscriptionAccessError(noPlan, retryAfter);
+	const windows: UsageWindow[] = [];
+	if (fiveHours) windows.push({ ...fiveHours, kind: "primary" });
+	if (week) windows.push({ ...week, kind: fiveHours ? "secondary" : "primary" });
+	const toolCalls = zaiToolCalls(tools);
+	const level = payload.data?.level?.trim();
+	const plan =
+		level && !/^glm\s/i.test(level)
+			? `GLM Coding ${level.charAt(0).toUpperCase()}${level.slice(1).toLowerCase()}`
+			: level;
+	return {
+		plan: plan || null,
+		checkedAt: new Date().toISOString(),
+		allowed: null,
+		limitReached: null,
+		windows,
+		...(toolCalls ? { details: [toolCalls] } : {}),
+	};
+}

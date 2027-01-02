@@ -15,6 +15,7 @@ import {
 	deny,
 	forbidden,
 	type Host,
+	invalid,
 	type PiRoamPrincipal,
 	type SessionId,
 	type ThingId,
@@ -25,8 +26,10 @@ import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { type UsageExporter, UsageExporters } from "./contract.server.ts";
 import {
 	DEFAULT_WINDOW_DAYS,
+	FleetUsageReport,
 	normalizeUsageSlug,
 	UsageAdmin,
+	UsageFleet,
 	type UsageLiveStatus,
 	UsagePanePreference,
 	type UsageReport,
@@ -108,7 +111,7 @@ async function mayReadAllDetails(ctx: Ctx<PiRoamPrincipal>): Promise<boolean> {
 
 async function mayReadSession(session: string, ctx: Ctx<PiRoamPrincipal>): Promise<boolean> {
 	const { principal } = ctx;
-	if (principal?.kind !== "person") return false;
+	if (principal?.kind !== "person" && (principal?.kind !== "worker" || principal.session !== session)) return false;
 	try {
 		const { answer } = await ctx.get(SessionAccess, {
 			session: session as SessionId,
@@ -324,6 +327,37 @@ export default defineFacet((host, self) => {
 				principal?.kind === "person" || principal?.kind === "server" || principal === undefined
 					? constant(allow({}))
 					: constant(deny("usage: signed-in readers only")),
+		},
+	);
+
+	host.serve(
+		UsageFleet,
+		(_params, principal) => ({
+			report: async ({ windowDays }, ctx) => {
+				if (principal.kind !== "worker" || !(await mayReadSession(principal.session, ctx)))
+					throw forbidden("usage: session read access required");
+				const exporter = currentExporters[0];
+				if (!exporter || !liveState.status.remoteConfigured)
+					throw invalid("args", "usage: fleet usage is not configured");
+				const remote = await exporter.queryRemote({ scope: "all", windowDays }).catch(() => null);
+				ctx.abortSignal?.throwIfAborted();
+				if (!(await mayReadSession(principal.session, ctx))) throw forbidden("usage: session read access required");
+				if (!remote || currentExporters[0] !== exporter || !liveState.status.remoteConfigured)
+					throw invalid("args", "usage: fleet usage is unavailable");
+				const { source, startDate, endDate, days, totals } = remote;
+				const aggregate = { source, windowDays, startDate, endDate, days, totals };
+				if (
+					source === "local" ||
+					days.some(({ day }) => !/^\d{4}-\d{2}-\d{2}$/.test(day)) ||
+					checkValue(FleetUsageReport, aggregate)
+				)
+					throw invalid("args", "usage: invalid fleet aggregate");
+				return aggregate;
+			},
+		}),
+		{
+			admit: (_params, principal) =>
+				constant(principal?.kind === "worker" ? allow({}) : deny("usage: session workers only")),
 		},
 	);
 

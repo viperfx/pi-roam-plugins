@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.11] - 2027-01-01
+
+- A finished checklist cannot complete the goal until Goals has seen an unfinished or empty Plan for that goal. Re-saving an old completed checklist does not count as progress.
+- Count turns and send follow-ups only in the session’s selected main conversation, including after a main switch. Other conversations still contribute tokens and can stop an idle goal when they reach its budget.
+
+## [0.2.10] - 2027-01-01
+
+- Ship a portable skill for choosing and safely combining Goals, Plan and Scheduler.
+
+## [0.2.9] - 2026-12-30
+
+- Pause only active goals. A checkpoint cannot restart a finished or blocked goal. Resume starts the clock if it has never run and keeps the original start time otherwise.
+
 ## [0.2.8] - 2026-12-26
 
 - Add an agent guide for `rcarmo.goals:agent-guide` in Pi Roam’s built-in Docs.

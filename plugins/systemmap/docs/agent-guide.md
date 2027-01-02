@@ -10,7 +10,7 @@ Open with `pi__things__workspace__open({ thing: map })`. Call `rcarmo__systemmap
 
 ## Guide or edit
 
-With Edit access, use `rcarmo__systemmap__map__highlight({ map, revision, nodes })` to guide viewers. Guidance expires after five minutes or a revision change.
+With Edit access, use `rcarmo__systemmap__map__highlight({ map, revision, nodes })` to guide viewers. Guidance expires after five minutes or a revision change. A person chooses **Show guide** to frame marked cards and **Back to previous view** to return. This does not save the map.
 
 Use `rcarmo__systemmap__map__change({ map, revision, changes })` for card edits and `rcarmo__systemmap__map__sample({ map, revision, samples })` for chart readings. On conflict, reread and reconcile. Confirm before deleting cards or replacing the whole spec.
 

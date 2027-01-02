@@ -14,6 +14,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useMainConversation } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { draftPopup, keepDraft } from "../draft-keys/draft-keys.ts";
 import type { sendLabels } from "./messages.ts";
 import styles from "./send-to-agent.module.css";
 
@@ -34,6 +35,8 @@ type Props = {
 	readonly triggerLabel?: string;
 	readonly expiresAt?: number;
 	readonly allowNote?: boolean;
+	/** Let a pane protect this user-owned preview from an agent close request. */
+	readonly onPreviewChange?: (open: boolean) => void;
 	readonly guard?: SendGuard;
 };
 type Sender = Access<typeof AgentConversation, "send">;
@@ -49,7 +52,8 @@ type Recipient = {
 export type ChooseSendRecipient = (review: (recipient: Recipient) => ReactNode) => ReactNode;
 type Destination = { target: SendTarget; sender: Sender } | { chooseRecipient: ChooseSendRecipient };
 const NO_READ = [] as const;
-const MAX = 4000;
+export const MAX_PANE_SNAPSHOT = 4000;
+const MAX_NOTE = 4000;
 
 /** Use the pane's own conversation. Never infer one from a file URL or the active browser tab. */
 export function SendToAgent({ target, ...props }: Props) {
@@ -97,19 +101,25 @@ function SendPopup(props: Omit<Props, "target"> & Destination) {
 	const title = t("paneSendTitle");
 	const triggerLabel = props.triggerLabel ?? title;
 	const open = !disabled && popup.open;
-	const onOpenChange = (next: boolean) => {
+	const { onPreviewChange } = props;
+	useLayoutEffect(() => {
+		if (!open) return;
+		onPreviewChange?.(true);
+		return () => onPreviewChange?.(false);
+	}, [open, onPreviewChange]);
+	const onOpenChange: typeof popup.onOpenChange = (next, details) => {
 		if (next) {
 			if (expired(props.expiresAt)) {
 				pointerText.current = undefined;
 				return;
 			}
 			const raw = pointerText.current ?? capture();
-			const text = raw.slice(0, MAX).toWellFormed();
+			const text = raw.slice(0, MAX_PANE_SNAPSHOT).toWellFormed();
 			setSnapshot({
 				id: ++opening.current,
 				source: props.source,
 				text,
-				truncated: raw.length > MAX,
+				truncated: raw.length > MAX_PANE_SNAPSHOT,
 				guard: props.guard,
 			});
 		} else {
@@ -117,10 +127,10 @@ function SendPopup(props: Omit<Props, "target"> & Destination) {
 			setSnapshot(undefined);
 		}
 		pointerText.current = undefined;
-		popup.onOpenChange(next);
+		popup.onOpenChange(next, details);
 	};
 	return (
-		<Popover.Root popup={{ ...popup, open, onOpenChange }}>
+		<Popover.Root popup={draftPopup({ ...popup, open, onOpenChange })}>
 			<Popover.Trigger
 				disabled={disabled}
 				onPointerDown={(event) => {
@@ -130,7 +140,7 @@ function SendPopup(props: Omit<Props, "target"> & Destination) {
 						props.captureOnPointerDown !== false &&
 						event.button === 0 &&
 						typeof props.context === "function"
-							? capture().slice(0, MAX + 1)
+							? capture().slice(0, MAX_PANE_SNAPSHOT + 1)
 							: undefined;
 				}}
 				onPointerCancel={() => {
@@ -164,7 +174,7 @@ function SendPopup(props: Omit<Props, "target"> & Destination) {
 										opening.current === snapshot.id &&
 										(!snapshot.guard ||
 											typeof props.context !== "string" ||
-											props.context.slice(0, MAX).toWellFormed() === snapshot.text),
+											props.context.slice(0, MAX_PANE_SNAPSHOT).toWellFormed() === snapshot.text),
 									close: () => {
 										if (opening.current === snapshot.id) onOpenChange(false);
 									},
@@ -319,12 +329,12 @@ function Preview({
 							autoFocus
 							aria-label={t("paneSendNote")}
 							placeholder={t("paneSendNote")}
-							maxLength={MAX}
+							maxLength={MAX_NOTE}
 							readOnly={action.pending}
 							value={note}
 							onValueChange={setNote}
 							onKeyDown={(e) => {
-								if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.nativeEvent.isComposing && !e.repeat) {
+								if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !keepDraft(e.nativeEvent) && !e.repeat) {
 									e.preventDefault();
 									void submit("agent");
 								}
@@ -344,7 +354,19 @@ function Preview({
 								{t("paneSendChat")}
 							</Button>
 						)}
-						<Button density="compact" pending={action.pending} onClick={() => void submit("agent")}>
+						<Button
+							density="compact"
+							pending={action.pending}
+							onClick={() => void submit("agent")}
+							onKeyDownCapture={(e) => {
+								// A focusable pending button prevents every key except Tab at the target.
+								// Let a fresh Escape dismiss the review before that, never a consumed key.
+								if (action.pending && e.key === "Escape" && !keepDraft(e.nativeEvent)) {
+									e.preventDefault();
+									close();
+								}
+							}}
+						>
 							{t("paneSendAction")}
 						</Button>
 					</div>

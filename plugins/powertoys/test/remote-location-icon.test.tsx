@@ -2,32 +2,54 @@
 // roam-test: server shared/test/scheme.node.ts
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { allow, constant, BACKGROUND_CONTEXT as context, TargetNames } from "@earendil-works/pi-roam/v1";
-import { Machine, type MachineAccess, Machines } from "@earendil-works/pi-roam/v1/environments";
+import { allow, constant, BACKGROUND_CONTEXT as context, defineFacet } from "@earendil-works/pi-roam/v1";
+import { Machine, type MachineAccess, Machines, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import type { ConversationKey, Location } from "@earendil-works/pi-roam/v1/harness";
 import { AgentKind, ROOT_MAIN, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { DESKTOP, ids, PHONE } from "@earendil-works/pi-roam/v1/testing";
-import { plugin } from "@earendil-works/pi-roam/v1/web";
+import { DescriptionIcon, plugin, thingPage } from "@earendil-works/pi-roam/v1/web";
 import { SessionLocation } from "@earendil-works/pi-roam/v1/web/sessions";
 import { ComposerFooterView, type ComposerFooterViewProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { waitFor } from "@testing-library/dom";
 import type { ComponentProps } from "react";
 import { fixturePage, standIn, standInValue } from "../../../shared/test/component.ts";
-import { HydraLocationIconPreference, SystemMetersPreference, TerminalDropPastePreference } from "../contract.ts";
+import { MachineLocationIconPreference, SystemMetersPreference, TerminalDropPastePreference } from "../contract.ts";
 import powertoysWeb from "../web.tsx";
 import { allowlistPageServices } from "./allowlist-page-services.ts";
 
 const pi = ids.workspace("pi");
-const session = ids.session("hydra-preview");
+const session = ids.session("machine-preview");
 const agent = ids.thing("a", AgentKind);
-const hydra = ids.thing("hydra-build-box", Machine);
-const other = ids.thing("ordinary-machine", Machine);
-const hydraKind = ids.kind("rcarmo.hydra.machine");
-const otherKind = ids.kind("pi.ssh.host");
-const sub = "2" as ConversationKey;
-const remote: Location = { machine: hydra, folder: ids.folder("/work/build") };
-const alternate: Location = { machine: other, folder: ids.folder("/work/alternate") };
-const marker = "[data-powertoys-hydra-glyph]";
+const custom = plugin("test.builders");
+const Builder = custom.thing("box", { implements: Machine, version: 1, ticks: {} });
+const DocumentMachine = custom.thing("document", { implements: Machine, version: 1, ticks: {} });
+const builderWeb = defineFacet((_host, self) => {
+	const labels = custom.messages({ en: { title: "Builder", document: "Document machine" } });
+	thingPage(self, DocumentMachine, { title: labels.message("document"), views: [], icon: DescriptionIcon });
+	thingPage(self, Builder, {
+		title: labels.message("title"),
+		views: [],
+		icon: () => (
+			<svg aria-hidden="true" viewBox="0 0 10 10" data-builder-icon="">
+				<circle cx="5" cy="5" r="4" fill="currentColor" />
+			</svg>
+		),
+	});
+});
+const builder = ids.thing("builder", Machine);
+const remote: Location = { machine: builder, folder: ids.folder("/work/build") };
+const alternatives = [
+	"pi.ssh.host",
+	"pi.radius.machine",
+	DocumentMachine.name,
+	"test.unregistered.machine",
+	ThisDevice.name,
+].map((name, i) => ({
+	kind: ids.kind(name),
+	machine: ids.thing(`machine-${i}`, Machine),
+	conversation: String(i + 2) as ConversationKey,
+}));
+const marker = "[data-powertoys-machine-icon]";
 const buttonSelector = "button:is([data-sessions-location], [data-sessions-where])";
 const nativeTooltip = "[data-sessions-location-tip]";
 
@@ -65,19 +87,19 @@ function Preview({ conversation = ROOT_MAIN, foreign = false }: { conversation?:
 }
 
 const rows = (access: MachineAccess) => [
-	{ machine: hydra, name: "build-box", sortName: "build-box", access, status: "ready" as const, agentsWork: true },
-	{
-		machine: other,
-		name: "ordinary",
-		sortName: "ordinary",
-		access: "use" as const,
+	{ machine: builder, name: "build-box", sortName: "build-box", access, status: "ready" as const, agentsWork: true },
+	...alternatives.map(({ machine }) => ({
+		machine,
+		name: "Hydra",
+		sortName: "hydra",
+		access: "read" as const,
 		status: "ready" as const,
 		agentsWork: true,
-	},
+	})),
 ];
 
 for (const viewport of [DESKTOP, PHONE]) {
-	it(`changes only the native Hydra glyph at ${viewport.width}px`, async (test) => {
+	it(`uses registered machine icons without replacing the native button at ${viewport.width}px`, async (test) => {
 		const machines = standInValue(rows("use"));
 		const empty = constant({ rows: [], moreAfter: false });
 		const noWrite = async (): Promise<never> => {
@@ -103,16 +125,28 @@ for (const viewport of [DESKTOP, PHONE]) {
 					"layout",
 					"coding",
 				],
-				facets: [{ name: "rcarmo.powertoys", facet: powertoysWeb }],
+				facets: [
+					{ name: "rcarmo.powertoys", facet: powertoysWeb },
+					{ name: custom.name, facet: builderWeb },
+				],
 				tree: {
 					workspace: pi,
 					kind: ids.kind("pi.things.pi"),
 					name: "Pi",
+					things: [
+						{ thing: builder, kind: Builder.name, name: "build-box", ticks: ["read"] },
+						...alternatives.map(({ machine, kind }) => ({
+							thing: machine,
+							kind,
+							name: "Hydra",
+							ticks: ["read"],
+						})),
+					],
 					children: [
 						{
 							workspace: session,
 							kind: SessionWorkspace.name,
-							name: "Hydra preview",
+							name: "Machine preview",
 							things: [
 								{
 									thing: agent,
@@ -130,7 +164,13 @@ for (const viewport of [DESKTOP, PHONE]) {
 						main: constant(ROOT_MAIN),
 						model: constant(null),
 						location: constant(remote),
-						settings: constant({ rows: [{ conversation: sub, location: alternate }], moreAfter: false }),
+						settings: constant({
+							rows: alternatives.map(({ conversation, machine }) => ({
+								conversation,
+								location: { machine, folder: ids.folder("/work/alternate") },
+							})),
+							moreAfter: false,
+						}),
 						conversations: empty,
 						subagents: empty,
 						archivedSubagents: empty,
@@ -154,23 +194,6 @@ for (const viewport of [DESKTOP, PHONE]) {
 								}),
 								{ admit: () => constant(allow({})) },
 							);
-							host.serve(
-								TargetNames,
-								({ things, at }) => ({
-									workspaces: empty,
-									things: constant({
-										rows:
-											at === session
-												? [
-														{ thing: hydra, workspace: session, kind: hydraKind, name: "build-box" },
-														{ thing: other, workspace: session, kind: otherKind, name: "ordinary" },
-													].filter((row) => things.split(",").includes(row.thing))
-												: [],
-										moreAfter: false,
-									}),
-								}),
-								{ admit: () => constant(allow({})) },
-							);
 						},
 					},
 				],
@@ -183,20 +206,23 @@ for (const viewport of [DESKTOP, PHONE]) {
 		page.render(<Preview />);
 		const nativeLabel = viewport.phone ? "Where it works" : "Where it runs";
 		const button = await page.screen.findByRole<HTMLButtonElement>("button", { name: nativeLabel });
-		const glyph = button.querySelector("svg > path");
+		const glyph = button.querySelector(":scope > svg");
 		assert.ok(glyph);
-		const nativePath = glyph.getAttribute("d");
-		const painted = () => getComputedStyle(glyph).d.includes("160 -700");
+		const nativeVisible = () => glyph.isConnected && glyph.getBoundingClientRect().width > 0;
+		const painted = () => (button.querySelector("[data-builder-icon]")?.getBoundingClientRect().width ?? 0) > 0;
 		const hasMarker = () => Boolean(document.querySelector(marker));
 		const size = () => [button.offsetWidth, button.offsetHeight];
 		const baseline = size();
-		assert.equal(painted(), false);
+		assert.equal(nativeVisible(), true);
+		assert.equal(hasMarker(), false);
 		button.focus();
-		await page.behavior.setPreference(HydraLocationIconPreference, true);
+		await page.behavior.setPreference(MachineLocationIconPreference, true);
 		await waitFor(() => assert.equal(painted(), true));
 		assert.equal(document.activeElement === button, true, "keeps the native button focused when enabled");
 		assert.deepEqual(size(), baseline);
-		assert.equal(glyph.getAttribute("d"), nativePath, "leaves the native glyph node and path attribute intact");
+		assert.equal(nativeVisible(), false);
+		assert.equal(button.querySelector(marker)?.getAttribute("aria-hidden"), "true");
+		assert.equal(button.querySelector(marker)?.getAttribute("data-powertoys-machine-icon"), Builder.name);
 		assert.equal(document.querySelectorAll(buttonSelector).length, 1);
 		assert.equal(button.getAttribute("aria-label"), nativeLabel);
 		for (const scheme of ["dark", "light"] as const) {
@@ -219,13 +245,40 @@ for (const viewport of [DESKTOP, PHONE]) {
 			await page.user.keyboard("{Escape}");
 		}
 		machines.set(rows("none"));
-		await waitFor(() => assert.equal(hasMarker(), false));
-		assert.equal(painted(), false);
-		machines.set(rows("use"));
+		await waitFor(() => assert.equal(nativeVisible(), true));
+		assert.equal(hasMarker(), false);
+		machines.set(rows("read"));
 		await waitFor(() => assert.equal(painted(), true));
-		page.render(<Preview conversation={sub} />);
-		await waitFor(() => assert.equal(hasMarker(), false));
-		await page.screen.findByRole("button", { name: nativeLabel });
+		page.behavior.setTicks(builder, []);
+		await waitFor(() => assert.equal(nativeVisible(), true));
+		page.behavior.setTicks(builder, ["read"]);
+		await waitFor(() => assert.equal(painted(), true));
+		button.focus();
+		await page.behavior.setPreference(MachineLocationIconPreference, false);
+		await waitFor(() => assert.equal(nativeVisible(), true));
+		assert.equal(document.activeElement === button, true);
+		await page.behavior.setPreference(MachineLocationIconPreference, true);
+		await waitFor(() => assert.equal(painted(), true));
+		// SessionLocation swaps its trigger when Configure changes, independently of the footer.
+		page.behavior.setTicks(agent, viewport.phone ? ["read"] : ["read", "configure"]);
+		const nextLabel = viewport.phone ? "Where it runs" : "Where it works";
+		const replacement = await page.screen.findByRole("button", { name: nextLabel });
+		await waitFor(() => assert.ok(replacement.querySelector("[data-builder-icon]")));
+		assert.equal(button.isConnected, false);
+		for (const { conversation, kind } of alternatives) {
+			page.render(<Preview conversation={conversation} />);
+			// With Configure, the host keys the picker by conversation. Re-query after the switch.
+			await waitFor(() => {
+				const current = page.screen.getByRole("button", { name: nextLabel });
+				if (kind === "pi.ssh.host" || kind === "pi.radius.machine" || kind === DocumentMachine.name) {
+					assert.equal(current.querySelector(marker)?.getAttribute("data-powertoys-machine-icon"), kind);
+					assert.ok(current.querySelector(`${marker} svg`)?.getBoundingClientRect().width);
+				} else {
+					assert.equal(hasMarker(), false);
+					assert.ok(current.querySelector(":scope > svg")?.getBoundingClientRect().width);
+				}
+			});
+		}
 		page.render(<Preview foreign />);
 		await page.screen.findByRole("button", { name: "Another provider’s control" });
 		assert.equal(hasMarker(), false);

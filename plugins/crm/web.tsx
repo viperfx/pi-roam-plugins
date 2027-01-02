@@ -1,11 +1,10 @@
 // Use native Thing Settings for privacy guidance and live linked records.
-import { Button, CopyButton, EmptyState, Field, Input, Stack } from "@earendil-works/elanor-react";
+import { Button, CopyButton, Field, Input, Stack } from "@earendil-works/elanor-react";
 import { defineFacet, type JsonValue, type Static, Translations } from "@earendil-works/pi-roam/v1";
 import {
 	ErrorLine,
 	type MakeProps,
 	NotAvailable,
-	RowHeading,
 	RowList,
 	RowNote,
 	type ThingSettingsProps,
@@ -17,67 +16,14 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useState } from "react";
 import { LoadingStatus } from "../../shared/loading-status/loading-status.tsx";
-import { type ArchiveId, ArchiveKind, ContactKind, OrgKindThing, type PinInput } from "./contract.ts";
+import { type ArchiveId, ArchiveKind, ArchiveView, ContactKind, OrgKindThing, type PinInput } from "./contract.ts";
 import { CrmIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
+import { ArchiveNavigator, CrmEmpty, RecordValue } from "./navigator.tsx";
 import styles from "./web.module.css";
 
 const READ = [] as const;
 const LINK_READ = ["archiveReadable"] as const;
-
-function CrmEmpty({ text }: { readonly text: string }) {
-	return (
-		<EmptyState.Root data-crm-empty="">
-			<EmptyState.Body>
-				<EmptyState.Copy>
-					<EmptyState.Description>{text}</EmptyState.Description>
-				</EmptyState.Copy>
-			</EmptyState.Body>
-		</EmptyState.Root>
-	);
-}
-
-// Keep linked Settings independent of the order and shape of database columns.
-const RECORD_FIELDS = [
-	["name", "recordName"],
-	["email", "recordEmail"],
-	["role", "recordRole"],
-	["domain", "recordDomain"],
-	["kind", "recordKind"],
-	["status", "recordStatus"],
-	["tier", "recordTier"],
-	["notes", "recordNotes"],
-	["snooze_until", "recordSnoozedUntil"],
-	["source", "recordSource"],
-	["created_at", "recordCreated"],
-	["org_id", "recordOrgNumber"],
-	["id", "rowId"],
-] as const;
-
-function RecordValue({ value }: { readonly value: JsonValue }) {
-	const { t } = useMessages(messages);
-	const record = value !== null && typeof value === "object" && !Array.isArray(value) ? value : undefined;
-	const fields = RECORD_FIELDS.flatMap(([field, label]) => {
-		const item = record?.[field];
-		return typeof item === "number" || typeof item === "string" ? [{ field, label, item }] : [];
-	});
-	if (!fields.length) return <CrmEmpty text={t("noFields")} />;
-	return (
-		<>
-			<RowHeading>{t("recordFields")}</RowHeading>
-			<RowList data={{ "data-crm-record": "" }}>
-				{fields.map(({ field, label, item }) => (
-					<ValueRow
-						key={field}
-						data={{ "data-crm-record-field": "" }}
-						label={t(label)}
-						value={<span className={styles.recordValue}>{item}</span>}
-					/>
-				))}
-			</RowList>
-		</>
-	);
-}
 
 function ArchiveSettings({ held, thing }: ThingSettingsProps<typeof ArchiveKind, typeof READ>) {
 	const { t } = useMessages(messages);
@@ -199,7 +145,15 @@ export default defineFacet((_host, self) => {
 	thingPage(self, ArchiveKind, {
 		title: messages.message("archive"),
 		icon: CrmIcon,
-		views: [],
+		views: [
+			{
+				id: ArchiveView,
+				title: messages.message("navigator"),
+				area: "main",
+				component: ArchiveNavigator,
+				read: READ,
+			},
+		],
 		configuration: true,
 		settings: { component: ArchiveSettings, read: READ },
 	});

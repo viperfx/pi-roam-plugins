@@ -1,0 +1,36 @@
+{
+	"description": "Structural AST search, rule scanning and dry-run or applied rewrites with ast-grep on the session machine.",
+	"devDependencies": {
+		"@earendil-works/pi-roam": "^1.12.0"
+	},
+	"engines": {
+		"node": ">=26.15.1"
+	},
+	"exports": {
+		"./contract": "./contract.ts"
+	},
+	"homepage": "https://rcarmo.github.io/pi-roam-plugins/plugins/astgrep/",
+	"keywords": [
+		"pi-roam-plugin",
+		"ast-grep",
+		"search",
+		"codemod"
+	],
+	"license": "MIT",
+	"name": "@rcarmo/pi-roam-plugin-astgrep",
+	"peerDependencies": {
+		"@earendil-works/pi-roam": "^1.10.0"
+	},
+	"roam": {
+		"contributors": [],
+		"owner": "rcarmo",
+		"tags": [
+			"ast-grep",
+			"search",
+			"rewrite",
+			"codemod"
+		]
+	},
+	"type": "module",
+	"version": "0.1.0"
+}

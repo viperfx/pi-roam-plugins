@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { hydraLockChanged } from "../../scripts/lib/hydra-lock-impact.ts";
+import { planHydraChecks, routeHydra } from "../../scripts/route-hydra-checks.ts";
 import {
 	cargoNotice,
 	daemonPin,
@@ -23,6 +25,88 @@ const versionInputs = () => [
 		{ name: "pi-roam-hydra", version },
 	],
 ];
+
+test("separates Hydra native inputs, tooling-only checks and unrelated diffs", () => {
+	const full = { native: true, tooling: true };
+	const none = { native: false, tooling: false };
+	const tooling = { native: false, tooling: true };
+	for (const path of [
+		"book/memo.md",
+		"plugins/hydra/web.tsx",
+		"plugins/hydra/README.md",
+		"plugins/flint/test/flint-pane.test.tsx",
+		"bun.lock",
+	]) {
+		assert.deepEqual(planHydraChecks([path]), none, path);
+	}
+	for (const path of [
+		"shared/resource-dashboard/refresh.ts",
+		"tools/hydra/Cargo.lock",
+		"tools/hydra/install.sh",
+		"tools/hydra/android/install-android.py",
+		"plugins/hydra/grants.ts",
+		"plugins/hydra/skills/hydra-provision/SKILL.md",
+		"NODE_VERSION",
+		"LICENSE",
+	]) {
+		assert.deepEqual(planHydraChecks([path]), full, path);
+	}
+	for (const path of [
+		".github/workflows/hydra.yml",
+		"tools/hydra/test-install.py",
+		"tools/hydra/release.test.mjs",
+		"tools/hydra/handoff-ssh.ts",
+	]) {
+		assert.deepEqual(planHydraChecks([path]), tooling, path);
+	}
+	assert.deepEqual(planHydraChecks(["bun.lock"], true), full);
+	assert.deepEqual(routeHydra(".", "workflow_dispatch", "", ""), full);
+	assert.throws(() => routeHydra(".", "push", "unavailable", ""), /verified Hydra routing endpoints/);
+});
+
+test("checks Hydra native dependency identity through hoisting, and refuses ambiguous lock evidence", () => {
+	const env = "@earendil-works/pi-env";
+	const sdk = "@earendil-works/pi-roam";
+	const row = (id, dependencies = {}) => [id, "", { dependencies }, "fixture-integrity"];
+	const old = {
+		lockfileVersion: 2,
+		configVersion: 1,
+		workspaces: {
+			"": { devDependencies: { [sdk]: "^1.12.0" } },
+			"plugins/hydra": { name: "pi-roam-hydra", version: "1.2.1" },
+		},
+		packages: {
+			[env]: row(`${env}@1.12.0`),
+			[sdk]: row(`${sdk}@1.12.0`, { [env]: "1.12.0", tslib: "2.9.1" }),
+			tslib: row("tslib@2.9.1"),
+		},
+	};
+	const compare = (after) => hydraLockChanged(JSON.stringify(old), JSON.stringify(after));
+	assert.equal(compare({ ...old, packages: { ...old.packages, pagedjs: row("pagedjs@0.4.3") } }), false);
+	const rehoist = {
+		...old,
+		packages: { ...old.packages, [`${sdk}/tslib`]: old.packages.tslib, tslib: row("tslib@1.14.1") },
+	};
+	assert.equal(compare(rehoist), false);
+	assert.equal(
+		compare({ ...old, packages: { ...old.packages, [env]: [...old.packages[env].slice(0, 3), "changed"] } }),
+		true,
+	);
+	assert.equal(
+		compare({ ...old, packages: { ...old.packages, [sdk]: row(`${sdk}@1.12.0`, { [env]: "1.13.0" }) } }),
+		true,
+	);
+	assert.equal(
+		compare({ ...old, packages: { ...old.packages, [`pi-roam-hydra/${sdk}`]: row(`${sdk}@1.13.0`) } }),
+		true,
+	);
+	assert.equal(compare({ ...old, overrides: { [env]: "1.13.0" } }), true);
+	const missing = structuredClone(old);
+	delete missing.packages[env];
+	assert.throws(() => compare(missing), /Missing hoisted/);
+	assert.throws(() => compare({ ...old, lockfileVersion: 90 }), /Unsupported Bun lock format/);
+	assert.throws(() => hydraLockChanged("bad JSON", JSON.stringify(old)));
+});
 
 test("a release tag must match the plugin manifests, Rust manifest and locked package", () => {
 	assert.equal(validateVersion(...versionInputs()), version);

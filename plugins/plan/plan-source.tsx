@@ -1,6 +1,7 @@
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
 import { Tag } from "@lezer/highlight";
+import type { RefObject } from "react";
 import { CodeMirrorSource } from "../../shared/markdown-source/code-mirror-source.tsx";
 import { markdownSource } from "../../shared/markdown-source/markdown-source.ts";
 import { statusFromMarkdownMarker } from "./markdown.ts";
@@ -61,6 +62,7 @@ const SOURCE_THEME = EditorView.theme({
 /** A single local CodeMirror buffer per Edit session. Draft changes and remote revisions never reset it. */
 export function PlanSource({
 	className,
+	editor,
 	initialMarkdown,
 	label,
 	onChange,
@@ -68,6 +70,7 @@ export function PlanSource({
 	writable,
 }: {
 	readonly className: string;
+	readonly editor: RefObject<EditorView | null>;
 	readonly initialMarkdown: string;
 	readonly label: string;
 	readonly onChange: (markdown: string) => void;
@@ -83,7 +86,11 @@ export function PlanSource({
 			label={label}
 			onChange={onChange}
 			onMount={(view) => {
+				editor.current = view;
 				view.focus();
+				return () => {
+					editor.current = null;
+				};
 			}}
 			onSave={onSave}
 			saveOnModEnter

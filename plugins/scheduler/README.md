@@ -1,17 +1,19 @@
 # Scheduler
 
-Schedule an agent prompt or shell script from **+ → Scheduler** in a session. Run it once or on a recurring schedule, for example to review changes every weekday morning.
+Have routine work happen at a set time without asking each time, such as a summary of yesterday’s changes every weekday morning. A task sends a prompt to the agent or runs a shell script, once or on a recurring schedule.
 
 [![Scheduler lists a weekday digest, a daily link check and a one-off release task, with Run now controls and recent results.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/scheduler-pane.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/scheduler-pane.png)
 
 ## Schedule a task
 
-The pane and global defaults require Pi owner access. Open **Scheduler** in the target conversation, choose **New task** and enter a name.
+The pane and global defaults require Pi owner access. Open **+ → Scheduler** in the target conversation, choose **New task** and enter a name.
 
 1. Choose **Agent prompt** or **Shell script** and enter the prompt or command. Switching modes requires a fresh prompt or command.
 2. For **Cron**, enter five fields (`min hour dom month dow`), for example `0 9 * * 1-5` for 09:00 on weekdays. Month and weekday fields accept three-letter names such as `JAN` and `MON-FRI`. You can also use `@hourly`, `@daily`, `@weekly` or `@monthly`. For **One-shot**, enter an ISO timestamp with an offset or `Z` in **Run at (ISO)**.
 3. Check **IANA timezone** for cron and quiet hours. Set both **Quiet start** and **Quiet end** to skip runs from the start up to, but not including, the end. Equal start and end times mean no quiet hours. A one-off run skipped during quiet hours does not run later.
 4. Select **Schedule**. Switch between **This session** and **All sessions** to check the next run and recent results.
+
+For example, keep **Agent prompt**, enter “Summarise yesterday’s commits”, set **Cron** to `0 9 * * 1-5` and **IANA timezone** to your zone. Choose **Schedule**, then choose **Run now** on the new task to try it at once. **Recent runs** shows `dispatched` when the prompt reaches the conversation, where the agent’s answer appears.
 
 New tasks default to **Agent prompt** and the server’s time zone. Scripts time out after 120 seconds by default. Change these settings, the default model and agent instructions in **Your preferences → Scheduler**.
 

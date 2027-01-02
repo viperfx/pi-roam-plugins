@@ -14,6 +14,7 @@ import {
 	isFullPath,
 	lit,
 	obj,
+	oneOf,
 	opt,
 	type PiRoamPrincipal,
 	resolvedPath,
@@ -37,6 +38,7 @@ import {
 } from "./contract.ts";
 import { generateDocxBytes, generateXlsxBytes, readOfficeDocument } from "./office-codec.ts";
 import { officePlugin } from "./plugin.ts";
+import { exportOfficeSheet, readOfficeWorkbook } from "./spreadsheet.ts";
 
 function stripLeadingAt(rawPath: string): string {
 	const trimmed = rawPath.trim();
@@ -109,6 +111,34 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 				try {
 					const parsed = readOfficeDocument(bytes, fullPath, maxChars !== undefined ? { maxChars } : undefined);
 					return answered(parsed);
+				} catch (err) {
+					throw invalid("args", `rcarmo.office: ${err instanceof Error ? err.message : String(err)}`);
+				}
+			},
+		});
+
+		const exportSheetTool = defineTool({
+			name: "rcarmo__office__doc__export_sheet",
+			description:
+				"Read one stored XLSX, ODS or XLS worksheet on the conversation's machine as CSV or JSON. JSON contains typed row arrays including the first row. No file is written and no formulas run.",
+			parameters: obj({
+				path: str({ min: 1, max: 2048 }),
+				sheet: opt(str({ min: 1, max: 512 })),
+				format: oneOf("csv", "json"),
+				maxChars: opt(int({ min: 256, max: 500_000 })),
+			}),
+			structuredOutputSchema: obj({ sheet: str(), format: oneOf("csv", "json"), content: str({ max: 500_000 }) }),
+			replay: "safe",
+			execute: async ({ path, sheet, format, maxChars = 100_000 }, api, context) => {
+				const env = requireExecutionEnv(api.env);
+				const fullPath = await resolveEnvFilePath(env, path, context);
+				const ext = officeExtensionOf(fullPath);
+				if (ext !== "xlsx" && ext !== "ods" && ext !== "xls")
+					throw invalid("args", "Expected an XLSX, ODS or XLS workbook.");
+				const bytes = await readOfficeFile(env, fullPath, context);
+				try {
+					const { workbook } = readOfficeWorkbook(bytes, ext);
+					return answered(exportOfficeSheet(workbook, sheet, format, maxChars));
 				} catch (err) {
 					throw invalid("args", `rcarmo.office: ${err instanceof Error ? err.message : String(err)}`);
 				}
@@ -289,9 +319,9 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 			namespace: {
 				name: "rcarmo__office",
 				description:
-					"Office document & tabular tools: read DOCX/ODT/XLSX/ODS/XLS/PPTX/ODP/CSV/TSV to Markdown, write XLSX workbooks and DOCX documents, and open or close Office files in the session viewer.",
+					"Office document & tabular tools: read DOCX/ODT/XLSX/ODS/XLS/PPTX/ODP/CSV/TSV to Markdown, export worksheets as CSV/JSON, write XLSX workbooks and DOCX documents, and open or close Office files in the session viewer.",
 			},
-			tools: [readTool, writeXlsxTool, writeDocxTool, openTool, closeTool],
+			tools: [readTool, exportSheetTool, writeXlsxTool, writeDocxTool, openTool, closeTool],
 		});
 
 		self.contribute(HarnessPlugins, [extension]);

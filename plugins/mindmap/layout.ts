@@ -1,3 +1,4 @@
+import { type Camera, fitted } from "../../shared/viewport/geometry.ts";
 import type { MindmapDocument, MindmapLayout, MindmapLink, MindmapNode, MindmapSide } from "./yaml-codec.ts";
 
 export interface NodeBoxSize {
@@ -60,6 +61,18 @@ export interface MindmapViewportTransform {
 	readonly panY: number;
 	readonly zoom: number;
 }
+
+/** Convert the existing screen translation to one world-space top-left camera. */
+export const cameraOf = ({ panX, panY, zoom }: MindmapViewportTransform): Camera => ({
+	x: -panX / zoom,
+	y: -panY / zoom,
+	zoom,
+});
+export const transformOf = ({ x, y, zoom }: Camera): MindmapViewportTransform => ({
+	panX: Math.round(-x * zoom * 10) / 10,
+	panY: Math.round(-y * zoom * 10) / 10,
+	zoom,
+});
 
 const NODE_MIN_WIDTH = 104;
 const NODE_MAX_TEXT_WIDTH = 240;
@@ -763,7 +776,15 @@ export function computeFitTransform(
 	const effectivePadY = Math.min(padding, Math.floor(safeH * 0.12));
 	const availW = Math.max(48, safeW - effectivePadX * 2);
 	const availH = Math.max(48, safeH - effectivePadY * 2);
-	const rawScale = Math.min(availW / bounds.width, availH / bounds.height, 1.35);
+	const camera = fitted(
+		[{ x: bounds.minX, y: bounds.minY, w: bounds.width, h: bounds.height }],
+		{ width: safeW, height: safeH },
+		{ left: effectivePadX, right: effectivePadX, top: effectivePadY, bottom: effectivePadY },
+		1.35,
+		MIN_ZOOM,
+		MAX_ZOOM,
+	);
+	const rawScale = camera?.zoom ?? Math.min(availW / bounds.width, availH / bounds.height, 1.35);
 	const flooredScale = Math.floor(rawScale * 1_000_000) / 1_000_000;
 	const zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, flooredScale));
 	const centerX = (bounds.minX + bounds.maxX) / 2;

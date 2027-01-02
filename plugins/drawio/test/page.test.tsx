@@ -1,3 +1,4 @@
+// roam-test: server shared/test/scheme.node.ts
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { allow, constant, BACKGROUND_CONTEXT as ctx, deny, forbidden } from "@earendil-works/pi-roam/v1";
@@ -14,11 +15,16 @@ import {
 	tabArea,
 } from "../../../shared/pane-close/test/tabs.tsx";
 import { sendStandIn } from "../../../shared/send-to-agent/test/stand-in.ts";
-import { fixturePage, type StandIn } from "../../../shared/test/component.ts";
+import { fixturePage, type StandIn, standIn, standInValue } from "../../../shared/test/component.ts";
+import { machineDirectoryStandIn } from "../../../shared/test/machines.ts";
+import { checkPaneChrome } from "../../../shared/test/pane-chrome.ts";
 import {
 	type DiagramSnapshot,
 	type DiagramTarget,
+	type DrawioDiagramId,
+	DrawioDiagramKind,
 	DrawioPaneClose,
+	type DrawioPaneCloseEvent,
 	DrawioService,
 	FRAME_ROUTE,
 	MAX_EXPORT_BYTES,
@@ -94,6 +100,7 @@ function pageFor(
 	open: (target: DiagramTarget) => Promise<DiagramSnapshot>,
 	writes: { content: string; expected: string }[],
 	standIns: readonly StandIn[] = [],
+	diagram?: DrawioDiagramId,
 ) {
 	return fixturePage(
 		{
@@ -101,10 +108,27 @@ function pageFor(
 				workspace: pi,
 				kind: ids.kind("pi.things.pi"),
 				name: "Root",
-				children: [{ workspace, kind: ids.kind("pi.sessions.session"), name: "Draw.io" }],
+				children: [
+					{
+						workspace,
+						kind: ids.kind("pi.sessions.session"),
+						name: "Draw.io",
+						things: diagram
+							? [
+									{
+										thing: diagram,
+										name: "Fixture diagram",
+										kind: DrawioDiagramKind.name,
+										ticks: ["read", "write"],
+									},
+								]
+							: [],
+					},
+				],
 			},
 			serve: [
 				PI_KEYS,
+				machineDirectoryStandIn(),
 				...standIns,
 				{
 					serve: (host) => {
@@ -112,6 +136,7 @@ function pageFor(
 							DrawioService,
 							() => ({
 								open,
+								resolve: async ({ path }) => ({ path }),
 								save: async ({ content, expected }) => {
 									writes.push({ content, expected });
 									return writes.length === 1
@@ -244,6 +269,14 @@ it("previews the current writable page in the session and leaves a dirty diagram
 			assert.match(preview() ?? "", /Overview$/);
 			await page.user.keyboard("{Escape}");
 			await waitFor(() => assert.equal(preview(), undefined));
+			const save = page.screen.getByRole("button", { name: "Save" });
+			assert.equal(save.getAttribute("data-hierarchy"), "primary");
+			await checkPaneChrome(page, save.parentElement!, [
+				page.screen.getByRole("button", { name: "Export PNG" }),
+				page.screen.getByRole("button", { name: "Export SVG" }),
+				trigger,
+				save,
+			]);
 			await page.user.click(trigger);
 			await waitFor(() =>
 				assert.equal(preview(), `Diagram: ${path}\nCurrent page: Page 2 — Review\nThe diagram has unsaved edits.`),
@@ -484,6 +517,45 @@ it("rejects image payloads with invalid MIME or excessive size", () => {
 	assert.equal(imageExportResult({ ...result, blob: huge }, pending), null);
 });
 
+it("fetches frame assets in the signed-in page and refuses paths outside the bundle", async (test) => {
+	const page = await pageFor(async () => ({ writable: true, xml, revision, frame }), []);
+	const fetched: string[] = [];
+	const fetch = globalThis.fetch;
+	test.mock.method(globalThis, "fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+		const url = String(input);
+		if (!url.includes("/frame/")) return fetch(input, init);
+		fetched.push(url);
+		assert.equal(init?.credentials, "same-origin");
+		return Promise.resolve(new Response("asset", { headers: { "content-type": "text/javascript" } }));
+	});
+	try {
+		page.render(<Viewer file={fileNamed("assets.drawio")} />);
+		const iframe = await waitFor(() => {
+			const result = document.querySelector("iframe");
+			assert.ok(result);
+			return result;
+		});
+		const channel = new MessageChannel();
+		const replies = new Map<number, Record<string, unknown>>();
+		channel.port1.onmessage = ({ data }) => replies.set(data.id, data);
+		broadcast(JSON.stringify({ event: "drawio-asset-connect", token }), "null", iframe.contentWindow, [
+			channel.port2,
+		]);
+		channel.port1.postMessage({ id: 1, path: "js/app.min.js" });
+		channel.port1.postMessage({ id: 2, path: "../private.txt" });
+		await waitFor(() => assert.equal(replies.size, 2));
+		assert.equal(replies.get(1)?.ok, true);
+		assert.equal(replies.get(1)?.type, "text/javascript");
+		assert.equal(new TextDecoder().decode(replies.get(1)?.body as ArrayBuffer), "asset");
+		assert.deepEqual(replies.get(2), { id: 2, ok: false, status: 404 });
+		assert.deepEqual(fetched, [`${FRAME_ROUTE}/${token}/js/app.min.js`]);
+		channel.port1.close();
+		assert.deepEqual(page.errors, []);
+	} finally {
+		await page.close(ctx);
+	}
+});
+
 it("reports unreadable diagrams without mounting an iframe", async () => {
 	const page = await pageFor(async () => {
 		throw forbidden("Machine access denied");
@@ -569,6 +641,7 @@ it("closes the exact background Draw.io path carried in one encoded segment", as
 			},
 			serve: [
 				PI_KEYS,
+				machineDirectoryStandIn(),
 				{
 					session: workspace,
 					serve: (host) =>
@@ -598,5 +671,117 @@ it("closes the exact background Draw.io path carried in one encoded segment", as
 		assert.deepEqual(closePage.errors, []);
 	} finally {
 		await closePage.close(ctx);
+	}
+});
+
+it("protects a dirty Thing and an in-flight save, and shares only the committed revision and counts", async () => {
+	const diagram = ids.thing("fixture-diagram", DrawioDiagramKind);
+	const piece = drawioRoute.format({ kind: "thing", thing: diagram });
+	const id = sidePaneId(DrawioPane.part, piece);
+	const file = sidePaneId(DrawioPane.part, drawioRoute.format({ machine, path: "/workspace/review.drawio" }));
+	const { tabs, closed } = tabArea(file, [id]);
+	const saving = Promise.withResolvers<void>();
+	const nextRevision = "c".repeat(64);
+	const liveRevision = standInValue(revision);
+	const summary = { pages: 1, nodes: 0, edges: 0 };
+	let emit: ((value: import("@earendil-works/pi-roam/v1").Static<typeof DrawioPaneCloseEvent>) => void) | undefined;
+	const page = await pageFor(
+		async () => {
+			throw Error("A Thing is not a file");
+		},
+		[],
+		[
+			sendStandIn(workspace),
+			standIn(DrawioDiagramKind, ({ self }) => ({
+				revision: () => liveRevision.watch(self),
+				openDiagram: async () => ({ xml, revision, writable: true, frame, summary }),
+				inspectDiagram: async () => ({ revision, format: "mxGraphModel", pages: [], truncated: false }),
+				saveDiagram: async ({ expectedRevision }) => {
+					assert.equal(expectedRevision, revision);
+					await saving.promise;
+					liveRevision.set(nextRevision);
+					return { ok: true, revision: nextRevision, summary };
+				},
+			})),
+			{
+				session: workspace,
+				serve: (host) =>
+					host.serve(
+						DrawioPaneClose,
+						(_params, _principal, _admitted, self) => {
+							const event =
+								self.events<import("@earendil-works/pi-roam/v1").Static<typeof DrawioPaneCloseEvent>>();
+							emit = (value) => event.emit(value);
+							return { requested: () => event };
+						},
+						{ admit: () => constant(allow({ granted: ["read"] })) },
+					),
+			},
+		],
+		diagram,
+	);
+	try {
+		page.render(
+			<>
+				<TestSessionTabsProvider value={tabs}>
+					<SideDiagram piece={piece} />
+				</TestSessionTabsProvider>
+				<TabNameReporters part={DrawioPane.part} pieces={[piece]} session={workspace} tabs={tabs} />
+			</>,
+		);
+		const port = await connect();
+		try {
+			port.send({ event: "autosave", xml: "PRIVATE XML", piPage: { index: 0, name: "Private page name" } });
+			await waitFor(() => assert.ok(document.querySelector('[data-drawio-status="unsaved"]')));
+			assert.ok(!document.querySelector("[data-drawio-file-path], [data-drawio-open-file]"));
+			const send = await page.screen.findByRole("button", { name: "Send to Agent" });
+			const save = page.screen.getByRole("button", { name: "Save" });
+			assert.equal(save.getAttribute("data-hierarchy"), "primary");
+			await checkPaneChrome(page, save.parentElement!, [
+				page.screen.getByRole("button", { name: "Export PNG" }),
+				page.screen.getByRole("button", { name: "Export SVG" }),
+				send,
+				save,
+			]);
+			await page.user.click(send);
+			await waitFor(() =>
+				assert.equal(
+					document.querySelector("[data-pane-send-preview]")?.textContent,
+					`Diagram Thing: ${diagram}\nRevision: ${revision}\nPages: 1 · Nodes: 0 · Edges: 0`,
+				),
+			);
+			const iframe = document.querySelector(".drawio-view iframe");
+			page.behavior.setTicks(diagram, ["read"]);
+			await waitFor(() => {
+				assert.ok(!document.querySelector(".drawio-save"));
+				assert.ok(!document.querySelector("[data-pane-send-preview]"));
+				assert.ok(document.querySelector(".drawio-view[inert] iframe") === iframe);
+			});
+			page.behavior.setTicks(diagram, []);
+			await page.screen.findByText("Not available");
+			await waitFor(() => assert.ok(emit));
+			emit?.({ id: 1 });
+			await waitFor(() => assert.deepEqual(closed, [[file]]));
+			page.behavior.setTicks(diagram, ["read", "write"]);
+			await waitFor(() => {
+				assert.ok(document.querySelector('[data-drawio-status="unsaved"] iframe') === iframe);
+				assert.ok(document.querySelector(".drawio-save"));
+			});
+			port.send({ event: "save", xml });
+			await waitFor(() => assert.ok(document.querySelector('[data-drawio-status="saving"]')));
+			emit?.({ id: 3, diagram });
+			emit?.({ id: 4, machine, target: "/workspace/review.drawio" });
+			await waitFor(() => assert.deepEqual(closed, [[file], [file]]));
+			saving.resolve();
+			await waitFor(() => assert.ok(document.querySelector('[data-drawio-status="saved"]')));
+			emit?.({ id: 5, diagram });
+			await waitFor(() => assert.deepEqual(closed, [[file], [file], [id]]));
+			assert.deepEqual(page.errors, []);
+		} finally {
+			port.close();
+		}
+	} finally {
+		saving.resolve();
+		await page.close(ctx);
 	}
 });

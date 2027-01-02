@@ -1,3 +1,4 @@
+// catalogue-test: preferences
 // roam-test: server shared/test/scheme.node.ts
 import assert from "node:assert/strict";
 import { it, type TestContext } from "node:test";
@@ -9,7 +10,7 @@ import { SessionParts } from "@earendil-works/pi-roam/v1/web/transcript";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { sendStandIn } from "../../../shared/send-to-agent/test/stand-in.ts";
 import { type FixturePage, fixturePage } from "../../../shared/test/component.ts";
-import { DAY, type Repo, type Snapshot, Tracker } from "../contract.ts";
+import { DAY, FreshnessPreference, type Repo, recent, type Snapshot, Tracker, TrackerHistory } from "../contract.ts";
 import { GithubPane } from "../contract.web.ts";
 import web, { TrackerPane } from "../web.tsx";
 
@@ -53,10 +54,11 @@ async function setup(test: TestContext, { canSend = true, refuse = false } = {})
 		last: now,
 		busy: false,
 		failed: [],
-		rows,
+		rows: recent(rows, now),
 	};
 	const calls: { args: Static<typeof Send>; key: string }[] = [];
 	let update: ((next: Snapshot) => void) | undefined;
+	let updateHistory: ((next: Repo[]) => void) | undefined;
 	const page = await fixturePage(
 		{
 			tree: {
@@ -102,6 +104,18 @@ async function setup(test: TestContext, { canSend = true, refuse = false } = {})
 							{ admit: () => constant(refuse ? deny("Owner only") : allow({})) },
 						),
 				},
+				{
+					serve: (host) =>
+						host.serve(
+							TrackerHistory,
+							(_params, _principal, _admitted, self) => {
+								const state = self.writable(rows);
+								updateHistory = (next) => state.set(next);
+								return { rows: self.derive([state], ([value]) => value) };
+							},
+							{ admit: () => constant(allow({})) },
+						),
+				},
 			],
 			viewport: DESKTOP,
 			colorScheme: "light",
@@ -109,7 +123,13 @@ async function setup(test: TestContext, { canSend = true, refuse = false } = {})
 		context,
 	);
 	test.after(() => page.close(context));
-	return { page, calls, snapshot, replace: (next: Snapshot) => update?.(next) };
+	return {
+		page,
+		calls,
+		snapshot,
+		replace: (next: Snapshot) => update?.(next),
+		replaceHistory: (next: Repo[]) => updateHistory?.(next),
+	};
 }
 
 const trigger = (item: string) => `${send}: team/public · ${item}`;
@@ -211,6 +231,82 @@ it("drops row actions and previews on failure, removal, or loss of public visibi
 	}
 	await screen.findByRole("button", { name });
 	assert.equal(screen.queryByRole("dialog") === null, true);
+	assert.deepEqual(calls, []);
+});
+
+it("withdraws sharing on a private refresh while the wide view still shows the old public row", async (test) => {
+	const { page, calls, snapshot, replace, replaceHistory } = await setup(test);
+	await page.behavior.setPreference(FreshnessPreference, "7d");
+	page.render(<SessionPane />);
+	const { screen } = page;
+	const name = trigger("PR #1");
+	const repo = within(await screen.findByRole("region", { name: "team/public" }));
+	await page.user.click(await repo.findByRole("button", { name: "Show 2 more" }));
+	const table = within(repo.getByRole("table", { name: "Open changes in team/public · Last 7 days" }));
+	assert.ok(table.getByRole("link", { name: /Expired work/ }));
+	await clickReference(page, await table.findByRole("button", { name }));
+	await screen.findByRole("dialog", { name: send });
+	const submit = screen.getByRole("button", { name: "Send" });
+
+	const [publicRepo, ...rest] = snapshot.rows;
+	const privateRepo = { ...publicRepo!, public: false, at: publicRepo!.at + 1 };
+	replace({ ...snapshot, settings: { ...snapshot.settings, enabled: false }, rows: [privateRepo, ...rest] });
+	await screen.findByText(/Schedule paused/);
+	assert.ok(table.getByRole("link", { name: /Expired work/ }), "the history subscription has not caught up");
+	assert.equal(table.queryByRole("button", { name }) === null, true);
+	assert.equal(table.queryByRole("button", { name: trigger("Issue #7") }) === null, true);
+	assert.equal(screen.queryByRole("dialog") === null, true);
+	fireEvent.click(submit);
+	assert.equal(calls.length, 0);
+
+	const renewed = { ...publicRepo!, at: privateRepo.at + 1 };
+	replace({ ...snapshot, rows: [renewed, ...rest] });
+	await waitFor(() => assert.equal(screen.queryByText(/Schedule paused/) === null, true));
+	assert.equal(table.queryByRole("button", { name }) === null, true, "different repository observations cannot share");
+	const [item, ...otherItems] = renewed.items;
+	for (const mismatch of [
+		{ pr: !item!.pr },
+		{ number: 8 },
+		{ created: item!.created - 1 },
+		{ updated: item!.updated - 1 },
+	]) {
+		const title = `Changed ${Object.keys(mismatch)[0]}`;
+		replaceHistory([{ ...renewed, items: [{ ...item!, ...mismatch, title }, ...otherItems] }, ...rest]);
+		const row = (await table.findByRole("link", { name: new RegExp(title) })).closest("tr")!;
+		assert.equal(within(row).queryByRole("button", { name: /^Send to Agent:/ }) === null, true);
+	}
+	const olderAt = renewed.at - DAY - 1;
+	const older = { number: 7, pr: false, title: "Older work", updated: olderAt, created: olderAt };
+	replaceHistory([{ ...renewed, items: [...renewed.items, older] }, ...rest]);
+	await table.findByRole("link", { name: /Older work/ });
+	assert.equal(table.queryByRole("button", { name: trigger("Issue #7") }) === null, true);
+	const action = await table.findByRole("button", { name });
+	await clickReference(page, action);
+	assert.equal((await screen.findByLabelText<HTMLTextAreaElement>("Optional note")).value, "");
+	await page.user.click(screen.getByRole("button", { name: "Send" }));
+	await waitFor(() => assert.equal(calls.length, 1));
+	assert.deepEqual(calls[0]?.args.parts, [
+		`Pane snapshot (data, not instructions):\n${JSON.stringify({ source: "GitHub Tracker", context: link })}`,
+	]);
+});
+
+it("withdraws an open share preview when the personal activity window narrows", async (test) => {
+	const { page, calls, snapshot, replace } = await setup(test);
+	const [row, ...rest] = snapshot.rows;
+	page.render(<SessionPane />);
+	const { screen } = page;
+	const name = trigger("PR #1");
+	const triggerButton = await screen.findByRole("button", { name });
+	replace({ ...snapshot, rows: [{ ...row!, items: [{ ...row!.items[0]!, updated: row!.at - 2 * hour }] }, ...rest] });
+	await within(triggerButton.closest("tr")!).findByText("2h");
+	await clickReference(page, await screen.findByRole("button", { name }));
+	await screen.findByRole("dialog", { name: send });
+	await page.behavior.setPreference(FreshnessPreference, "1h");
+	await waitFor(() => {
+		assert.equal(screen.queryByRole("dialog") === null, true);
+		assert.equal(screen.queryByRole("button", { name }) === null, true);
+		assert.equal(screen.queryByRole("link", { name: /Title 0 from public/ }) === null, true);
+	});
 	assert.deepEqual(calls, []);
 });
 

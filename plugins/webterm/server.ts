@@ -176,6 +176,8 @@ async function resolveSessionFolder(
 	machineHost: MachineHost,
 	callCtx: Ctx<PiRoamPrincipal>,
 ): Promise<string> {
+	// A picker supplies an absolute path, whose final spaces may be part of the name.
+	if (explicitCwd && isFullPath(explicitCwd)) return explicitCwd;
 	let baseFolder = machineHost.home;
 	try {
 		const placeRef = await callCtx.get(PlaceFoldersOf, { workspace: session, machine });
@@ -283,10 +285,19 @@ export default defineFacet((host, self) => {
 		for (const listener of listeners) listener(rows);
 	};
 
+	let ticketSweep: ReturnType<typeof setTimeout> | undefined;
 	const pruneTickets = () => {
 		const now = Date.now();
 		for (const [k, v] of tickets) {
-			if (now > v.expiresAt) tickets.delete(k);
+			if (now >= v.expiresAt) tickets.delete(k);
+		}
+		// Expired tickets are swept even if nobody mints another one.
+		if (tickets.size && ticketSweep === undefined) {
+			ticketSweep = setTimeout(() => {
+				ticketSweep = undefined;
+				pruneTickets();
+			}, TICKET_TTL_MS);
+			ticketSweep.unref?.();
 		}
 	};
 
@@ -570,7 +581,6 @@ export default defineFacet((host, self) => {
 					if (sessions.get(session)?.get(terminal) !== managed) {
 						throw invalid("args", `Terminal "${terminal}" not found in this session.`);
 					}
-					pruneTickets();
 					const ticket = randomBytes(18).toString("base64url");
 					tickets.set(ticket, {
 						ticket,
@@ -581,6 +591,7 @@ export default defineFacet((host, self) => {
 						takeover: takeover === true,
 						expiresAt: Date.now() + TICKET_TTL_MS,
 					});
+					pruneTickets();
 
 					return {
 						socketPath: `/x/rcarmo.webterm/pty/${ticket}`,

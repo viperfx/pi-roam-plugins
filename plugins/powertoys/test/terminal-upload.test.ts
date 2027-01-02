@@ -149,3 +149,24 @@ it("rejects malformed, oversized and over-count batches without touching the fil
 	await assert.rejects(saveTerminalUploads(f.machine, "review notes", [file], context), /Invalid session/);
 	assert.deepEqual(f.calls, []);
 });
+
+it("does not remove an earlier path that another process replaced before a later write failed", async () => {
+	const { machine, writes } = machineFixture("posix", "/tmp/fixture-uploads");
+	const env = {
+		...machine.env,
+		writeFile: async (path: string, contents: string | Uint8Array) => {
+			if (!writes.length) return machine.env.writeFile(path, contents);
+			writes[0]!.text = "replacement";
+			return { ok: false as const, error: new FileError("permission_denied", "fixture write refusal") };
+		},
+		remove: async (path: string) => {
+			if (writes[0]?.path === path) writes.shift();
+			return { ok: true as const, value: undefined };
+		},
+	};
+	await assert.rejects(
+		saveTerminalUploads({ ...machine, env }, session, [file, file], context),
+		/fixture write refusal/,
+	);
+	assert.equal(writes[0]?.text, "replacement");
+});

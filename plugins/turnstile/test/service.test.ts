@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT as ctx, type PersonId, type SignInId, type ThingId } from "@earendil-works/pi-roam/v1";
 import { generateSync } from "otplib";
 import { accountLabel, Budget, Expiring, readConfig } from "../guards.ts";
 import { type Actor, LocalAuth } from "../service.ts";
-import { migrateCredentials, type State } from "../state.ts";
+import { applySavedState, migrateCredentials, type State } from "../state.ts";
 
 const person = (text: string) => text as PersonId;
 const sid = (text: string) => text as SignInId;
@@ -13,7 +14,7 @@ const second = "https://other.example.test:8443";
 const ownerActor: Actor = { person: person("owner"), signIn: sid("owner-proof"), origin, displayName: "Owner" };
 const sam: Actor = { person: person("person"), signIn: sid("person-proof"), origin, displayName: "Second" };
 
-function fixture(singleOwner = false) {
+function fixture(singleOwner = false, legacyOrigin?: string) {
 	const hosts = new Set(["pi.example.test", "other.example.test:8443"]);
 	let data: State = { accounts: [], issued: [], paused: false, revision: 0 };
 	const names = new Set([ownerActor.person, sam.person]);
@@ -27,6 +28,9 @@ function fixture(singleOwner = false) {
 	let failedIdentityList = false;
 	let pauseWrite: (() => Promise<void>) | undefined;
 	let ownerRead: (() => Promise<void>) | undefined;
+	const failRemovals = new Set<string>();
+	let failRevoke = false;
+	let anchorMissing = false;
 	let wrongPerson = false,
 		changeOnIssue = false,
 		changeOnRead = false;
@@ -68,6 +72,7 @@ function fixture(singleOwner = false) {
 			return { person: wrongPerson ? sam.person : id, signIn, token: `fixture-token-${seq}` };
 		},
 		revoke: async (id, signIn) => {
+			if (failRevoke) throw Error("revocation unavailable");
 			revoked.add(signIn);
 			revokedFor.set(signIn, id);
 			sessions.delete(signIn);
@@ -81,7 +86,7 @@ function fixture(singleOwner = false) {
 				revoked.add(signIn);
 			}
 		},
-		anchor: () => "fixture-anchor" as ThingId,
+		anchor: () => (anchorMissing ? undefined : ("fixture-anchor" as ThingId)),
 		put: async (_thing, bytes) => {
 			const id = `seed-${++seq}`;
 			secrets.set(id, Uint8Array.from(bytes));
@@ -101,13 +106,17 @@ function fixture(singleOwner = false) {
 			return Uint8Array.from(value);
 		},
 		remove: async (_thing, id) => {
+			if (failRemovals.has(id)) throw Error("vault unavailable");
 			secrets.delete(id);
 		},
 	};
 	const restart = () =>
 		new LocalAuth(
 			bridge,
-			readConfig({ PI_TURNSTILE_SINGLE_OWNER: singleOwner ? "1" : undefined }, () => hosts),
+			readConfig(
+				{ PI_TURNSTILE_SINGLE_OWNER: singleOwner ? "1" : undefined, PI_TURNSTILE_ORIGIN: legacyOrigin },
+				() => hosts,
+			),
 		);
 	function subject(actor: Actor) {
 		const account = data.accounts.find((row) => row.person === actor.person);
@@ -174,6 +183,14 @@ function fixture(singleOwner = false) {
 		},
 		failIssuance: () => {
 			fail = true;
+		},
+		failRemoval: (token: string) => failRemovals.add(token),
+		allowRemoval: (token: string) => failRemovals.delete(token),
+		failRevoke: (fail: boolean) => {
+			failRevoke = fail;
+		},
+		loseAnchor: (missing: boolean) => {
+			anchorMissing = missing;
 		},
 		state: () => data,
 	};
@@ -652,4 +669,286 @@ test("v1 credentials migrate without assigning a relying party from the current 
 	assert.deepEqual(migrated.issued, saved.issued);
 	assert.equal(migrated.revision, 7);
 	assert.throws(() => migrateCredentials(saved, 3));
+});
+
+test("v1 migration copies known fields exactly and fails closed on unknown, missing or wrong-typed fields", () => {
+	const account = {
+		person: ownerActor.person,
+		subject: "legacy-subject",
+		label: "owner",
+		totp: { revision: "seed-v1", secretToken: "vault-ref", step: 123 },
+		keys: [{ id: "key-one", name: "Old key", publicKey: "fixture-key", counter: 4, createdAt: 1, lastUsedAt: null }],
+	};
+	const issued = { person: ownerActor.person, id: sid("legacy-session"), factor: "totp:seed-v1", at: 10 };
+	const saved = { accounts: [account], issued: [issued], paused: true, revision: 7 };
+	assert.deepEqual(migrateCredentials(saved, 1), {
+		accounts: [{ ...account, keys: [{ ...account.keys[0], rpId: null }] }],
+		issued: [issued],
+		paused: true,
+		revision: 7,
+	});
+	const broken: unknown[] = [
+		null,
+		[],
+		// An unknown field may carry meaning (a disabled key, a revoked enrolment): never drop it silently.
+		{ ...saved, futureField: { anything: true } },
+		{ ...saved, accounts: [{ ...account, pilotNote: "older pilot build" }] },
+		{ ...saved, accounts: [{ ...account, totp: { ...account.totp, digits: 6 } }] },
+		{ ...saved, accounts: [{ ...account, keys: [{ ...account.keys[0], disabled: true }] }] },
+		{ ...saved, accounts: [{ ...account, keys: [{ ...account.keys[0], rpId: "pi.example.test" }] }] },
+		{ ...saved, issued: [{ ...issued, via: "pilot" }] },
+		{ ...saved, paused: "yes" },
+		{ ...saved, revision: 1.5 },
+		{ accounts: [], issued: [], paused: false },
+		{ ...saved, accounts: [{ ...account, subject: undefined }] },
+		{ ...saved, accounts: [{ ...account, totp: { revision: "seed-v1", step: 1 } }] },
+		{ ...saved, accounts: [{ ...account, keys: [{ id: "key-one" }] }] },
+		{ ...saved, issued: [{ person: ownerActor.person, factor: "key:key-one", at: 10 }] },
+	];
+	for (const value of broken) assert.throws(() => migrateCredentials(value, 1), /Unrecognised/);
+	assert.throws(() => migrateCredentials(saved, 0), /Unrecognised/);
+	assert.throws(() => migrateCredentials(saved, 2), /Unrecognised/);
+});
+
+test("saving copies every field of the state and refuses a state the schema does not declare", () => {
+	const key = {
+		id: "key",
+		name: "Key",
+		publicKey: "fixture",
+		counter: 0,
+		createdAt: 1,
+		lastUsedAt: null,
+		rpId: "pi.example.test",
+	};
+	const account = { person: ownerActor.person, subject: "subject", label: "owner", totp: null, keys: [key] };
+	const draft: State = { accounts: [], issued: [], paused: false, revision: 3 };
+	const state: State = { accounts: [account], issued: [], paused: true, revision: 3 };
+	applySavedState(draft, state);
+	assert.deepEqual(draft, { ...state, revision: 4 });
+	assert.notEqual(draft.accounts, state.accounts);
+	assert.throws(() => applySavedState(draft, state), /changed; retry/);
+	// Chord does not check the schema on commit, so the save path does: nothing undeclared is written.
+	const invalid: unknown[] = [
+		{ ...state, revision: 4, futureField: "unknown" },
+		{ ...state, revision: 4, paused: "yes" },
+		{ ...state, revision: 4, accounts: [{ ...account, keys: [{ ...key, disabled: true }] }] },
+		{ accounts: [], issued: [], revision: 4 },
+	];
+	for (const value of invalid) assert.throws(() => applySavedState(draft, value as State), /Invalid Turnstile/);
+	assert.deepEqual(draft, { ...state, revision: 4 });
+});
+
+// A software authenticator for one ES256 passkey: enough to drive passkeyVerify end to end.
+function softKey() {
+	const pair = generateKeyPairSync("ec", { namedCurve: "P-256" });
+	const jwk = pair.publicKey.export({ format: "jwk" });
+	const x = Buffer.from(String(jwk.x), "base64url");
+	const y = Buffer.from(String(jwk.y), "base64url");
+	// COSE_Key {1: 2 (EC2), 3: -7 (ES256), -1: 1 (P-256), -2: x, -3: y}
+	const cose = Buffer.concat([
+		Buffer.from([0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20]),
+		x,
+		Buffer.from([0x22, 0x58, 0x20]),
+		y,
+	]);
+	return {
+		publicKey: cose.toString("base64url"),
+		assert(id: string, rpId: string, at: string, challenge: string, userHandle: string, counter: number) {
+			const clientData = Buffer.from(
+				JSON.stringify({ type: "webauthn.get", challenge, origin: at, crossOrigin: false }),
+			);
+			const count = Buffer.alloc(4);
+			count.writeUInt32BE(counter);
+			const authData = Buffer.concat([createHash("sha256").update(rpId).digest(), Buffer.from([0x05]), count]);
+			const signature = sign(
+				"sha256",
+				Buffer.concat([authData, createHash("sha256").update(clientData).digest()]),
+				pair.privateKey,
+			);
+			return {
+				id,
+				rawId: id,
+				type: "public-key",
+				clientExtensionResults: {},
+				response: {
+					clientDataJSON: clientData.toString("base64url"),
+					authenticatorData: authData.toString("base64url"),
+					signature: signature.toString("base64url"),
+					userHandle,
+				},
+			};
+		},
+	};
+}
+
+test("a legacy key that has not proved its relying party cannot satisfy the last-factor guards", async () => {
+	// PI_TURNSTILE_ORIGIN names this host, so the legacy key could sign in here and adopt it,
+	// but until it does, it must not be the reason codes or the proven key may be removed.
+	const f = fixture(false, origin);
+	await totp(f.auth, ownerActor);
+	f.fixtureKey(ownerActor, "legacy", null);
+	await assert.rejects(f.auth.disableTotp(ownerActor, ctx), /Add a passkey at a registered direct address/);
+	assert(f.state().accounts[0].totp);
+	f.fixtureKey(ownerActor, "proven", "pi.example.test");
+	await f.auth.disableTotp(ownerActor, ctx);
+	assert.equal(f.state().accounts[0].totp, null);
+	await assert.rejects(f.auth.removePasskey(ownerActor, "proven", ctx), /Enable authenticator codes/);
+	// The unproven legacy key can still be removed while the proven key remains.
+	await f.auth.removePasskey(ownerActor, "legacy", ctx);
+	assert.deepEqual(
+		f.state().accounts[0].keys.map((key) => key.id),
+		["proven"],
+	);
+});
+
+test("a legacy key adopts its relying party on its first sign-in and then counts as a usable factor", async () => {
+	const f = fixture(false, origin);
+	await totp(f.auth, ownerActor);
+	const key = softKey();
+	f.fixtureKey(ownerActor, "bGVnYWN5", null);
+	f.state().accounts[0].keys[0].publicKey = key.publicKey;
+	await assert.rejects(f.auth.disableTotp(ownerActor, ctx), /Add a passkey at a registered direct address/);
+
+	const client = browser("legacy-key");
+	const started = await f.auth.passkeyStart(client);
+	assert(started);
+	const response = key.assert(
+		"bGVnYWN5",
+		"pi.example.test",
+		origin,
+		started.options.challenge,
+		f.state().accounts[0].subject,
+		1,
+	);
+	assert(await f.auth.passkeyVerify(client, started.attempt, response, ctx));
+	const adopted = f.state().accounts[0].keys[0];
+	assert.equal(adopted.rpId, "pi.example.test");
+	assert.equal(adopted.counter, 1);
+	assert.equal(f.state().issued.at(-1)?.factor, "key:bGVnYWN5");
+	// Now proved at this host, the key satisfies the guard and codes can be turned off.
+	await f.auth.disableTotp(ownerActor, ctx);
+	assert.equal(f.state().accounts[0].totp, null);
+});
+
+test("a legacy key does not adopt a host other than PI_TURNSTILE_ORIGIN", async () => {
+	const f = fixture(false, origin);
+	await totp(f.auth, ownerActor);
+	const key = softKey();
+	f.fixtureKey(ownerActor, "bGVnYWN5", null);
+	f.state().accounts[0].keys[0].publicKey = key.publicKey;
+	const client = browser("legacy-elsewhere", second);
+	const started = await f.auth.passkeyStart(client);
+	assert(started);
+	const response = key.assert(
+		"bGVnYWN5",
+		"other.example.test",
+		second,
+		started.options.challenge,
+		f.state().accounts[0].subject,
+		1,
+	);
+	assert.equal(await f.auth.passkeyVerify(client, started.attempt, response, ctx), undefined);
+	assert.equal(f.state().accounts[0].keys[0].rpId, null);
+});
+
+test("a fresh code sign-in cannot add a passkey while a legacy key can still sign in at its host", async () => {
+	for (const legacyOrigin of [origin, undefined]) {
+		const f = fixture(true, legacyOrigin);
+		const secret = await totp(f.auth, ownerActor);
+		f.fixtureKey(ownerActor, "legacy", null);
+		const client = browser(`legacy-${legacyOrigin ?? "none"}`);
+		assert(await f.auth.codeVerify(client, await attempt(f.auth, client), codeAt(secret), ctx));
+		const codeActor = { ...ownerActor, signIn: f.state().issued[0].id };
+		const view = await f.auth.read(codeActor, ctx);
+		assert(!view.mayManage);
+		if (legacyOrigin) {
+			// The legacy key works here: the person signs in with it before adding another.
+			assert(!view.mayAddKey && !view.offerKey);
+			await assert.rejects(f.auth.beginPasskey(codeActor, "New device", ctx), /Sign in with a passkey/);
+		} else {
+			// Without PI_TURNSTILE_ORIGIN the legacy key cannot sign in anywhere, so codes may bootstrap.
+			assert(view.mayAddKey && view.offerKey);
+			assert(await f.auth.beginPasskey(codeActor, "New device", ctx));
+		}
+		await assert.rejects(f.auth.removePasskey(codeActor, "legacy", ctx), /Sign in again/);
+	}
+});
+
+test("replacing or turning off codes removes the old secret even when ending its sessions fails", async () => {
+	const f = fixture(true);
+	const first = await totp(f.auth, ownerActor);
+	const client = browser("revoke-failure");
+	assert(await f.auth.codeVerify(client, await attempt(f.auth, client), codeAt(first), ctx));
+	const oldToken = f.state().accounts[0].totp?.secretToken as string;
+	f.failRevoke(true);
+	const setup = await f.auth.beginTotp(ownerActor, ctx);
+	await assert.rejects(
+		f.auth.finishTotp(ownerActor, setup.attempt, codeAt(setup.key, epoch() - 30), ctx),
+		/revocation unavailable/,
+	);
+	const replaced = f.state().accounts[0].totp;
+	assert(replaced && replaced.secretToken !== oldToken);
+	assert.deepEqual([...f.secrets.keys()], [replaced.secretToken]);
+
+	f.failRevoke(false);
+	const again = browser("revoke-failure-2");
+	assert(await f.auth.codeVerify(again, await attempt(f.auth, again), codeAt(setup.key), ctx));
+	f.fixtureKey(ownerActor, "proven", "pi.example.test");
+	f.failRevoke(true);
+	await assert.rejects(f.auth.disableTotp(ownerActor, ctx), /revocation unavailable/);
+	assert.equal(f.state().accounts[0].totp, null);
+	assert.equal(f.secrets.size, 0);
+	// Sessions of the removed factor are ended when sign-ins reconcile.
+	f.failRevoke(false);
+	await f.auth.reconcileSignIns(ctx);
+	assert.equal(
+		f.state().issued.some((row) => row.factor.startsWith("totp:")),
+		false,
+	);
+	assert.equal(f.sessions.size, 0);
+});
+
+test("deleting people removes every secret before forgetting the accounts, so a retry finishes the job", async () => {
+	const f = fixture();
+	await totp(f.auth, ownerActor);
+	const approval = await f.auth.makeApproval(ownerActor, sam.person, ctx);
+	await f.auth.approve(sam, approval.code, ctx);
+	await totp(f.auth, sam);
+	const tokens = f.state().accounts.map((a) => a.totp?.secretToken as string);
+	assert(tokens.every(Boolean));
+	f.failRemoval(tokens[0]);
+	const people = [ownerActor.person, sam.person];
+	await assert.rejects(f.auth.deletePeople(people, ctx), /Could not remove 1 authenticator/);
+	// Every removal was attempted, and the accounts still name the secret that failed.
+	assert.deepEqual([...f.secrets.keys()], [tokens[0]]);
+	assert.equal(f.state().accounts.length, 2);
+	// The host's sign-out job retries the whole step: removal is safe to repeat, then the accounts go.
+	f.allowRemoval(tokens[0]);
+	await f.auth.deletePeople(people, ctx);
+	assert.equal(f.secrets.size, 0);
+	assert.equal(f.state().accounts.length, 0);
+});
+
+test("deleting people waits for the vault anchor instead of orphaning the secrets", async () => {
+	const f = fixture();
+	await totp(f.auth, ownerActor);
+	f.loseAnchor(true);
+	await assert.rejects(f.auth.deletePeople([ownerActor.person], ctx), /storage is not ready/);
+	assert.equal(f.state().accounts.length, 1);
+	assert.equal(f.secrets.size, 1);
+	f.loseAnchor(false);
+	await f.auth.deletePeople([ownerActor.person], ctx);
+	assert.equal(f.state().accounts.length, 0);
+	assert.equal(f.secrets.size, 0);
+});
+
+test("deleting people with no authenticator secrets does not need the vault anchor", async () => {
+	const f = fixture();
+	await totp(f.auth, ownerActor);
+	f.fixtureKey(ownerActor, "proven", "pi.example.test");
+	await f.auth.disableTotp(ownerActor, ctx);
+	assert.equal(f.secrets.size, 0);
+	f.loseAnchor(true);
+	await f.auth.deletePeople([ownerActor.person], ctx);
+	assert.equal(f.state().accounts.length, 0);
 });

@@ -8,6 +8,8 @@ Inspect `api("rcarmo__usage")` in Code Mode. Call `rcarmo__usage__ledger__read({
 
 Report the scope, UTC date range and `totals`. Use `series` to compare providers and models. Check `days` for unobserved dates and partial days before comparing periods. Report cost as an estimate in US dollars. A null `hitRatePercent` means the rate is unavailable.
 
+For **All instances**, use `rcarmo__usage__ledger__fleet({ windowDays: 7 })`. You need session Read and a configured remote usage source. It returns daily and window totals without instance identifiers, model routes or individual events. An unavailable query never falls back to local totals.
+
 ## Investigate a possible cache miss
 
 Inspect `cacheRebills` in the session report. These flags compare consecutive requests to the same provider and model. The extra cost assumes a 90% cache discount. Only the provider can confirm charges. Avoid exposing individual conversation or entry IDs.

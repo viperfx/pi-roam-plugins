@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as ctx, type SessionId, until } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as ctx, type SessionId, sessionOf, until } from "@earendil-works/pi-roam/v1";
 import { builtInPlugin, kindServer, pluginFacet, within } from "@earendil-works/pi-roam/v1/testing";
 import { Hydra, type HydraId } from "../contract.ts";
 import { invite, slotOf } from "../invite.ts";
@@ -70,6 +70,32 @@ it("only owners pair or revoke; live path is redacted and deletion retires the s
 		await assert.rejects(grantForWorker());
 		await k.role(k.pi, thing, { kind: "agent", session }, "editor");
 		await assert.rejects(diagnostics(principal));
+		const workspace = await k.workspace(session);
+		const linkSession = sessionOf(workspace);
+		const linkMachine = (await k.things.make(
+			{
+				kind: Hydra.name,
+				workspace,
+				name: "Diagnostics fixture",
+				input: {},
+				by: { kind: "person", person: admin.person },
+			},
+			ctx,
+		)) as HydraId;
+		const linkParty = { kind: "agent", session: linkSession } as const;
+		await k.role(workspace, workspace, linkParty, "editor");
+		const readLink = () =>
+			k.host.root(
+				async (c) => {
+					const ref = await c.get(LinkMetrics, { workspace, machine: linkMachine, scale: "hour" });
+					return await until(ref.report, (report) => report.path !== "loading", within("worker diagnostics", c));
+				},
+				ctx,
+				{ principal: { kind: "worker", session: linkSession } },
+			);
+		assert.deepEqual(await readLink(), { path: "unpaired", samples: [] });
+		await k.role(workspace, linkMachine, linkParty, "none");
+		await assert.rejects(readLink(), /access denied/i);
 		await assert.rejects(grantForWorker());
 		await k.holding(principal, k.pi, thing, async (ref) => {
 			assert.equal(typeof ref.inviteRecord, "undefined");

@@ -117,6 +117,20 @@
       "darkAssetPath": "assets/icons/dark/plan.svg"
     },
     {
+      "slug": "decisions",
+      "title": "Decision requests",
+      "pluginName": "rcarmo.decisions",
+      "issueNumber": null,
+      "tier": "tier1",
+      "tierLabel": "CORE",
+      "roamManifestIcon": "how_to_vote",
+      "subtitle": "A decision in chat",
+      "summary": "Review choices and answer in the originating conversation or Inbox.",
+      "assetPath": "assets/icons/decisions.svg",
+      "lightAssetPath": "assets/icons/light/decisions.svg",
+      "darkAssetPath": "assets/icons/dark/decisions.svg"
+    },
+    {
       "slug": "notify",
       "title": "Notify",
       "pluginName": "rcarmo.notify",
@@ -129,6 +143,20 @@
       "assetPath": "assets/icons/notify.svg",
       "lightAssetPath": "assets/icons/light/notify.svg",
       "darkAssetPath": "assets/icons/dark/notify.svg"
+    },
+    {
+      "slug": "webhooks",
+      "title": "Webhooks",
+      "pluginName": "rcarmo.webhooks",
+      "issueNumber": null,
+      "tier": "tier5",
+      "tierLabel": "BRIDGE",
+      "roamManifestIcon": "subdirectory_arrow_right",
+      "subtitle": "Incoming Requests",
+      "summary": "Token-gated incoming webhooks that run an optional sandboxed script and start work in their session.",
+      "assetPath": "assets/icons/webhooks.svg",
+      "lightAssetPath": "assets/icons/light/webhooks.svg",
+      "darkAssetPath": "assets/icons/dark/webhooks.svg"
     },
     {
       "slug": "github",
@@ -229,6 +257,20 @@
       "darkAssetPath": "assets/icons/dark/editor.svg"
     },
     {
+      "slug": "flint",
+      "title": "Flint",
+      "pluginName": "rcarmo.flint",
+      "issueNumber": null,
+      "tier": "tier3",
+      "tierLabel": "STUDIO",
+      "roamManifestIcon": "edit_square",
+      "subtitle": "Markdown vault editor",
+      "summary": "Obsidian-style live preview, typed properties, wikilinks, editable tables, image editing, outline, backlinks and autosave for Markdown vaults.",
+      "assetPath": "assets/icons/flint.svg",
+      "lightAssetPath": "assets/icons/light/flint.svg",
+      "darkAssetPath": "assets/icons/dark/flint.svg"
+    },
+    {
       "slug": "office",
       "title": "Office",
       "pluginName": "rcarmo.office",
@@ -311,6 +353,20 @@
       "assetPath": "assets/icons/themes.svg",
       "lightAssetPath": "assets/icons/light/themes.svg",
       "darkAssetPath": "assets/icons/dark/themes.svg"
+    },
+    {
+      "slug": "steward",
+      "title": "Steward",
+      "pluginName": "rcarmo.steward",
+      "issueNumber": null,
+      "tier": "tier3",
+      "tierLabel": "STUDIO",
+      "roamManifestIcon": "visibility_off",
+      "subtitle": "Whitelist & Auto Routing",
+      "summary": "Wrap an upstream model provider in a place, hide it there, and expose only a whitelist of its models, with optional Auto routing.",
+      "assetPath": "assets/icons/steward.svg",
+      "lightAssetPath": "assets/icons/light/steward.svg",
+      "darkAssetPath": "assets/icons/dark/steward.svg"
     },
     {
       "slug": "powertoys",
@@ -409,6 +465,20 @@
       "assetPath": "assets/icons/portainer.svg",
       "lightAssetPath": "assets/icons/light/portainer.svg",
       "darkAssetPath": "assets/icons/dark/portainer.svg"
+    },
+    {
+      "slug": "syncthing",
+      "title": "Syncthing",
+      "pluginName": "rcarmo.syncthing",
+      "issueNumber": null,
+      "tier": "tier4",
+      "tierLabel": "INFRA",
+      "roamManifestIcon": "folder",
+      "subtitle": "Folder synchronisation",
+      "summary": "Pair devices, share local folders and keep earlier versions with a managed Syncthing daemon.",
+      "assetPath": "assets/icons/syncthing.svg",
+      "lightAssetPath": "assets/icons/light/syncthing.svg",
+      "darkAssetPath": "assets/icons/dark/syncthing.svg"
     },
     {
       "slug": "restic",
@@ -535,6 +605,20 @@
       "assetPath": "assets/icons/autoresearch.svg",
       "lightAssetPath": "assets/icons/light/autoresearch.svg",
       "darkAssetPath": "assets/icons/dark/autoresearch.svg"
+    },
+    {
+      "slug": "elyx",
+      "title": "Elyx",
+      "pluginName": "rcarmo.elyx",
+      "issueNumber": 488,
+      "tier": "tier3",
+      "tierLabel": "STUDIO",
+      "roamManifestIcon": "edit_square",
+      "subtitle": "Design Canvas",
+      "summary": "Session .elyx design canvas with shared ZoomStrip and OverviewMap navigation, file-picker bar, and layer-focused Send to Agent.",
+      "assetPath": "assets/icons/elyx.svg",
+      "lightAssetPath": "assets/icons/light/elyx.svg",
+      "darkAssetPath": "assets/icons/dark/elyx.svg"
     }
   ]
 }

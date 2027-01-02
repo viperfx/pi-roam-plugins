@@ -43,7 +43,7 @@
 
 .grid {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(13.5rem, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 13.5rem), 1fr));
 	gap: var(--semantic-dimension-space-gap-small);
 }
 
@@ -57,7 +57,6 @@
 	background: var(--semantic-color-background-surface);
 	color: var(--semantic-color-text-primary);
 	text-align: start;
-	cursor: pointer;
 	transition:
 		border-color var(--semantic-transition-feedback),
 		background-color var(--semantic-transition-feedback);
@@ -70,11 +69,6 @@
 .card[data-active="true"] {
 	border-color: var(--semantic-color-background-fill-selected);
 	box-shadow: inset 0 0 0 1px var(--semantic-color-background-fill-selected);
-}
-
-.card:focus-visible {
-	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
-	outline-offset: 1px;
 }
 
 .cardHead {
@@ -118,7 +112,7 @@
 	inline-size: 16px;
 	block-size: 16px;
 	border-radius: 999px;
-	border: 1px solid rgba(128, 128, 128, 0.35);
+	border: 1px solid var(--semantic-color-border-primary);
 	flex: none;
 }
 
@@ -157,4 +151,105 @@
 .tintDot[aria-pressed="true"] {
 	outline: 2px solid var(--semantic-color-focus-ring);
 	outline-offset: 2px;
+}
+
+.cardPick {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	text-align: start;
+	cursor: pointer;
+	font: inherit;
+}
+
+.cardPick:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+	outline-offset: 1px;
+}
+
+.folderBox {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	padding: var(--semantic-dimension-space-padding-small);
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+}
+
+.folderList {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.folderRow {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+@media (forced-colors: active) {
+	.card[data-active="true"],
+	.tintDot[aria-pressed="true"] {
+		outline: 2px solid Highlight;
+	}
+	.swatch,
+	.tintDot {
+		forced-color-adjust: none;
+		border-color: CanvasText;
+	}
+}
+
+.heading {
+	margin: 0;
+	font: var(--semantic-typography-ui-primary);
+	font-weight: var(--semantic-font-weight-ui-emphasis);
+	overflow-wrap: anywhere;
+}
+
+.personal,
+.importPanel,
+.importPreview {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+}
+
+.importPanel:not([hidden]) {
+	padding-block: var(--semantic-dimension-space-padding-small);
+}
+
+.importPreview {
+	padding: var(--semantic-dimension-space-padding-small);
+	border: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	overflow-wrap: anywhere;
+}
+
+.folderRow:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-ring) solid var(--semantic-color-focus-ring);
+	outline-offset: 1px;
+}
+
+.folderIdentity,
+.folderActions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+}
+
+.folderIdentity {
+	flex: 1 1 14rem;
+	overflow-wrap: anywhere;
 }

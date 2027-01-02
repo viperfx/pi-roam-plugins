@@ -45,9 +45,11 @@ import {
 	reachMachine,
 } from "@earendil-works/pi-roam/v1/server/environments";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
+import { completeFolderPath } from "../../shared/workspace-finder/file-search.ts";
 import {
 	DaisyAdmin,
 	DaisyDepthPreference,
+	DaisyFolderFinder,
 	DaisyLivePreference,
 	DaisyPanePreference,
 	DaisyPollPreference,
@@ -68,10 +70,12 @@ import {
 	type SnapshotMeta,
 } from "./contract.ts";
 import {
+	ambiguousPath,
 	clampDepth,
 	diffSnapshots,
 	expandRoot,
 	formatBytes,
+	isUnder,
 	largestEntries,
 	listSegments,
 	REACH_TIMEOUT_MS,
@@ -200,12 +204,16 @@ function optionsOf(args: {
 	ignoreDefaults?: boolean | undefined;
 	extraIgnores?: readonly string[] | undefined;
 	oneFileSystem?: boolean | undefined;
+	gitignore?: boolean | undefined;
+	includePiFiles?: boolean | undefined;
 }): WatchOptions {
 	return {
 		depth: clampDepth(args.depth),
 		ignoreDefaults: args.ignoreDefaults ?? true,
 		extraIgnores: [...(args.extraIgnores ?? [])].slice(0, 50),
 		oneFileSystem: args.oneFileSystem ?? false,
+		gitignore: args.gitignore ?? false,
+		includePiFiles: args.includePiFiles ?? false,
 	};
 }
 
@@ -495,6 +503,8 @@ export default defineFacet((host, self) => {
 					ignoreDefaults: options.ignoreDefaults,
 					extraIgnores: options.extraIgnores,
 					oneFileSystem: options.oneFileSystem,
+					gitignore: options.gitignore,
+					includePiFiles: options.includePiFiles,
 					signal,
 					onProgress: (phase, entries) => {
 						scan.phase = phase;
@@ -871,6 +881,7 @@ export default defineFacet((host, self) => {
 			machine,
 			expandRoot(entry.root, machine.home, machine.platform),
 			attempt,
+			entry.options.includePiFiles,
 		);
 		if (containsHidden) {
 			entry.watchFailed = true;
@@ -1119,6 +1130,66 @@ export default defineFacet((host, self) => {
 	);
 
 	host.serve(
+		DaisyFolderFinder,
+		(_params, _principal, _admitted, finderSelf) => {
+			const things = finderSelf.get(Things, {});
+			const keep = finderSelf.registry(MachineConnections);
+			return {
+				findFiles: async ({ workspace, machine, query, limit }, ctx) => {
+					if (ctx.principal?.kind !== "person") throw forbidden("daisy: sign-in required");
+					if (!machine) throw invalid("args", "daisy: choose a machine for folder completion");
+					const caller = callerOfPrincipal(ctx.principal);
+					const checkAccess = async () =>
+						checkMachine(machine, caller, await machineAnswer(things, workspace, machine, caller, ctx));
+					await checkAccess();
+					ctx.abortSignal?.throwIfAborted();
+					const at = await reachMachine(
+						things,
+						keep.value,
+						workspace,
+						machine,
+						withAbortSignal(AbortSignal.timeout(REACH_TIMEOUT_MS), ctx),
+					);
+					if (!at) throw invalid("args", "daisy: the selected machine is unavailable");
+					const ambiguousFolder = () =>
+						invalid("args", "daisy: ambiguous POSIX folder path (U+FFFD)", {
+							message: messages.message("ambiguousFolder"),
+						});
+					// Check the full query too: its final component is a search prefix,
+					// not part of the directory the finder checks before enumeration.
+					if (ambiguousPath(query, at.platform)) throw ambiguousFolder();
+					let omitted = false;
+					const result = await completeFolderPath({
+						host: at,
+						reach: { kind: "use" },
+						workspace,
+						query,
+						...(limit === undefined ? {} : { limit }),
+						context: ctx,
+						// Called for the expanded and canonical parent before opening the
+						// reader, then for each candidate. Keep unambiguous siblings.
+						allowDirectory: (path) => {
+							if (ambiguousPath(path, at.platform)) {
+								omitted = true;
+								return false;
+							}
+							return !at.hidden.some((hidden) => isUnder(path, hidden, at.platform));
+						},
+					});
+					await checkAccess();
+					ctx.abortSignal?.throwIfAborted();
+					if (omitted && !result.items.length) throw ambiguousFolder();
+					return { machine, ...result };
+				},
+			};
+		},
+		{
+			admit: (_params, principal) =>
+				constant(principal?.kind === "person" ? allow({}) : deny("daisy: signed-in readers only")),
+		},
+	);
+
+	host.serve(
 		DaisySession,
 		({ session }, principal, _admitted, sessionSelf) => {
 			const things = sessionSelf.get(Things, {});
@@ -1249,6 +1320,8 @@ export default defineFacet((host, self) => {
 						ignoreDefaults: args.ignoreDefaults,
 						extraIgnores: args.extraIgnores,
 						oneFileSystem: args.oneFileSystem,
+						gitignore: args.gitignore,
+						includePiFiles: args.includePiFiles,
 						zoomPath: args.zoomPath,
 						selectedPath: args.selectedPath,
 						byName: ctx.principal.name ?? "",

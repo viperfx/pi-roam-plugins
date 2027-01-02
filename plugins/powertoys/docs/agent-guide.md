@@ -10,9 +10,9 @@ Compare `durationMs`, `status`, `modelCalls`, `toolCalls` and `subagentRuns`. A 
 
 ## Check the Pi host
 
-Call `rcarmo__powertoys__system_metrics({})` for a live sample. Compare CPU, memory pressure, I/O and event loop delay over the affected period when possible. A later sample cannot establish what caused a past delay. The host can differ from the project’s machine.
+Call `rcarmo__powertoys__system_metrics({})` for a live sample. Compare CPU, memory pressure, I/O, primary network interface traffic (Linux) and event loop delay over the affected period when possible. A later sample cannot establish what caused a past delay. The host can differ from the project’s machine.
 
-The System sidebar is for owners. Personal preview options, model filters, horizontal terminal tabs and the Hydra composer icon have no agent controls. Only a person can turn on **Use the Hydra icon in the compose box** in **Your preferences → PowerToys**; it is off by default and changes only the glyph in the existing location button.
+The System sidebar is for owners. Personal preview options, model filters, horizontal terminal tabs and the composer location icon have no agent controls. Only a person can turn on **Show the machine icon in the compose box** in **Your preferences → PowerToys**. It is off by default and changes only the icon in the location button for a machine the person can read.
 
 The seeded **Settings → PowerToys** Global item is for people and shows the same preference controls as **Your preferences → PowerToys**. It has no agent tool; agents must not create, delete or edit its settings.
 
@@ -29,6 +29,14 @@ Only people edit the selection in PowerToys preferences. The filter leaves model
 ## Active agents in the sidebar
 
 Only the person can turn on **Show active agents in the sidebar footer** in **Your preferences → PowerToys**. The footer links to working chats the person can read through Pi’s session list. The person can select the machine icon beside a chat to see its reported working location, if readable. The compact meter beside the name shows the last confirmed context for the current model. The worker publishes only the token count, capacity, model identity, timestamp and commit revision. A model change, reset or compaction clears the measurement. The browser does not read transcripts or start session workers for these details. The indicator has no agent tool.
+
+## Question reminder
+
+Only the person can turn on **Remind me of questions waiting in this chat** in **Your preferences → PowerToys**. It is off by default. The note under the composer is for people: PowerToys reads the signed-in person's own Pi request Inbox, keeps Question requests that name the composer's exact session and conversation, and links to the committed transcript entry through the host. An agent cannot read, answer or change it, and the reminder has no agent tool. Agents ask people with Pi's Question tool and the person answers in the conversation. The note shows no draft and no answer text. If more than five pages of 100 rows are needed, the note gives a lower bound. It shows nothing after a disconnect, a new Inbox revision until re-read, or loss of transcript Read.
+
+## Handoff requests
+
+Only the person can enable **Show a handoff request in the compose box** in **Your preferences → PowerToys**. **Draft handoff request** appends ordinary text to the writable main composer in Coding. It does not send the draft, schedule a handoff, or change compaction. Wait for an explicit request from the person, then use the native handoff tool if available. PowerToys adds no agent tool for this action.
 
 ## Composer dictation
 

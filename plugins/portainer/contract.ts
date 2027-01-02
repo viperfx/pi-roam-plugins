@@ -36,11 +36,13 @@ import {
 	type RefreshScale,
 } from "../../shared/resource-dashboard/refresh.ts";
 import { dashboardSectionSchema, MAX_LAYOUT_SECTIONS } from "../../shared/resource-dashboard/view-layout.ts";
+import { ConnectionMatch, ConnectionStamp } from "../../shared/saved-connection/preferences.ts";
 import { messages } from "./messages.ts";
 import { portainerPlugin } from "./plugin.ts";
 import { PORTAINER_WORKFLOW_FAMILIES, PORTAINER_WORKFLOW_IDS } from "./workflows.ts";
 
 export { messages } from "./messages.ts";
+export { PortainerSandboxTemplatesPreference } from "./sandbox-templates.ts";
 export {
 	buildPortainerCapabilitiesPayload,
 	buildPortainerFamilySummaries,
@@ -192,7 +194,7 @@ export const PortainerEndpointSummarySchema = obj({
 });
 export type PortainerEndpointSummary = Static<typeof PortainerEndpointSummarySchema>;
 
-export const PortainerEndpointConfigSchema = obj({
+const PortainerEndpointConfigFields = {
 	baseUrl: str(),
 	origin: str(),
 	keyConfigured: bool(),
@@ -200,7 +202,8 @@ export const PortainerEndpointConfigSchema = obj({
 	allowInsecureTls: bool(),
 	readOnly: bool(),
 	allowDestructive: bool(),
-});
+};
+export const PortainerEndpointConfigSchema = obj(PortainerEndpointConfigFields);
 export type PortainerEndpointConfig = Static<typeof PortainerEndpointConfigSchema>;
 
 export const PortainerConnectionTestResultSchema = obj({
@@ -444,11 +447,12 @@ export const PortainerEndpointInputSchema = obj({
 });
 export type PortainerEndpointInput = Static<typeof PortainerEndpointInputSchema>;
 
-export const SetPortainerConnectionSchema = obj({
+const SetPortainerConnectionFields = {
 	baseUrl: opt(str({ min: 1, max: 2048 })),
 	allowInsecureTls: opt(bool()),
 	keyHandle: opt(SecretHandle),
-});
+};
+export const SetPortainerConnectionSchema = obj(SetPortainerConnectionFields);
 export type SetPortainerConnection = Static<typeof SetPortainerConnectionSchema>;
 
 /** Main Portainer dashboard view (`rcarmo.portainer.endpoint`). */
@@ -459,7 +463,7 @@ export const EndpointView = portainerPlugin.view("endpoint");
  * - `Use` (Viewer+, people and agents): redacted summary, live container/stack overview, curated workflows, and raw API requests.
  * - `Edit` (Editor+, people only): connection URL, TLS policy, `pi.secrets` API key replacement/clearing, guardrails, and Test connection.
  */
-export const EndpointKind = portainerPlugin.thing("endpoint", {
+export const EndpointKindV1 = portainerPlugin.thing("endpoint", {
 	version: 1,
 	make: { atLeast: editor, for: "people" },
 	state: {
@@ -508,6 +512,21 @@ export const EndpointKind = portainerPlugin.thing("endpoint", {
 	},
 	input: PortainerEndpointInputSchema,
 });
+
+// Keep the v1 summary and overview wire shapes intact. A dashboard can opt in to the v2 stamp.
+const EndpointKindV2 = EndpointKindV1.evolve((e) =>
+	e
+		.addState("connectionStamp", union([str({ min: 36, max: 36 }), nul()]))
+		.changeTick("use", { gives: ["summary", "overview", "workflow", "request", "connectionStamp"] }),
+);
+
+// Extend the existing Edit methods; unscoped callers keep their previous argument shapes.
+export const EndpointKind = EndpointKindV2.evolve((e) =>
+	e
+		.state("config", obj({ ...PortainerEndpointConfigFields, connectionStamp: opt(ConnectionStamp) }))
+		.args("setConnection", obj({ ...SetPortainerConnectionFields, match: opt(ConnectionMatch) }))
+		.args("testConnection", obj({ match: opt(ConnectionMatch) })),
+);
 
 export type EndpointId = IdOf<typeof EndpointKind>;
 export const EndpointId = str<EndpointId>();

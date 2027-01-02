@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.1.16] - 2026-12-30
+
+- Release expired terminal attach tickets even when nobody requests another ticket.
+
+## [0.1.15] - 2026-12-29
+
+- Show **Open in Ghostty** as a terminal icon in Daisy’s toolbar. The tooltip names the destination folder.
+
+## [0.1.14] - 2026-12-29
+
+- Label the folder launcher **Open in Ghostty** to distinguish it from the built-in Terminals pane.
+
+
+## [0.1.13] - 2026-12-29
+
+- Offer an optional folder launch action to Daisy. It opens a shell on the explicit machine and folder under the caller’s live access, with no command.
+
+
 ## [0.1.12] - 2026-12-29
 
 - Reserve a window number and count it towards the session limit as soon as an open starts.

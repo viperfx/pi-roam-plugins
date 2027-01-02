@@ -1,6 +1,7 @@
-import { Button, IconButton, Search } from "@earendil-works/elanor-react";
+import { IconButton, Search } from "@earendil-works/elanor-react";
 import { CloseSmallIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useRef } from "react";
+import { ZoomStrip } from "../../shared/navigation-controls/zoom-strip.tsx";
 import { messages } from "./messages.ts";
 import styles from "./office.module.css";
 
@@ -65,31 +66,25 @@ export function OfficeZoom({
 }) {
 	const { t } = useMessages(messages);
 	return (
-		// biome-ignore lint/a11y/useSemanticElements: this is a group of viewer actions, not a form fieldset.
-		<div aria-label={t("zoomControls")} className={styles.toolbarGroup} role="group">
-			<IconButton
-				aria-label={t("zoomOut")}
-				onClick={() => onScaleChange(Math.max(minScale, Number((scale / ZOOM_STEP).toFixed(2))))}
-				title={t("zoomOut")}
-			>
-				<span aria-hidden="true">−</span>
-			</IconButton>
-			<span className={styles.zoomLabel}>{Math.round(scale * 100)}%</span>
-			<IconButton
-				aria-label={t("zoomIn")}
-				onClick={() => onScaleChange(Math.min(maxScale, Number((scale * ZOOM_STEP).toFixed(2))))}
-				title={t("zoomIn")}
-			>
-				<span aria-hidden="true">+</span>
-			</IconButton>
-			<Button aria-label={t("zoomFitLabel")} density="compact" onClick={onFit}>
-				{t("zoomFit")}
-			</Button>
-			{showReset ? (
-				<Button aria-label={t("zoomResetLabel")} density="compact" onClick={() => onScaleChange(1)}>
-					{t("zoomReset")}
-				</Button>
-			) : null}
-		</div>
+		<ZoomStrip
+			canZoomIn={scale < maxScale}
+			canZoomOut={scale > minScale}
+			focusableAtBounds
+			value={`${Math.round(scale * 100)}%`}
+			labels={{
+				group: t("zoomControls"),
+				zoomOut: t("zoomOut"),
+				zoomIn: t("zoomIn"),
+				fit: t("zoomFit"),
+				fitLabel: t("zoomFitLabel"),
+				reset: t("zoomResetLabel"),
+				resetText: t("zoomReset"),
+			}}
+			onStep={(dir) =>
+				onScaleChange(Math.max(minScale, Math.min(maxScale, Number((scale * ZOOM_STEP ** dir).toFixed(2)))))
+			}
+			onFit={onFit}
+			onReset={showReset ? () => onScaleChange(1) : undefined}
+		/>
 	);
 }

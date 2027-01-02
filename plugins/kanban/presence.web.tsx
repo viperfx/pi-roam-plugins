@@ -1,7 +1,15 @@
 import { Button } from "@earendil-works/elanor-react";
-import { BACKGROUND_CONTEXT, callerKeyOf, uuidv7, type WorkspaceId, withAbortSignal } from "@earendil-works/pi-roam/v1";
+import {
+	BACKGROUND_CONTEXT,
+	type Context,
+	callerKeyOf,
+	uuidv7,
+	type WorkspaceId,
+	withAbortSignal,
+} from "@earendil-works/pi-roam/v1";
 import { Popover, useHeld, useMessages, usePopup } from "@earendil-works/pi-roam/v1/web";
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useGuidedNavigation } from "../../shared/guided-navigation/guide-bar.tsx";
 import { PresenceCursor } from "../../shared/presence-cursor/presence-cursor.tsx";
 import {
 	assignRevisionIds,
@@ -93,6 +101,11 @@ const samePresence = (a: KanbanSyncResult | undefined, b: KanbanSyncResult) => {
 	});
 };
 
+export type BoardPresence = {
+	readonly sync: (look: KanbanLook, ctx: Context) => Promise<KanbanSyncResult>;
+	readonly leave: (params: { tab: string }, ctx: Context) => Promise<unknown>;
+};
+
 export function useBoardPresence(
 	scope: (KanbanSpot & { workspace: WorkspaceId }) | undefined,
 	shown: boolean,
@@ -103,6 +116,7 @@ export function useBoardPresence(
 		context: ReturnType<typeof withAbortSignal>,
 		error?: unknown,
 	) => Promise<void>,
+	thingClient?: BoardPresence,
 ) {
 	const { workspace, machine, path } = scope ?? {};
 	const hold = useHeld(
@@ -110,7 +124,7 @@ export function useBoardPresence(
 		shown && workspace && machine && path ? { workspace, machine, path } : undefined,
 		NOTHING,
 	);
-	const client = hold.kind === "ready" ? hold.held.plain : undefined;
+	const client = thingClient ?? (hold.kind === "ready" ? hold.held.plain : undefined);
 	const capture = useRef({ revision, look, onSync });
 	capture.current = { revision, look, onSync };
 	const tabRef = useRef<string>(undefined);
@@ -277,7 +291,9 @@ export function PeerOverlay({
 	items,
 	views,
 	tab,
+	scope,
 	revision,
+	editing,
 	onLocate,
 	pulse,
 	manualNavigation,
@@ -288,7 +304,9 @@ export function PeerOverlay({
 	items: Items | undefined;
 	views: readonly KanbanViewer[];
 	tab: string | undefined;
+	scope: string;
 	revision: string;
+	editing: boolean;
 	onLocate: (id: string) => void;
 	pulse?: number | undefined;
 	manualNavigation: number;
@@ -297,6 +315,37 @@ export function PeerOverlay({
 }) {
 	const { t } = useMessages(messages);
 	const [following, setFollowing] = useState<string>();
+	const sequence = useRef(0);
+	const scrollers = () => {
+		const lanes = root.current?.querySelector<HTMLElement>("[data-kanban-lanes]");
+		return lanes ? [lanes, ...lanes.querySelectorAll<HTMLElement>(`[data-kanban-lane] .${styles.laneCards}`)] : [];
+	};
+	const { navigation: jumps, state: jumpState } = useGuidedNavigation({
+		scope: () => scope,
+		revision: () => revision,
+		resolve: (id: string) => (items?.byId.has(id) ? id : undefined),
+		capture: () => ({
+			revision,
+			locations: scrollers().map((el) => ({ el, left: el.scrollLeft, top: el.scrollTop })),
+		}),
+		reveal: onLocate,
+		restore: ({ revision: original, locations }) => {
+			if (revision !== original || !root.current || !locations.some(({ el }) => root.current?.contains(el)))
+				return false;
+			for (const { el, left, top } of locations) {
+				if (root.current.contains(el)) el.scrollTo({ left, top, behavior: "instant" });
+			}
+			return true;
+		},
+		isEditing: () => editing,
+	});
+	const past = useRef({ scope, revision });
+	useLayoutEffect(() => {
+		if (past.current.scope === scope && past.current.revision === revision) return;
+		past.current = { scope, revision };
+		jumps.reset();
+	}, [jumps, scope, revision]);
+
 	const peers = useMemo(() => {
 		const active = new Map<string, KanbanViewer>();
 		for (const view of views) {
@@ -362,6 +411,7 @@ export function PeerOverlay({
 				!/^(?:Arrow(?:Up|Down|Left|Right)|Home|End|PageUp|PageDown|Escape|Tab)$/.test(event.key)
 			)
 				return;
+			jumps.navigated();
 			last.current = "";
 			setFollowing(undefined);
 		}
@@ -373,18 +423,19 @@ export function PeerOverlay({
 			scope.removeEventListener("pointerdown", stop, true);
 			scope.removeEventListener("keydown", stop, true);
 		};
-	}, [root]);
+	}, [root, jumps]);
 	const navigation = useRef(manualNavigation);
 	const peer = peers.find((v) => peerKey(v) === following);
 	const followId = peer?.focusTargetId ?? peer?.cursor?.targetId;
 	useEffect(() => {
 		if (navigation.current !== manualNavigation) {
+			jumps.navigated();
 			navigation.current = manualNavigation;
 			last.current = "";
 			setFollowing(undefined);
 			return;
 		}
-		if (!peer) {
+		if (!peer || editing) {
 			last.current = "";
 			return;
 		}
@@ -392,7 +443,7 @@ export function PeerOverlay({
 			last.current = followId;
 			onLocate(followId);
 		}
-	}, [peer, followId, onLocate, manualNavigation]);
+	}, [peer, followId, onLocate, manualNavigation, jumps, editing]);
 	const activeGuide = peers.findLast((view) => view.by.kind === "agent" && view.tab === "guide");
 	useLayoutEffect(() => {
 		const marked = (activeGuide?.highlights ?? []).flatMap((id) => {
@@ -453,7 +504,17 @@ export function PeerOverlay({
 							hierarchy="tertiary"
 							onClick={() => {
 								setFollowing(undefined);
-								onLocate(targetId);
+								const seq = ++sequence.current;
+								const offered = jumps.receive({
+									id: String(seq),
+									scope,
+									revision,
+									anchor: targetId,
+									by: { key: peerKey(activeGuide), name: activeGuide.name || t("agentLabel"), kind: "agent" },
+									at: seq,
+									seq,
+								});
+								if (offered === "offered") void jumps.show();
 							}}
 						>
 							{text}
@@ -461,6 +522,21 @@ export function PeerOverlay({
 					))}
 				</section>
 			) : null}
+			{jumpState.back && (
+				<div className={styles.callouts}>
+					<Button
+						density="compact"
+						hierarchy="tertiary"
+						onClick={() => {
+							setFollowing(undefined);
+							jumps.back();
+							root.current?.querySelector<HTMLElement>('[data-kanban-mode="board"]')?.focus();
+						}}
+					>
+						{t("backToBoardPosition")}
+					</Button>
+				</div>
+			)}
 			<div ref={overlay} className={styles.cursorOverlay} aria-hidden="true">
 				{positions
 					.filter(({ peer }) =>

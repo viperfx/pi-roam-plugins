@@ -2,7 +2,7 @@ import { messages } from "@earendil-works/pi-roam/v1/providers";
 import { type Command, useCommand } from "@earendil-works/pi-roam/v1/web";
 import { ModelChoices, type ModelCommandsProps, ThinkingChoices } from "@earendil-works/pi-roam/v1/web/providers";
 import { useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { levelsShown, offeredModel } from "./model-allowlist.ts";
+import { levelsShown, offeredModel } from "../../shared/model-allowlist/model-allowlist.ts";
 
 // The providers facet declares these commands. Bind only their handlers so its titles, keys and search stay intact.
 const ChangeModel: Command = { id: "pi.providers.change-model", title: messages.message("changeModel") };

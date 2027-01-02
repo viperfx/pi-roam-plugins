@@ -50,7 +50,7 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 		const scanTool = defineTool({
 			name: `${NAMESPACE}__storage__scan`,
 			description:
-				"Scans storage use below a folder on a machine and returns a snapshot (scanId) with the total, method (du allocated usage or walk apparent size), capacity when known, warnings, change counts against the previous snapshot and the largest segments with stable segment ids (their paths). Requires Work access on the machine. Read-only; nothing is deleted or changed. Use rcarmo__daisy__storage__targets first to find machine ids, then rcarmo__daisy__storage__segments / __segment with the scanId to explore the same segments the pane shows. Root may be ~ for the machine account's home or an absolute path.",
+				"Scans storage use below a folder on a machine and returns a snapshot (scanId) with the total, method (du allocated usage or walk apparent size), capacity when known, warnings, change counts against the previous snapshot and the largest segments with stable segment ids (their paths). Requires Work access on the machine. Read-only; nothing is deleted or changed. Use rcarmo__daisy__storage__targets first to find machine ids, then rcarmo__daisy__storage__segments / __segment with the scanId to explore the same segments the pane shows. Root may be ~ for the machine account's home or an absolute path. gitignore: true skips what .gitignore files below the root ignore and forces the apparent-size walk, so ignored entries are excluded from the total; it cannot combine with oneFileSystem. Pi-managed folders are excluded and refused as roots unless includePiFiles: true, which shows them like any other folder. A walk counts every hard link and the full length of sparse files, so its total can exceed allocated space; warnings say so.",
 			parameters: obj({
 				machine: str({ min: 1, max: 200 }),
 				root: opt(str({ min: 1, max: 1024 })),
@@ -58,6 +58,8 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 				ignoreDefaults: opt(bool()),
 				extraIgnores: opt(arr(str({ min: 1, max: 200 }), { max: 50 })),
 				oneFileSystem: opt(bool()),
+				gitignore: opt(bool()),
+				includePiFiles: opt(bool()),
 			}),
 			structuredOutputSchema: ScanSummarySchema,
 			replay: "safe",
@@ -75,6 +77,8 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 									...(args.ignoreDefaults !== undefined ? { ignoreDefaults: args.ignoreDefaults } : {}),
 									...(args.extraIgnores !== undefined ? { extraIgnores: args.extraIgnores } : {}),
 									...(args.oneFileSystem !== undefined ? { oneFileSystem: args.oneFileSystem } : {}),
+									...(args.gitignore !== undefined ? { gitignore: args.gitignore } : {}),
+									...(args.includePiFiles !== undefined ? { includePiFiles: args.includePiFiles } : {}),
 								},
 								ctx,
 							),

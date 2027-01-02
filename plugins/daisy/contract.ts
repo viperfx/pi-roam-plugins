@@ -21,6 +21,7 @@ import {
 	union,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
+import { FindFilesInputSchema, FindFilesResultSchema } from "../../shared/workspace-finder/schema.ts";
 import { DEFAULT_DEPTH, MAX_DEPTH, MAX_NODES } from "./model.ts";
 import { daisyPlugin } from "./plugin.ts";
 
@@ -158,6 +159,10 @@ export const ScanArgsSchema = obj({
 	ignoreDefaults: opt(bool()),
 	extraIgnores: opt(arr(str({ min: 1, max: 200 }), { max: 50 })),
 	oneFileSystem: opt(bool()),
+	/** Respect `.gitignore` files below the root; forces the apparent-size walk. */
+	gitignore: opt(bool()),
+	/** Include Pi-managed folders; omitted/false excludes and refuses them. */
+	includePiFiles: opt(bool()),
 });
 export type ScanArgs = Static<typeof ScanArgsSchema>;
 
@@ -277,6 +282,15 @@ export const DaisyAdmin = daisyPlugin.remote("admin", {
 	},
 });
 
+/** Person-only folder suggestions. Separate from the scan and agent contracts. */
+export const DaisyFolderFinder = daisyPlugin.remote("folder-finder", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server({}),
+	admission: obj({}),
+	methods: { findFiles: method(FindFilesInputSchema, FindFilesResultSchema) },
+});
+
 /** Summary an agent tool returns: totals and the largest entries, not the whole tree. */
 export const ScanSummarySchema = obj({
 	scanId: str({ min: 1, max: 100 }),
@@ -332,6 +346,8 @@ const ScanOptionsShape = {
 	ignoreDefaults: bool(),
 	extraIgnores: arr(str({ min: 1, max: 200 }), { max: 50 }),
 	oneFileSystem: bool(),
+	gitignore: bool(),
+	includePiFiles: bool(),
 };
 
 /** The shared view one session's Daisy panes can follow. */

@@ -47,6 +47,10 @@ export const SUBSCRIPTION_PROVIDERS = [
 	"moonshotai",
 	"moonshotai-cn",
 	"mistral",
+	"minimax",
+	"minimax-cn",
+	"zai",
+	"zai-coding-cn",
 ] as const;
 
 export const SubscriptionProvider = oneOf(...SUBSCRIPTION_PROVIDERS);
@@ -107,7 +111,28 @@ export const SubscriptionUsageSchema = obj({
 
 export type SubscriptionUsage = Static<typeof SubscriptionUsageSchema>;
 
-export const SubscriptionAccountSchema = obj({
+export const MAX_STEWARD_MASKING_LABELS = 32;
+
+/**
+ * A Steward masking relationship, labelled by counts only. The server facet
+ * reads the Steward masking hook (which names exposed, masked and unavailable
+ * model ids) and reduces it to this label before anything reaches the browser,
+ * a worker or an agent: masked model ids never leave the server facet, and
+ * neither do exposed or unavailable ones. `stewardId` is the steward provider
+ * thing the session can already Use; counts say how many upstream models it
+ * exposes, masks and keeps saved but unavailable.
+ */
+export const StewardMaskingLabelSchema = obj({
+	stewardId: ProviderId,
+	stewardName: str(),
+	exposedModels: int({ min: 0 }),
+	maskedModels: int({ min: 0 }),
+	unavailableModels: int({ min: 0 }),
+});
+
+export type StewardMaskingLabel = Static<typeof StewardMaskingLabelSchema>;
+
+const accountFields = {
 	providerId: ProviderId,
 	thingKind: opt(KindName),
 	accountName: str(),
@@ -115,9 +140,32 @@ export const SubscriptionAccountSchema = obj({
 	usage: union([SubscriptionUsageSchema, nul()]),
 	stale: bool(),
 	error: union([str(), nul()]),
+	/**
+	 * Present when this upstream account is reached through one or more
+	 * Stewards the scope can Use. `providerId` stays a provider the scope can
+	 * Use: the upstream thing when it is also directly visible, otherwise the
+	 * first Steward. `thingKind`, `accountName` and `provider` always describe
+	 * the upstream account whose usage this is.
+	 */
+	viaSteward: opt(arr(StewardMaskingLabelSchema, { max: MAX_STEWARD_MASKING_LABELS })),
+};
+export const SubscriptionAccountSchema = obj(accountFields);
+// Owner UI only: match the active provider beyond the 32 visible labels.
+// These identities come from the same usable roster as the picker.
+const OwnerAccountSchema = obj({
+	...accountFields,
+	additionalStewards: opt(arr(obj({ stewardId: ProviderId, stewardName: str() }))),
 });
+export type SubscriptionAccount = Static<typeof OwnerAccountSchema>;
 
-export type SubscriptionAccount = Static<typeof SubscriptionAccountSchema>;
+/** Whether an account row serves a usable provider: itself, or a Steward masking its upstream. */
+export function accountServesProvider(account: SubscriptionAccount, providerId: ProviderId): boolean {
+	return (
+		account.providerId === providerId ||
+		(account.viaSteward?.some((label) => label.stewardId === providerId) ?? false) ||
+		(account.additionalStewards?.some((steward) => steward.stewardId === providerId) ?? false)
+	);
+}
 
 /** Controls whether the fixed Subscriptions pane appears at the bottom of the Coding sidebar. */
 export const RailPanelPreference = subscriptionsPlugin.preference<boolean>("rail-panel", {
@@ -133,7 +181,7 @@ export interface SubscriptionScope {
 
 /** Owner UI: only providers the session's agents or a new session there may Use. */
 export const Subscriptions = subscriptionsPlugin.remote("subscriptions", {
-	version: 2,
+	version: 3,
 	params: { workspace: WorkspaceId, agents: oneOf("own", "new") },
 	hostAddress: () => Server(),
 	admission: obj({}),
@@ -144,14 +192,14 @@ export const Subscriptions = subscriptionsPlugin.remote("subscriptions", {
 				refresh: opt(bool()),
 				providerId: opt(ProviderId),
 			}),
-			obj({ accounts: arr(SubscriptionAccountSchema) }),
+			obj({ accounts: arr(OwnerAccountSchema) }),
 		),
 	},
 });
 
 /** Worker-scoped read-only contract returning redacted subscription windows & credit balances (zero OAuth tokens). */
 export const SubscriptionsWorkerReader = subscriptionsPlugin.remote("worker-reader", {
-	version: 2,
+	version: 3,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ session: SessionId }),

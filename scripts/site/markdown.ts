@@ -1,4 +1,5 @@
 import { Marked, Renderer } from "marked";
+import { withoutComments } from "../lib/markdown-comments.ts";
 
 const relativeBase = new URL("https://rcarmo.github.io/pi-roam-plugins/");
 
@@ -20,7 +21,7 @@ const literalUrl = (href: string) => href.replaceAll("&", "&amp;");
 /** Apply the Markdown policy before the page shell, screenshot pairs and diagram SVG are assembled. */
 export const catalogMarkdown = new Marked({
 	renderer: {
-		html: (token) => escapeText(token.text),
+		html: (token) => escapeText(withoutComments(token.text)),
 		link(token) {
 			if (!markdownUrl(token.href)) {
 				return token.autolink ? escapeText(token.text) : this.parser.parseInline(token.tokens);

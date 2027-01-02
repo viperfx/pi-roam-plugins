@@ -14,8 +14,8 @@ import { type ModelId, type ProviderId, SessionModels } from "@earendil-works/pi
 import { callerKey, ServerRuntime, SessionAccess } from "@earendil-works/pi-roam/v1/server";
 import { listOffers } from "@earendil-works/pi-roam/v1/server/providers";
 import { AgentKind, type AgentThingId } from "@earendil-works/pi-roam/v1/sessions";
+import { modelAllowlistKey, normalizeModelAllowlistConfig } from "../../shared/model-allowlist/model-allowlist.ts";
 import { ModelAllowlistPreference } from "./contract.ts";
-import { modelAllowlistKey, normalizeModelAllowlistConfig } from "./model-allowlist.ts";
 import {
 	CheckSubagentSelection,
 	ExcludedSelection,

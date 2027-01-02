@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.1] - 2027-01-01
+
+- Use the host loading mark for the first tracker read and show refresh progress in the existing button.
+
+## [1.1.0] - 2027-01-01
+
+- Choose a personal activity window from one hour to seven days. The default remains 24 hours. Changing it uses cached activity and leaves the shared schedule and 30-day charts unchanged.
+
+## [1.0.0] - 2026-12-29
+
+- Mark the repository activity, issue and pull request dashboard as the 1.0 release.
+
 ## [0.1.7] - 2026-12-28
 
 - Recover from an invalid local cache and preserve the original file for inspection.

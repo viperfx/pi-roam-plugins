@@ -1,3 +1,24 @@
+# Changelog
+
+## [0.5.0] - 2027-01-01
+
+- Add literal message search to Browse, with results above the selected thread. Select a message title from search, recent messages or a contact to open its chronological thread and read the selected body.
+- Add isolated formatted bodies, text and raster attachment previews, and browser downloads of exact attachment bytes within the existing limit. PDFs are download-only. Archive Read gates each fetch; switching archives or losing Read clears the view.
+- Add a SQLite thread paging index (schema version 4). Restore a pre-upgrade backup to roll back.
+
+## [0.4.0] - 2027-01-01
+
+- Import selected session uploads, including `.eml`, plain text and extensionless files, on local and Hydra machines. Require person-authored file mentions, archive Ingest, registered identities and machine Work. Preserve original bytes and deduplicate alongside staged and Graph imports.
+- Parse mail headers automatically and accept optional, evidence-based supplements for missing fields. Preserve used supplements across reindex. Reindex session uploads with their original parsing policy, including grouped recipients and leading labels in plain notes. Staged and Graph mail keep their existing projections. SQLite schema version 3 requires restoring a pre-upgrade backup to roll back.
+
+## [0.3.0] - 2027-01-01
+
+- Add a read-only Browse view on the CRM archive Thing: archive counts, contacts, organisations and pipelines with search, and a record view with recent mail headers for contacts. It uses the existing archive Read grant; editing still goes through agents and tools.
+
+## [0.2.1] - 2026-12-29
+
+- Mark the plugin experimental and say so at the top of its README. No behaviour change.
+
 ## [0.2.0] - 2026-12-29
 
 - Require matching previews for contact triage, organisation reconciliation, Graph imports and attachment writes. CRM refuses changed targets and writes only the displayed batch. Graph apply refuses selections above 100 messages.

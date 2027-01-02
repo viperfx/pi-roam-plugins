@@ -55,6 +55,13 @@
 .gallery .hero {
 	max-width: var(--col-prose);
 }
+.gallery-start {
+	max-width: var(--col-prose);
+	font-size: 0.94rem;
+}
+.gallery-start p {
+	margin-block: 0.55rem;
+}
 .design-guide figcaption,
 .specimen figcaption,
 .consumers {

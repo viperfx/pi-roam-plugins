@@ -1,0 +1,227 @@
+{
+  "id": "fig-catalogue-scene",
+  "title": "Mapping rcarmo/pi-roam-plugins onto host contracts",
+  "description": "How the 34 opt-in plugins in rcarmo/pi-roam-plugins map onto Pi Roam's interfaces, storage layers, Code Mode namespaces and UI surfaces, with proportional surface counts and inter-plugin contracts.",
+  "width": 960,
+  "height": 760,
+  "panels": [
+    {
+      "x": 24,
+      "y": 32,
+      "w": 912,
+      "h": 176,
+      "title": "Architectural pattern across 34 opt-in plugins (default: off)"
+    },
+    {
+      "x": 24,
+      "y": 224,
+      "w": 912,
+      "h": 240,
+      "title": "Extension surface footprint across the 34-plugin catalogue"
+    }
+  ],
+  "bars": [
+    {
+      "id": "cat-bars",
+      "x": 44,
+      "y": 270,
+      "w": 872,
+      "labelWidth": 236,
+      "valueWidth": 196,
+      "rowHeight": 32,
+      "unit": "plugins",
+      "max": 34,
+      "rows": [
+        {
+          "label": "Session sidePart panes",
+          "value": 25,
+          "role": "code",
+          "display": "25 plugins"
+        },
+        {
+          "label": "Reviewed Send to Agent",
+          "value": 21,
+          "role": "control",
+          "display": "20 panes + Sample"
+        },
+        {
+          "label": "Workspace Thing kinds",
+          "value": 9,
+          "role": "value",
+          "display": "9 plugins"
+        },
+        {
+          "label": "FileViewers & editors",
+          "value": 7,
+          "role": "storage",
+          "display": "7 plugins"
+        },
+        {
+          "label": "Host interface backends",
+          "value": 4,
+          "role": "effect",
+          "display": "Machine, Provider, Auth"
+        }
+      ]
+    }
+  ],
+  "labels": [
+    {
+      "x": 24,
+      "y": 490,
+      "text": "Cross-plugin Chord contracts · versioned typed boundaries without private imports",
+      "caps": true
+    }
+  ],
+  "tables": [
+    {
+      "x": 24,
+      "y": 506,
+      "width": 912,
+      "columns": [
+        {
+          "title": "Shared contract",
+          "width": 208,
+          "mono": true
+        },
+        {
+          "title": "Provider → consumers",
+          "width": 276
+        },
+        {
+          "title": "Architectural boundary",
+          "width": 428
+        }
+      ],
+      "rows": [
+        [
+          "plan-contract",
+          "Plan → Goals",
+          "Reads v1 session checklist in place"
+        ],
+        [
+          "usage-contract",
+          "Usage → Dream, Steward",
+          "Streams admitted session token feed"
+        ],
+        [
+          "steward-contract",
+          "Steward → Subscriptions",
+          "Reads model mask & account binding"
+        ],
+        [
+          "folder-terminal",
+          "Webterm → Daisy",
+          "Opens Ghostty shell on inspected path"
+        ]
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "id": "cat-ifaces",
+      "x": 36,
+      "y": 80,
+      "w": 204,
+      "h": 105,
+      "title": "Host interfaces",
+      "lines": [
+        "Hydra: Machine",
+        "Steward: Provider"
+      ],
+      "role": "effect"
+    },
+    {
+      "id": "cat-stores",
+      "x": 264,
+      "y": 80,
+      "w": 204,
+      "h": 105,
+      "title": "Storage split",
+      "lines": [
+        "ThingsStore meta",
+        "SQLite + SHA-256"
+      ],
+      "role": "storage"
+    },
+    {
+      "id": "cat-tools",
+      "x": 492,
+      "y": 80,
+      "w": 204,
+      "h": 105,
+      "title": "Code Mode",
+      "lines": [
+        "rcarmo__<slug>",
+        "static prefixes"
+      ],
+      "role": "code"
+    },
+    {
+      "id": "cat-ux",
+      "x": 720,
+      "y": 80,
+      "w": 204,
+      "h": 105,
+      "title": "Session UX",
+      "lines": [
+        "25 sidePart panes",
+        "reviewed Send"
+      ],
+      "role": "control"
+    }
+  ],
+  "edges": [
+    {
+      "id": "cat-ce1",
+      "points": [
+        [
+          240,
+          132
+        ],
+        [
+          264,
+          132
+        ]
+      ],
+      "kind": "flow",
+      "from": "cat-ifaces",
+      "to": "cat-stores"
+    },
+    {
+      "id": "cat-ce2",
+      "points": [
+        [
+          468,
+          132
+        ],
+        [
+          492,
+          132
+        ]
+      ],
+      "kind": "flow",
+      "from": "cat-stores",
+      "to": "cat-tools"
+    },
+    {
+      "id": "cat-ce3",
+      "points": [
+        [
+          696,
+          132
+        ],
+        [
+          720,
+          132
+        ]
+      ],
+      "kind": "flow",
+      "from": "cat-tools",
+      "to": "cat-ux"
+    }
+  ],
+  "notes": [
+    "Derived from pi-roam-plugins/README.md, PANE-CAPABILITIES.md and shared/README.md."
+  ]
+}

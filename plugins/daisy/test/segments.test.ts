@@ -112,10 +112,19 @@ describe("segment listing (pane/agent consistency)", () => {
 
 describe("update scheduling", () => {
 	it("shares one watch key per machine, root and options", () => {
-		const base = { depth: 6, ignoreDefaults: true, extraIgnores: ["b", "a"], oneFileSystem: false };
+		const base = {
+			depth: 6,
+			ignoreDefaults: true,
+			extraIgnores: ["b", "a"],
+			oneFileSystem: false,
+			gitignore: false,
+			includePiFiles: false,
+		};
 		assert.equal(watchKey("m1", "/home", base), watchKey("m1", "/home", { ...base, extraIgnores: ["a", "b"] }));
 		assert.notEqual(watchKey("m1", "/home", base), watchKey("m1", "/var", base));
 		assert.notEqual(watchKey("m1", "/home", base), watchKey("m2", "/home", base));
+		assert.notEqual(watchKey("m1", "/home", base), watchKey("m1", "/home", { ...base, gitignore: true }));
+		assert.notEqual(watchKey("m1", "/home", base), watchKey("m1", "/home", { ...base, includePiFiles: true }));
 	});
 
 	it("polls at the shortest requested interval and backs off on failure", () => {

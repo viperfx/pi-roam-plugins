@@ -1,0 +1,32 @@
+.navigation-demo {
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+.navigation-demo svg {
+	display: block;
+	width: 100%;
+	fill: var(--semantic-color-text-secondary);
+}
+.navigation-demo [data-world],
+.navigation-demo .overview-trigger {
+	background: var(--semantic-color-background-surface);
+	border-radius: var(--semantic-dimension-radius-small);
+}
+.navigation-demo [data-world] {
+	max-block-size: 10rem;
+}
+.navigation-demo .overview-trigger {
+	inline-size: min(7.5rem, 100%);
+	padding: 1px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	cursor: pointer;
+}
+.navigation-demo .overview-trigger:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: 2px;
+}
+.navigation-demo [data-window] {
+	fill: none;
+	stroke: var(--semantic-color-text-information);
+	stroke-width: 2;
+}

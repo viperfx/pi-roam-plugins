@@ -40,6 +40,7 @@ export function closePage(
 	facet: NonNullable<FixturePageOptions["facets"]>[number],
 	serve: readonly StandIn[],
 	shortcutFor?: string,
+	files = false,
 ) {
 	return fixturePage(
 		{
@@ -83,6 +84,7 @@ export function closePage(
 				"mentions",
 				"layout",
 				"coding",
+				...(files ? ["files" as const] : []),
 			],
 			facets: [facet],
 		},
@@ -97,6 +99,7 @@ export async function assertCloseReporters<T>({
 	part,
 	serve,
 	request,
+	files,
 	dedup,
 }: {
 	readonly contract: Contract;
@@ -104,6 +107,7 @@ export async function assertCloseReporters<T>({
 	readonly part: string;
 	readonly serve: (host: Parameters<StandIn["serve"]>[0], setEmit: (emit: (value: T) => void) => void) => void;
 	readonly request: T;
+	readonly files?: boolean;
 	readonly dedup?: { readonly mock: MockTracker; readonly nextId: T };
 }) {
 	const session = ids.session("close-primary");
@@ -123,6 +127,8 @@ export async function assertCloseReporters<T>({
 			session: id,
 			serve: (host) => serve(host, (emit) => emits.set(id, emit)),
 		})),
+		undefined,
+		files,
 	);
 	try {
 		const pieces = dedup ? [[], ["background/route", "detail"]] : [[]];

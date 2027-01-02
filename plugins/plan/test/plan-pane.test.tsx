@@ -9,7 +9,7 @@ import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { DESKTOP, ids, PHONE, ROOT_CONVERSATION } from "@earendil-works/pi-roam/v1/testing";
 import { useHeld, useHostedRoute, useRegistry } from "@earendil-works/pi-roam/v1/web";
 import { PageRoot } from "@earendil-works/pi-roam/v1/web/kit";
-import { SessionParts } from "@earendil-works/pi-roam/v1/web/transcript";
+import { SessionParts, SessionSideProvider } from "@earendil-works/pi-roam/v1/web/transcript";
 import { fireEvent, getByRole, waitFor, within } from "@testing-library/dom";
 import { useEffect, useState } from "react";
 import {
@@ -18,7 +18,9 @@ import {
 	TestSessionTabsProvider,
 	tabArea,
 } from "../../../shared/pane-close/test/tabs.tsx";
+import { sendStandIn } from "../../../shared/send-to-agent/test/stand-in.ts";
 import { type FixturePage, fixturePage } from "../../../shared/test/component.ts";
+import { handledKey } from "../../../shared/test/handled-key.ts";
 import {
 	buildPlanSubmissionPrompt,
 	DEFAULT_PLAN,
@@ -26,13 +28,15 @@ import {
 	normalizeStoredPlanMarkdown,
 	PlanPaneClose,
 	PlanPanePreference,
-	SessionPlan,
+	SessionPlanV2,
 	type StructuredSessionPlan,
 	structuredPlanDetails,
 	toggleChecklistItemStatus,
 } from "../contract.ts";
 import { PlanPane, planPaneRoute } from "../contract.web.ts";
-import planWeb, { PlanIcon, PlanSidePane } from "../web.tsx";
+import { ProposalCard } from "../proposal.web.tsx";
+import { proposalBasis } from "../result-subject.ts";
+import planWeb, { PlanChecklistView, PlanIcon, PlanSidePane } from "../web.tsx";
 
 const pi = ids.workspace("pi");
 const testSession = ids.session("plan-demo");
@@ -45,6 +49,24 @@ function StandalonePlanPane({ piece = EMPTY_PIECE }: { piece?: readonly string[]
 	return (
 		<div style={{ display: "flex", flexDirection: "column", width: "min(440px, 100%)", height: "560px" }}>
 			<PlanSidePane conversation={ROOT_CONVERSATION} route={route} session={testSession} />
+		</div>
+	);
+}
+
+// Exercise a change of write access without dropping the live read or remounting the draft.
+function AccessFixture({ writable }: { writable: boolean }) {
+	const hold = useHeld(SessionPlanV2, { session: testSession }, ["plan"]);
+	if (hold.kind !== "ready") return null;
+	return (
+		<div
+			data-access-fixture=""
+			style={{ display: "flex", flexDirection: "column", width: "min(680px, 100%)", height: "560px" }}
+		>
+			<PlanChecklistView
+				conversation={ROOT_CONVERSATION}
+				livePlan={hold.held.data.plan}
+				writer={writable ? hold.held.can.send : undefined}
+			/>
 		</div>
 	);
 }
@@ -163,8 +185,13 @@ async function openWritablePlan(
 	});
 	let pushPlanUpdate: ((next: StructuredSessionPlan, publish?: boolean) => void) | undefined;
 	const submittedPrompts: string[] = [];
-	const submittedRequests: { conversation: ConversationKey; expectedRevision?: number; markdown?: string }[] = [];
-	const writes: { markdown: string; expectedRevision?: number }[] = [];
+	const submittedRequests: {
+		conversation: ConversationKey;
+		expectedRevision?: number;
+		expectedMarkdown?: string;
+		markdown?: string;
+	}[] = [];
+	const writes: { markdown: string; expectedRevision?: number; expectedMarkdown?: string }[] = [];
 	let requestClose: (() => void) | undefined;
 	const resetRevisions: (number | undefined)[] = [];
 
@@ -178,6 +205,7 @@ async function openWritablePlan(
 			},
 			preferences: [[PlanPanePreference, true]],
 			serve: [
+				sendStandIn(testSession, () => assert.fail("proposal must not send")),
 				{
 					session: testSession,
 					serve: (host) => {
@@ -191,7 +219,7 @@ async function openWritablePlan(
 							{ admit: () => constant(allow({ granted: ["read"] as const })) },
 						);
 						host.serve(
-							SessionPlan,
+							SessionPlanV2,
 							(_params, _principal, _admitted, self) => {
 								const cell = self.writable(currentPlan);
 								pushPlanUpdate = (next, publish = true) => {
@@ -221,8 +249,21 @@ async function openWritablePlan(
 								return {
 									plan: () => self.derive([cell], ([p]) => p),
 									readPlan: async () => currentPlan,
-									write: async ({ markdown, expectedRevision }) => {
-										writes.push({ markdown, expectedRevision });
+									write: async ({ markdown, expectedRevision, expectedMarkdown }) => {
+										writes.push({
+											markdown,
+											expectedRevision,
+											...(expectedMarkdown === undefined ? {} : { expectedMarkdown }),
+										});
+										if (expectedMarkdown !== undefined && expectedMarkdown !== currentPlan.markdown) {
+											cell.set(currentPlan);
+											return {
+												ok: false as const,
+												conflict: true as const,
+												current: currentPlan,
+												error: "Conflict",
+											};
+										}
 										return mutate(expectedRevision, () => normalizeStoredPlanMarkdown(markdown));
 									},
 									edit: async () => ({ ok: true as const, plan: currentPlan }),
@@ -235,8 +276,13 @@ async function openWritablePlan(
 										await beforeReset?.();
 										return mutate(expectedRevision, () => DEFAULT_PLAN);
 									},
-									submit: async ({ conversation, markdown, expectedRevision }) => {
-										submittedRequests.push({ conversation, expectedRevision, markdown });
+									submit: async ({ conversation, markdown, expectedRevision, expectedMarkdown }) => {
+										submittedRequests.push({
+											conversation,
+											expectedRevision,
+											markdown,
+											...(expectedMarkdown === undefined ? {} : { expectedMarkdown }),
+										});
 										await beforeSubmit?.();
 										if (expectedRevision !== undefined && expectedRevision !== currentPlan.revision) {
 											return {
@@ -323,6 +369,281 @@ async function openWritablePlan(
 		planId,
 	};
 }
+
+it("reviews one agent proposal independently per area and never replaces an open editor", async (t) => {
+	const { page, plan, writes, submittedRequests, pushPlanUpdate } = await openWritablePlan(t);
+	const original = plan();
+	const order = [2, 1];
+	const proposal = {
+		revision: original.revision,
+		conversation: ROOT_CONVERSATION,
+		order,
+		basis: await proposalBasis(original, ROOT_CONVERSATION, order),
+	};
+	const planId = sidePaneId(PlanPane.part);
+	const areas = [tabArea(planId, []), tabArea(planId, [])];
+	const opened: number[] = [];
+	const render = (writable: boolean) =>
+		page.render(
+			<div>
+				{areas.map(({ tabs }, i) => (
+					<TestSessionTabsProvider key={i === 0 ? "first" : "second"} value={tabs}>
+						<SessionSideProvider
+							value={{
+								area: String(i),
+								open: () => {
+									opened.push(i);
+								},
+							}}
+						>
+							<div data-area={i}>
+								<ProposalCard proposal={proposal} session={testSession} />
+								<AccessFixture writable={writable || i === 1} />
+							</div>
+						</SessionSideProvider>
+					</TestSessionTabsProvider>
+				))}
+			</div>,
+		);
+	await render(true);
+	const review = { name: "Review in Plan" };
+	const apply = { name: "Use in draft" };
+	await waitFor(() => assert.equal(page.screen.queryAllByRole("button", review).length, 2));
+	const area = (n: number) => within(document.querySelector<HTMLElement>(`[data-area="${n}"]`)!);
+	const first = area(0);
+	const second = area(1);
+	const trigger = (n: number) => area(n).getByRole<HTMLButtonElement>("button", review);
+	const source = (n: number) =>
+		document
+			.querySelector<HTMLElement>(`[data-area="${n}"] [data-plan-source]`)
+			?.shadowRoot?.querySelector<HTMLElement>(".cm-content");
+	await page.user.click(first.getByRole("button", { name: "Edit" }));
+	await waitFor(() => assert.ok(trigger(0).disabled && source(0)));
+	const existing = EditorView.findFromDOM(source(0)!)!;
+	existing.dispatch({ changes: { from: 0, insert: "My notes\n" }, selection: { anchor: 4 } });
+	assert.ok(trigger(0).disabled);
+	await page.user.click(trigger(1));
+	const choice = await second.findByRole<HTMLInputElement>("radio", { name: "Proposed order" });
+	assert.deepEqual(opened, [1]);
+	assert.equal(choice.closest("label")?.querySelector("code")?.textContent, "contracts");
+	await page.user.click(choice);
+	for (const viewport of [DESKTOP, PHONE]) {
+		for (const scheme of ["dark", "light"] as const) {
+			await page.behavior.setViewport(viewport, scheme);
+			assert.ok(document.activeElement === choice && choice.checked);
+			const region = second.getByRole("region", { name: "Review order" });
+			assert.ok(region.scrollWidth <= region.clientWidth);
+		}
+	}
+	await page.user.click(second.getByRole("button", apply));
+	const other = EditorView.findFromDOM(source(1)!)!;
+	const proposed = original.markdown.replace(
+		"- [x] Audit `contracts`\n- [-] Build worker tools",
+		"- [-] Build worker tools\n- [x] Audit `contracts`",
+	);
+	assert.equal(other.state.doc.toString(), proposed);
+	assert.equal(existing.state.doc.toString(), `My notes\n${original.markdown}`);
+	assert.equal(existing.state.selection.main.head, 4);
+	assert.equal(plan().revision, original.revision);
+	fireEvent.keyDown(source(1)!, { key: "z", ctrlKey: true, composed: true });
+	assert.equal(other.state.doc.toString(), original.markdown);
+	await page.user.click(first.getByRole("button", { name: "Cancel" }));
+	await page.user.click(trigger(0));
+	await first.findByRole("button", apply);
+	await render(false);
+	await waitFor(() => assert.ok(!first.queryByRole("button", apply)));
+	assert.ok(trigger(0).disabled);
+	await render(true);
+	await first.findByRole("button", { name: "Done" });
+	await page.user.click(first.getByRole("button", { name: "Cancel" }));
+	await page.user.click(trigger(0));
+	await first.findByRole("button", apply);
+	pushPlanUpdate(structuredPlanDetails({ ...original, markdown: original.markdown.replace("Audit", "Check") }));
+	await waitFor(() => assert.equal(page.screen.queryAllByRole("button", review).length, 0));
+	assert.ok(!first.queryByRole("button", apply));
+	assert.deepEqual([writes, submittedRequests, page.errors], [[], [], []]);
+
+	// Replay of the original source makes the card eligible again, but cannot reopen a review.
+	pushPlanUpdate(original);
+	await waitFor(() => assert.ok(trigger(1).disabled));
+	assert.ok(!second.queryByRole("button", apply));
+	await page.user.click(second.getByRole("button", { name: "Cancel" }));
+	await page.user.click(trigger(1));
+	await page.user.click(await second.findByRole("radio", { name: "Proposed order" }));
+	await page.user.click(second.getByRole("button", apply));
+	assert.deepEqual([writes, submittedRequests], [[], []]);
+	const replaced = structuredPlanDetails({
+		...original,
+		markdown: original.markdown.replace("Audit", "Hidden update"),
+	});
+	pushPlanUpdate(replaced, false);
+	await page.user.click(second.getByRole("button", { name: "Done" }));
+	await second.findByRole("button", { name: "Overwrite remote" });
+	const expected = { expectedRevision: original.revision, expectedMarkdown: original.markdown, markdown: proposed };
+	assert.deepEqual(writes, [expected]);
+	assert.equal(plan().markdown, replaced.markdown);
+	assert.deepEqual(submittedRequests, []);
+	assert.equal(EditorView.findFromDOM(source(1)!)!.state.doc.toString(), proposed);
+	pushPlanUpdate(original);
+	// The asynchronously reverified cards move both panes. Wait for their return before aiming the pointer.
+	await waitFor(() => assert.equal(page.screen.queryAllByRole("button", review).length, 2));
+	await waitFor(() => assert.ok(!second.getByRole<HTMLButtonElement>("button", { name: "Save and send" }).disabled));
+	await page.user.click(second.getByRole("button", { name: "Save and send" }));
+	await waitFor(() => assert.equal(plan().revision, original.revision + 1));
+	assert.deepEqual(submittedRequests, [{ conversation: ROOT_CONVERSATION, ...expected }]);
+	assert.deepEqual(writes, [expected]);
+	assert.deepEqual(page.errors, []);
+});
+
+it("reviews draft order locally and disarms on edits, lost access or a new revision", async (t) => {
+	const saving = Promise.withResolvers<void>();
+	const { page, plan, pushPlanUpdate, writes, submittedRequests } = await openWritablePlan(t, {
+		beforeSubmit: async () => {
+			await saving.promise;
+			throw invalid("args", "Send refused.");
+		},
+	});
+	const original = plan();
+	const a = "- [x] Audit `contracts`";
+	const b = "- [-] Build worker tools";
+	const proposed = original.markdown.replace(`${a}\n${b}`, `${b}\n${a}`);
+	const access = (writable: boolean) => page.render(<AccessFixture writable={writable} />);
+	await access(true);
+	await waitFor(() => assert.ok(document.querySelector("[data-access-fixture] [data-plan-edit]")));
+	const { view, shadow, content } = await openPlanSource(page);
+	const button = { name: "Review order" };
+	const apply = { name: "Use in draft" };
+	const open = async () => {
+		const trigger = await page.screen.findByRole("button", button);
+		trigger.focus();
+		await page.user.keyboard("{Enter}");
+		const radio = await page.screen.findByRole<HTMLInputElement>("radio", { name: "Draft order" });
+		await waitFor(() => assert.ok(document.activeElement === radio));
+		assert.ok(!page.screen.queryByRole("textbox"));
+		return trigger;
+	};
+	const edit = (insert: string) =>
+		view.dispatch({
+			changes: { from: 0, to: view.state.doc.length, insert },
+			selection: { anchor: 8, head: 12 },
+		});
+	edit(proposed);
+	const trigger = await open();
+	const steps = (name: string) =>
+		within(page.screen.getByRole("list", { name }))
+			.getAllByRole("listitem")
+			.map((li) => li.textContent);
+	assert.deepEqual(steps("Current · v1"), [a.slice(2), b.slice(2)]);
+	assert.deepEqual(steps("Proposed"), [b.slice(2), a.slice(2)]);
+	await page.user.keyboard("2");
+	const saved = page.screen.getByRole<HTMLInputElement>("radio", { name: "Saved order" });
+	for (const viewport of [DESKTOP, PHONE]) {
+		for (const scheme of ["dark", "light"] as const) {
+			await page.behavior.setViewport(viewport, scheme);
+			assert.ok(document.activeElement === saved && saved.checked);
+			const region = page.screen.getByRole("region", button);
+			assert.ok(region.scrollWidth <= region.clientWidth);
+			assert.ok(region.getBoundingClientRect().right <= window.innerWidth);
+		}
+	}
+	handledKey(saved);
+	assert.ok(document.activeElement === saved && saved.checked);
+	await page.user.keyboard("{Escape}");
+	assert.ok(document.activeElement === trigger);
+	assert.equal(view.state.selection.main.head, 12);
+	assert.equal(view.state.selection.main.anchor, 8);
+	await open();
+	await page.user.keyboard("1");
+	await page.user.click(page.screen.getByRole("button", apply));
+	assert.equal(view.state.doc.toString(), proposed);
+	assert.ok(shadow.activeElement === content);
+	await open();
+	await page.user.keyboard("2");
+	await page.user.click(page.screen.getByRole("button", apply));
+	assert.equal(view.state.doc.toString(), original.markdown);
+	assert.ok(shadow.activeElement === content);
+	fireEvent.keyDown(content, { key: "z", ctrlKey: true, composed: true });
+	assert.equal(view.state.doc.toString(), proposed);
+	await open();
+	await page.user.keyboard("2");
+	edit(`${proposed}\n`);
+	await waitFor(() => assert.ok(!page.screen.queryByRole("button", apply)));
+	assert.ok(!page.screen.queryByRole("button", button));
+	edit(proposed);
+	await open();
+	await page.user.keyboard("2");
+	await access(false);
+	await waitFor(() => assert.ok(view.state.readOnly));
+	assert.ok(document.activeElement === page.screen.getByRole("button", { name: "Cancel" }));
+	assert.ok(!page.screen.queryByRole("button", apply));
+	assert.ok(!page.screen.queryByRole("button", button));
+	assert.equal(view.state.doc.toString(), proposed);
+	await access(true);
+	await open();
+	await page.user.keyboard("2");
+	assert.deepEqual([writes, submittedRequests], [[], []], "review does not save or send");
+	try {
+		await page.user.click(page.screen.getByRole("button", { name: "Save and send" }));
+		await waitFor(() => assert.ok(view.state.readOnly));
+		assert.ok(!page.screen.queryByRole("button", apply));
+		assert.ok(!page.screen.queryByRole("button", button));
+	} finally {
+		saving.resolve();
+	}
+	await page.screen.findByText(/Send refused/);
+	assert.equal(view.state.doc.toString(), proposed);
+	await open();
+	await page.user.keyboard("2");
+	pushPlanUpdate({ ...original, revision: 2 });
+	await page.screen.findByText("v2");
+	assert.ok(!page.screen.queryByRole("button", apply));
+	assert.ok(!page.screen.queryByRole("button", button));
+	pushPlanUpdate(structuredPlanDetails({ ...original, revision: 3, markdown: "- [ ] Changed elsewhere" }));
+	await page.screen.findByRole("button", { name: "Overwrite remote" });
+	assert.ok(page.screen.getByRole<HTMLButtonElement>("button", { name: "Done" }).disabled);
+	assert.equal(view.state.doc.toString(), proposed);
+	assert.deepEqual(submittedRequests, [{ conversation: ROOT_CONVERSATION, expectedRevision: 1, markdown: proposed }]);
+	assert.deepEqual([writes, page.errors], [[], []]);
+});
+
+it("protects a reordered draft and open overwrite sheet when the same revision is replaced", async (t) => {
+	const { page, plan, pushPlanUpdate, writes, submittedRequests } = await openWritablePlan(t);
+	const original = plan();
+	const { view, content } = await openPlanSource(page);
+	const draft = original.markdown.replace(
+		"- [x] Audit `contracts`\n- [-] Build worker tools",
+		"- [-] Build worker tools\n- [x] Audit `contracts`",
+	);
+	view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: draft } });
+	await page.user.click(await page.screen.findByRole("button", { name: "Review order" }));
+	await page.screen.findByRole("radio", { name: "Draft order" });
+	const replacement = structuredPlanDetails({ ...original, markdown: "- [x] Replacement" });
+	pushPlanUpdate(replacement);
+	await waitFor(() => assert.ok(!page.screen.queryByRole("button", { name: "Use in draft" })));
+	const done = page.screen.getByRole<HTMLButtonElement>("button", { name: "Done" });
+	const send = page.screen.getByRole<HTMLButtonElement>("button", { name: "Save and send" });
+	assert.ok(done.disabled && send.disabled);
+	done.click();
+	send.click();
+	assert.match(
+		page.screen.getByRole("alert").textContent ?? "",
+		/shared plan changed\. Your local draft is preserved/,
+	);
+	for (const key of ["s", "Enter"]) fireEvent.keyDown(content, { key, ctrlKey: true, composed: true });
+	assert.equal(view.state.doc.toString(), draft);
+	await page.user.click(page.screen.getByRole("button", { name: "Overwrite remote" }));
+	const sheet = within(await page.screen.findByRole("dialog", { name: "Replace the shared plan?" }));
+	await page.user.click(sheet.getByText("Review shared revision 1"));
+	assert.ok(sheet.getByText(replacement.markdown));
+	assert.equal(plan(), replacement);
+	// The conflict clears when the original returns, but the open sheet still shows the replacement.
+	pushPlanUpdate(original);
+	await waitFor(() => assert.equal(done.disabled, false));
+	await page.user.click(sheet.getByRole("button", { name: "Replace plan" }));
+	await waitFor(() => assert.match(sheet.queryByRole("alert")?.textContent ?? "", /review the latest revision/i));
+	assert.equal(view.state.doc.toString(), draft);
+	assert.deepEqual([writes, submittedRequests, page.errors], [[], [], []]);
+});
 
 it("highlights all three checklist markers as editable syntax and updates them on edit and undo", async (t) => {
 	const { page } = await openWritablePlan(t);
@@ -703,6 +1024,19 @@ it("returns focus after Back and prevents a second reset while a retry is pendin
 	assert.deepEqual(page.errors, []);
 });
 
+it("refuses an open reset confirmation when the checklist changes at the same revision", async (t) => {
+	const { page, reset, resetRevisions, plan, pushPlanUpdate } = await openWritablePlan(t, { viewport: PHONE });
+	await page.user.click(reset);
+	const sheet = within(await page.screen.findByRole("dialog", resetDialog));
+	const replacement = structuredPlanDetails({ ...plan(), markdown: "- [x] Replacement" });
+	pushPlanUpdate(replacement);
+	await waitFor(() => assert.equal(document.querySelector("[data-plan-items]")?.textContent, "Replacement"));
+	await page.user.click(sheet.getByRole("button", { name: "Reset plan" }));
+	await waitFor(() => assert.match(sheet.queryByRole("alert")?.textContent ?? "", /review the updated plan/));
+	assert.equal(plan(), replacement);
+	assert.deepEqual([resetRevisions, page.errors], [[], []]);
+});
+
 it("protects newer revisions during reset and requires a fresh confirmation on a phone", async (t) => {
 	const finish = Promise.withResolvers<void>();
 	const { page, reset, resetRevisions, plan, pushPlanUpdate } = await openWritablePlan(t, {
@@ -761,7 +1095,7 @@ it("shows determinate progress for an empty read-only plan and updates when all 
 					session: testSession,
 					serve: (host) => {
 						host.serve(
-							SessionPlan,
+							SessionPlanV2,
 							(_params, _principal, _admitted, self) => {
 								const cell = self.writable(readOnlyPlan);
 								pushPlanUpdate = (next) => {

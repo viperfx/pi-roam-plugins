@@ -4,6 +4,7 @@
 import {
 	BACKGROUND_CONTEXT,
 	bool,
+	type Context,
 	contribute,
 	defineFacet,
 	lit,
@@ -12,7 +13,16 @@ import {
 	type PiRoamPrincipal,
 	str,
 } from "@earendil-works/pi-roam/v1";
-import { chord, defineExtension, GenerationTask, hook, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
+import {
+	AssistantEntry,
+	chord,
+	defineExtension,
+	GenerationTask,
+	hook,
+	type RunEnd,
+	type RunEndApi,
+	WorkerRuntime,
+} from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool, HarnessPlugins, Shows } from "@earendil-works/pi-roam/v1/worker/harness";
 import {
 	NotifyDeliveryRecordSchema,
@@ -22,6 +32,62 @@ import {
 } from "./contract.ts";
 import { NotifyPaneCloseRequests, serveNotifyPaneClose } from "./pane-close.worker.ts";
 import { notifyPlugin } from "./plugin.ts";
+
+/** Ends that are not a failure: the operator stopped or reset the run, there was nothing to do, or it may be continued. */
+const QUIET_ENDS = ["aborted", "reset", "nothing_to_answer", "turn_limit"] as const;
+
+type UnansweredReason = Extract<RunEnd, { readonly kind: "unanswered" }>["reason"];
+
+function safeFailureSummary(reason: UnansweredReason): string {
+	switch (reason) {
+		case "faulted":
+			return "Generation failed: an internal task failed.";
+		case "interrupted":
+			return "Generation failed: the host stopped while the model was answering.";
+		case "model_error":
+			return "Generation failed: the model could not answer.";
+		case "no_model":
+			return "Generation failed: no model is configured.";
+		case "orphaned":
+			return "Generation failed: a required task became unavailable.";
+		case "restart_limit":
+			return "Generation failed: the restart limit was reached.";
+		case "aborted":
+		case "reset":
+		case "nothing_to_answer":
+		case "turn_limit":
+			return "Generation did not complete.";
+	}
+}
+
+/** The alert for a finished run, or `null` when it deserves none. */
+export async function runTransition(
+	end: RunEnd,
+	api: Pick<RunEndApi, "entry">,
+	context: Context,
+): Promise<{ readonly kind: "completed" | "failed"; readonly summary: string } | null> {
+	if (end.kind === "unanswered") {
+		if (QUIET_ENDS.some((reason) => reason === end.reason)) return null;
+		if (end.reason === "model_error" && end.detail && end.last) {
+			const final = await api.entry(AssistantEntry, end.last, context);
+			const message = final?.byTaskId === end.taskId ? final.model?.[0] : undefined;
+			if (message?.role === "assistant" && message.stopReason === "error" && message.errorMessage === end.detail) {
+				return { kind: "failed", summary: end.detail.slice(0, 300) || safeFailureSummary("model_error") };
+			}
+		}
+		return { kind: "failed", summary: safeFailureSummary(end.reason) };
+	}
+	// A cut answer did not finish all of its post-answer work. It is not a reliable completion notification.
+	if (end.cut !== undefined || end.reason !== "answer") return null;
+	const answer = (await api.entry(AssistantEntry, end.answer, context))?.model?.[0];
+	if (answer?.role !== "assistant" || answer.stopReason !== "stop") return null;
+	const text = answer.content
+		.filter((b): b is { type: "text"; text: string } => b.type === "text")
+		.map((b) => b.text.trim())
+		.join(" ")
+		.slice(0, 240);
+	return { kind: "completed", summary: text || "Turn completed." };
+}
 
 export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost<PiRoamPrincipal>) => {
 	serveNotifyPaneClose(host);
@@ -108,43 +174,17 @@ export default defineFacet((host: import("@earendil-works/pi-roam/v1").FacetHost
 			tools: [pushSendTool, statusTool, openPaneTool, closePaneTool],
 			hooks: [
 				hook(GenerationTask, {
-					afterResponse(message) {
-						if (message.stopReason === "error") {
-							void runtime.value.host
-								.root(
-									async (ctx) =>
-										(await ctx.get(NotifyWorkerGateway, {})).reportTransition(
-											{
-												session,
-												kind: "failed",
-												summary: message.errorMessage?.slice(0, 300) || "Generation failed.",
-											},
-											ctx,
-										),
-									BACKGROUND_CONTEXT,
-								)
-								.catch(() => {});
-						} else if (message.stopReason === "stop") {
-							const text = message.content
-								.filter((b): b is { type: "text"; text: string } => b.type === "text")
-								.map((b) => b.text.trim())
-								.join(" ")
-								.slice(0, 240);
-							void runtime.value.host
-								.root(
-									async (ctx) =>
-										(await ctx.get(NotifyWorkerGateway, {})).reportTransition(
-											{
-												session,
-												kind: "completed",
-												summary: text || "Turn completed.",
-											},
-											ctx,
-										),
-									BACKGROUND_CONTEXT,
-								)
-								.catch(() => {});
-						}
+					// Report how the run ended, not each model response: a response that fails may be retried and succeed.
+					async onRunEnd(end, api, context) {
+						const transition = await runTransition(end, api, context);
+						if (!transition) return;
+						await runtime.value.host
+							.root(
+								async (ctx) =>
+									(await ctx.get(NotifyWorkerGateway, {})).reportTransition({ session, ...transition }, ctx),
+								BACKGROUND_CONTEXT,
+							)
+							.catch(() => {});
 					},
 				}),
 			],

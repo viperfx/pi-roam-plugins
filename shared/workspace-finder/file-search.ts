@@ -6,6 +6,8 @@ import {
 	awaitWithContext,
 	BACKGROUND_CONTEXT,
 	type Context,
+	isFullPath,
+	lastSeparator,
 	pathBelow,
 	withAbortSignal,
 	withCancel,
@@ -34,10 +36,13 @@ const DEFERRED_DIRS = ["dist", "build", "target", ".next", ".cache", "coverage",
 
 interface PooledSearch {
 	readonly env: ExecutionEnv;
-	handlePromise: Promise<FileSearchHandle | null>;
+	readonly handlePromise: Promise<FileSearchHandle | null>;
 	createdAtMs: number;
 	lastUsedAtMs: number;
 	refreshing: boolean;
+	/** In-flight searches holding this entry; its handle closes only once they finish. */
+	users: number;
+	retired: boolean;
 }
 
 export class WorkspaceSearchPool {
@@ -52,7 +57,7 @@ export class WorkspaceSearchPool {
 			for (const [key, entry] of this.#pool) {
 				if (now - entry.lastUsedAtMs >= IDLE_EVICT_MS) {
 					this.#pool.delete(key);
-					void entry.handlePromise.then((h) => h?.close(BACKGROUND_CONTEXT)).catch(() => {});
+					this.#retire(entry);
 				}
 			}
 			if (this.#pool.size > 0) this.#scheduleSweep();
@@ -60,14 +65,21 @@ export class WorkspaceSearchPool {
 		this.#sweepTimer.unref?.();
 	}
 
+	#retire(entry: PooledSearch): void {
+		entry.retired = true;
+		if (entry.users === 0) void entry.handlePromise.then((h) => h?.close(BACKGROUND_CONTEXT)).catch(() => {});
+	}
+
+	#release(entry: PooledSearch): void {
+		if (--entry.users === 0 && entry.retired) this.#retire(entry);
+	}
+
 	closeAll(): void {
 		if (this.#sweepTimer !== null) {
 			clearTimeout(this.#sweepTimer);
 			this.#sweepTimer = null;
 		}
-		for (const entry of this.#pool.values()) {
-			void entry.handlePromise.then((h) => h?.close(BACKGROUND_CONTEXT)).catch(() => {});
-		}
+		for (const entry of this.#pool.values()) this.#retire(entry);
 		this.#pool.clear();
 	}
 
@@ -93,7 +105,7 @@ export class WorkspaceSearchPool {
 	#acquire(env: ExecutionEnv, rootFolder: string): PooledSearch {
 		const key = `${env.id}\0${rootFolder}`;
 		const now = Date.now();
-		let entry = this.#pool.get(key);
+		const entry = this.#pool.get(key);
 
 		if (entry && entry.env === env) {
 			entry.lastUsedAtMs = now;
@@ -106,7 +118,7 @@ export class WorkspaceSearchPool {
 				const nextPromise = this.#openHandle(env, rootFolder);
 				void nextPromise.then(async (nextHandle) => {
 					if (!nextHandle) {
-						entry!.refreshing = false;
+						entry.refreshing = false;
 						return;
 					}
 					// Warm the background walk briefly, then swap atomically.
@@ -117,11 +129,15 @@ export class WorkspaceSearchPool {
 						await nextHandle.close(BACKGROUND_CONTEXT).catch(() => {});
 						return;
 					}
-					const prevPromise = entry!.handlePromise;
-					entry!.handlePromise = Promise.resolve(nextHandle);
-					entry!.createdAtMs = Date.now();
-					entry!.refreshing = false;
-					void prevPromise.then((old) => old?.close(BACKGROUND_CONTEXT)).catch(() => {});
+					// New queries use the new entry. They cannot keep the old handle alive.
+					this.#pool.set(key, {
+						...entry,
+						handlePromise: nextPromise,
+						createdAtMs: Date.now(),
+						refreshing: false,
+						users: 0,
+					});
+					this.#retire(entry);
 				});
 			}
 			return entry;
@@ -129,28 +145,30 @@ export class WorkspaceSearchPool {
 
 		if (entry) {
 			this.#pool.delete(key);
-			void entry.handlePromise.then((h) => h?.close(BACKGROUND_CONTEXT)).catch(() => {});
+			this.#retire(entry);
 		}
 
-		entry = {
+		const fresh = {
 			env,
 			handlePromise: this.#openHandle(env, rootFolder),
 			createdAtMs: now,
 			lastUsedAtMs: now,
 			refreshing: false,
+			users: 0,
+			retired: false,
 		};
-		this.#pool.set(key, entry);
+		this.#pool.set(key, fresh);
 
 		while (this.#pool.size > MAX_POOLED_SEARCHES) {
 			const oldestKey = this.#pool.keys().next().value;
 			if (!oldestKey) break;
 			const evicted = this.#pool.get(oldestKey);
 			this.#pool.delete(oldestKey);
-			void evicted?.handlePromise.then((h) => h?.close(BACKGROUND_CONTEXT)).catch(() => {});
+			if (evicted) this.#retire(evicted);
 		}
 
 		this.#scheduleSweep();
-		return entry;
+		return fresh;
 	}
 
 	async searchWorkspace(opts: {
@@ -194,11 +212,21 @@ export class WorkspaceSearchPool {
 		// Mode B: Daemon-accelerated fuzzy workspace search (`openFileSearch`)
 		if (host.env.openFileSearch) {
 			const indexed = withAbortSignal(AbortSignal.timeout(INDEX_DEADLINE_MS), context);
+			const pooled = this.#acquire(host.env, placedRoot);
+			pooled.users += 1;
 			try {
-				const handle = await awaitWithContext(this.#acquire(host.env, placedRoot).handlePromise, indexed);
+				const handle = await awaitWithContext(pooled.handlePromise, indexed);
 				if (handle) {
 					const waitUntil = Date.now() + WALK_WAIT_BUDGET_MS;
-					const queryIndex = () => awaitWithContext(handle.query(trimmed, { limit: limit * 2 }, indexed), indexed);
+					const queryIndex = () => {
+						// Cancellation may end the wait before the underlying query settles.
+						const query = handle.query(trimmed, { limit: limit * 2 }, indexed);
+						pooled.users++;
+						return awaitWithContext(
+							query.finally(() => this.#release(pooled)),
+							indexed,
+						);
+					};
 					let res = await queryIndex();
 					while (res.ok && !res.value.complete && res.value.matches.length < limit && Date.now() < waitUntil) {
 						await awaitWithContext(new Promise((r) => setTimeout(r, 25)), indexed);
@@ -231,6 +259,8 @@ export class WorkspaceSearchPool {
 				}
 			} catch {
 				context.abortSignal?.throwIfAborted();
+			} finally {
+				this.#release(pooled);
 			}
 		}
 
@@ -244,22 +274,65 @@ export class WorkspaceSearchPool {
 	}
 }
 
+/** Folder-only completion for a machine picker. Walk one directory, not the whole machine. */
+export async function completeFolderPath(opts: {
+	readonly host: MachineHost;
+	readonly reach: Exclude<PlaceReach, { readonly kind: "none" }>;
+	readonly workspace: WorkspaceId;
+	readonly query: string;
+	readonly limit?: number;
+	readonly context: Context;
+	readonly allowDirectory?: (path: string) => boolean;
+}): Promise<{ readonly items: TypeaheadItem[]; readonly rootFolder: string; readonly truncated: boolean }> {
+	const { host, query } = opts;
+	const windows = host.platform === "windows";
+	const separator = windows ? "\\" : "/";
+	const defaultFolder =
+		host.home.endsWith(separator) || (windows && host.home.endsWith("/")) ? host.home : `${host.home}${separator}`;
+	const typed = query.trimStart();
+	const tail =
+		typed === "~" ? "" : typed.startsWith("~/") || (windows && typed.startsWith("~\\")) ? typed.slice(2) : typed;
+	const expandedInput = isFullPath(typed) ? typed : defaultFolder + tail;
+	const result = await completeDirectoryStep({
+		...opts,
+		expandedInput,
+		limit: Math.max(1, Math.min(50, opts.limit ?? TYPEAHEAD_LIMIT_DEFAULT)),
+		directoriesOnly: true,
+	});
+	return { ...result, rootFolder: host.home };
+}
+
 async function completeDirectoryStep(opts: {
 	readonly host: MachineHost;
 	readonly reach: Exclude<PlaceReach, { readonly kind: "none" }>;
 	readonly workspace: WorkspaceId;
 	readonly expandedInput: string;
 	readonly limit: number;
+	readonly directoriesOnly?: boolean;
+	readonly allowDirectory?: (path: string) => boolean;
 	readonly context: Context;
 }): Promise<{ readonly items: TypeaheadItem[]; readonly truncated: boolean }> {
 	const { host, reach, workspace, expandedInput, limit, context } = opts;
-	const lastSlash = expandedInput.lastIndexOf("/");
-	const rawDir = lastSlash <= 0 ? "/" : expandedInput.slice(0, lastSlash);
+	const windows = opts.directoriesOnly && host.platform === "windows";
+	const lastSlash = windows ? lastSeparator(expandedInput, host.home) : expandedInput.lastIndexOf("/");
+	const parent = expandedInput.slice(0, lastSlash);
+	const windowsRoot = windows && lastSlash === expandedInput.length - 1 && !/[\\/]$/.test(expandedInput);
+	const rawDir = windows
+		? windowsRoot
+			? expandedInput
+			: isFullPath(parent)
+				? parent
+				: expandedInput.slice(0, lastSlash + 1)
+		: lastSlash <= 0
+			? "/"
+			: parent;
 	const prefix = expandedInput.slice(lastSlash + 1);
 
 	let placedDir: string;
 	try {
+		if (opts.allowDirectory && !opts.allowDirectory(rawDir)) return { items: [], truncated: false };
 		placedDir = await reachablePath(host, reach, workspace, rawDir, context);
+		if (opts.allowDirectory && !opts.allowDirectory(placedDir)) return { items: [], truncated: false };
 	} catch {
 		return { items: [], truncated: false };
 	}
@@ -288,6 +361,7 @@ async function completeDirectoryStep(opts: {
 				for (const entry of page.value.entries) {
 					if (totalRead >= COMPLETE_MAX_ENTRIES) break;
 					totalRead += 1;
+					if (opts.directoriesOnly && entry.kind !== "directory") continue;
 					if (reach.kind === "read" && entry.kind !== "file" && entry.kind !== "directory") continue;
 					const hidden = entry.name.startsWith(".");
 					if (hidden && !showHidden && prefix.length > 0) continue;
@@ -295,8 +369,8 @@ async function completeDirectoryStep(opts: {
 					if (!m) continue;
 					const kind = entry.kind === "directory" ? "directory" : "file";
 					const fullPath = childPath(placedDir, entry.name);
-					if (!fullPath) continue;
-					const displayPath = kind === "directory" ? `${fullPath}/` : fullPath;
+					if (!fullPath || (opts.allowDirectory && !opts.allowDirectory(fullPath))) continue;
+					const displayPath = kind === "directory" ? `${fullPath}${windows ? "\\" : "/"}` : fullPath;
 					const dirPrefixLen = fullPath.length - entry.name.length;
 					scored.push({
 						candidate: {

@@ -8,6 +8,8 @@ Inspect `api("rcarmo__office")` in Code Mode. Call `rcarmo__office__doc__read({ 
 
 The reader accepts DOCX, ODT, XLSX, ODS, binary XLS, PPTX, ODP, CSV and TSV. ODT and ODP have no Office preview. Legacy DOC and PPT are unsupported.
 
+Use `rcarmo__office__doc__export_sheet({ path, sheet?, format })` to read an XLSX, ODS or XLS sheet as `csv` or `json`. Omit `sheet` for the first sheet. JSON returns typed row arrays as text, including the first row. Formulas are not run. The tool refuses oversized output instead of returning a partial export (`maxChars`, default 100,000, maximum 500,000).
+
 ## Create and review a copy
 
 - Use `rcarmo__office__doc__write_docx({ path, markdown })` for a `.docx`.

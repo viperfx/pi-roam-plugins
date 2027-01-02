@@ -1,0 +1,97 @@
+/* The pane-local portal sits above the path bar and floating editor tools. */
+.positioner {
+	z-index: calc(var(--semantic-number-layer-floating, 100) + 1);
+}
+.reference {
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	gap: 0;
+	padding: 0;
+	inline-size: clamp(0px, calc(var(--anchor-width, 0px) - 16px), 34rem);
+	max-inline-size: none;
+	max-block-size: clamp(0px, calc(var(--anchor-height, 0px) - 16px), 40rem);
+	min-inline-size: 0;
+	overflow: hidden;
+	color: var(--semantic-color-text-primary, CanvasText);
+	font: var(--semantic-typography-ui-primary);
+}
+.header {
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-small, 8px);
+	padding: var(--semantic-dimension-space-padding-small, 8px) var(--semantic-dimension-space-padding-medium, 12px);
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+}
+.title {
+	min-inline-size: 0;
+	margin: 0;
+	font: inherit;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+.scroll {
+	min-block-size: 0;
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+.scroll:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring, Highlight);
+	outline-offset: -2px;
+}
+.table {
+	inline-size: 100%;
+	table-layout: fixed;
+	border-collapse: collapse;
+	text-align: start;
+}
+.table th,
+.table td {
+	padding: 4px var(--semantic-dimension-space-padding-small, 8px);
+	text-align: start;
+	vertical-align: baseline;
+	overflow-wrap: anywhere;
+}
+.table thead th {
+	font-weight: 600;
+	border-block-end: 1px solid var(--semantic-color-border-secondary);
+}
+.table thead th:first-child {
+	inline-size: 50%;
+}
+.table td {
+	padding-inline-end: var(--semantic-dimension-space-gap-x-small, 4px);
+}
+.table th[scope="row"] {
+	font-weight: normal;
+}
+.group th {
+	padding-block-start: var(--semantic-dimension-space-padding-medium, 12px);
+	color: var(--semantic-color-text-secondary, CanvasText);
+	font-weight: 600;
+}
+.table kbd {
+	font: var(--semantic-typography-code-secondary, 0.875em monospace);
+}
+.unassigned,
+.defaults {
+	font: var(--semantic-typography-ui-secondary, inherit);
+}
+.unassigned,
+.defaults,
+.notes {
+	color: var(--semantic-color-text-secondary, CanvasText);
+}
+.notes {
+	margin-block-start: var(--semantic-dimension-space-gap-small, 8px);
+	padding: var(--semantic-dimension-space-padding-small, 8px) var(--semantic-dimension-space-padding-medium, 12px);
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+}
+.notes p {
+	margin: 0 0 var(--semantic-dimension-space-gap-small, 8px);
+}
+.notes p:last-child {
+	margin: 0;
+}

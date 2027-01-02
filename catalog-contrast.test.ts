@@ -99,3 +99,23 @@ describe("catalogue palette APCA audit (#296)", () => {
 		});
 	}
 });
+
+describe("architecture book palette", () => {
+	test("Part eyebrow colours are legible on the fixed graphite plate", () => {
+		for (const hue of ["coral", "green", "blue", "yellow"] as const) {
+			expect(Math.abs(apcaLc(CATALOG_COLOURS.dark.badge[hue], "#161615"))).toBeGreaterThanOrEqual(60);
+		}
+	});
+	for (const scheme of ["light", "dark"] as const) {
+		test(`${scheme} section pips and summary badge text have sufficient contrast`, () => {
+			const c = CATALOG_COLOURS[scheme];
+			const cells = (scheme === "dark" ? DARK_ICON_THEME : LIGHT_ICON_THEME).cells;
+			for (const hue of ["coral", "green", "blue", "yellow"] as const) {
+				expect(Math.abs(apcaLc(c.badge[hue], c.bg))).toBeGreaterThanOrEqual(64);
+			}
+			for (const hue of ["coral", "blue", "yellow"] as const) {
+				expect(Math.abs(apcaLc(c.badge[hue], mixOver(cells[hue], 13, c.bg)))).toBeGreaterThanOrEqual(60);
+			}
+		});
+	}
+});
