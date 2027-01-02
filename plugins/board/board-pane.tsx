@@ -239,7 +239,8 @@ function Group({
 }) {
 	const { t } = useMessages(messages);
 	const action = useAction();
-	const [open, setOpen] = useState(true);
+	// Completed defaults to collapsed (it's reference, not active work); pending and failed open so active/attention items show.
+	const [open, setOpen] = useState(id !== "completed");
 	if (rows.length === 0) return null;
 	const clearAll = () =>
 		void action.run((ctx) =>

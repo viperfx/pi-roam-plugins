@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.13.2]
+
+- **Completed group collapsed by default** (`board-pane.tsx` `Group`): the Completed group now starts folded (it's
+  reference, not active work); Pending and Failed stay open so active and attention-needing tasks are always visible.
+
 ## [0.13.1]
 
 - **Wake body: delivery credentials before the task text** (`src/wake.ts` `buildWakeBody`): the doorbell POSTed to a
