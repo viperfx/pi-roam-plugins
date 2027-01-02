@@ -89,15 +89,12 @@ export function BoardRailSection({ root, model }: { readonly root: WorkspaceId; 
 					</div>
 				) : (
 					<div className={styles.tasks} data-board-rail-tasks="">
-						{openRows.map((row) => {
-							const meta = [row.bot, row.state].filter((part): part is string => Boolean(part)).join(" · ");
-							return (
-								<div className={styles.task} data-board-rail-task="" key={row.id} title={row.text}>
-									<span className={styles.taskText}>{row.text}</span>
-									{meta ? <span className={styles.taskMeta}>{meta}</span> : null}
-								</div>
-							);
-						})}
+						{openRows.map((row) => (
+							<div className={styles.task} data-board-rail-task="" key={row.id} title={row.text}>
+								<span className={styles.taskText}>{row.text}</span>
+								{row.bot ? <span className={styles.taskMeta}>{row.bot}</span> : null}
+							</div>
+						))}
 					</div>
 				)
 			) : null}

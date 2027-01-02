@@ -9,6 +9,7 @@ import {
 	formatDuration,
 	groupOf,
 	groupProjectTasks,
+	isStalePending,
 	isTerminal,
 	type ProjectTaskRow,
 	SNIPPET_MAX,
@@ -73,17 +74,26 @@ it("snippet collapses whitespace and cuts to SNIPPET_MAX with an ellipsis", () =
 	assert.equal(cut?.length, SNIPPET_MAX + 1);
 });
 
+it("toProjectRow carries the saved-document id and workspace through (null when absent)", () => {
+	assert.deepEqual([toProjectRow(task(), "s").docId, toProjectRow(task(), "s").docWorkspace], [null, null]);
+	const withDoc = toProjectRow(task({ docId: "doc-7", docWorkspace: "ws-7" }), "s");
+	assert.equal(withDoc.docId, "doc-7");
+	assert.equal(withDoc.docWorkspace, "ws-7");
+});
+
 it("groupOf / isTerminal bucket the states (case-insensitive)", () => {
-	assert.equal(groupOf("pending"), "ready");
-	assert.equal(groupOf("open"), "ready");
-	assert.equal(groupOf("completed"), "done");
-	assert.equal(groupOf("Failed"), "done");
+	assert.equal(groupOf("pending"), "pending");
+	assert.equal(groupOf("open"), "pending");
+	assert.equal(groupOf("completed"), "completed");
+	assert.equal(groupOf("done"), "completed");
+	assert.equal(groupOf("Failed"), "failed");
+	assert.equal(groupOf("cancelled"), "failed");
 	assert.equal(isTerminal("pending"), false);
 	assert.equal(isTerminal("completed"), true);
 	assert.equal(isTerminal("failed"), true);
 });
 
-it("groupProjectTasks buckets and orders: ready oldest-first, done newest-first", () => {
+it("groupProjectTasks buckets into pending / completed / failed, each newest-first", () => {
 	const row = (id: string, state: string, createdAt: string): ProjectTaskRow => ({
 		id,
 		channel: "work/x",
@@ -94,23 +104,52 @@ it("groupProjectTasks buckets and orders: ready oldest-first, done newest-first"
 		resultSnippet: null,
 		createdAt,
 		isMine: false,
+		docId: null,
+		docWorkspace: null,
 	});
 	const rows = [
-		row("r-new", "pending", "2026-01-02T00:00:00.000Z"),
-		row("r-old", "pending", "2026-01-01T00:00:00.000Z"),
-		row("d-old", "completed", "2026-01-01T00:00:00.000Z"),
-		row("d-new", "failed", "2026-01-04T00:00:00.000Z"),
+		row("p-old", "pending", "2026-01-01T00:00:00.000Z"),
+		row("p-new", "pending", "2026-01-03T00:00:00.000Z"),
+		row("c-old", "completed", "2026-01-01T00:00:00.000Z"),
+		row("c-new", "completed", "2026-01-02T00:00:00.000Z"),
+		row("f-new", "failed", "2026-01-04T00:00:00.000Z"),
 	];
-	const { ready, claimed, done } = groupProjectTasks(rows);
+	const { pending, completed, failed } = groupProjectTasks(rows);
 	assert.deepEqual(
-		ready.map((r) => r.id),
-		["r-old", "r-new"],
+		pending.map((r) => r.id),
+		["p-new", "p-old"],
 	);
-	assert.deepEqual(claimed, []);
 	assert.deepEqual(
-		done.map((r) => r.id),
-		["d-new", "d-old"],
+		completed.map((r) => r.id),
+		["c-new", "c-old"],
 	);
+	assert.deepEqual(
+		failed.map((r) => r.id),
+		["f-new"],
+	);
+});
+
+it("isStalePending: only pending, only past the threshold, and off when staleHours is 0", () => {
+	const now = Date.parse("2026-01-02T00:00:00.000Z");
+	const pending = (createdAt: string): ProjectTaskRow => ({
+		id: "x",
+		channel: "c",
+		text: "t",
+		state: "pending",
+		bot: null,
+		claimUntil: null,
+		resultSnippet: null,
+		createdAt,
+		isMine: false,
+		docId: null,
+		docWorkspace: null,
+	});
+	// 25h old vs a 24h threshold -> stale; 1h old -> not.
+	assert.equal(isStalePending(pending("2026-01-01T23:00:00.000Z"), now, 24), false);
+	assert.equal(isStalePending(pending("2026-01-01T00:00:00.000Z"), now, 12), true);
+	// A terminal task is never stale; staleHours <= 0 turns the cue off.
+	assert.equal(isStalePending({ ...pending("2026-01-01T00:00:00.000Z"), state: "completed" }, now, 1), false);
+	assert.equal(isStalePending(pending("2026-01-01T00:00:00.000Z"), now, 0), false);
 });
 
 it("formatDuration: just now under a minute, then m / h / d, clamping a negative span", () => {

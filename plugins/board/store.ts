@@ -44,6 +44,10 @@ export interface StoredTask {
 	readonly result: string | null;
 	/** The creation time, ISO 8601 (UTC). */
 	readonly createdAt: string;
+	/** The durable Roam document saved for a completed result, `null` when none exists yet. */
+	readonly docId: string | null;
+	/** The workspace that document lives in (paired with `docId` so the pane can link to it), `null` when none. */
+	readonly docWorkspace: string | null;
 }
 
 interface TaskRow {
@@ -55,6 +59,8 @@ interface TaskRow {
 	readonly created_at_ms: number;
 	readonly result_state: string | null;
 	readonly result_text: string | null;
+	readonly doc_id: string | null;
+	readonly doc_workspace: string | null;
 }
 
 interface NativeRow {
@@ -79,6 +85,8 @@ function toStored(row: TaskRow): StoredTask {
 		state,
 		result: state === "pending" ? null : (row.result_text ?? null),
 		createdAt: new Date(row.created_at_ms).toISOString(),
+		docId: row.doc_id ?? null,
+		docWorkspace: row.doc_workspace ?? null,
 	};
 }
 
@@ -103,7 +111,9 @@ export class BoardStore {
 				channel TEXT NOT NULL,
 				created_at_ms INTEGER NOT NULL,
 				delivered_at_ms INTEGER,
+				dismissed_at_ms INTEGER,
 				doc_id TEXT,
+				doc_workspace TEXT,
 				native_nonce TEXT,
 				native_nonce_used INTEGER NOT NULL DEFAULT 0,
 				result_state TEXT,
@@ -115,6 +125,8 @@ export class BoardStore {
 		const cols = this.#db.prepare("PRAGMA table_info(board_tasks)").all() as unknown as { name: string }[];
 		const has = (name: string) => cols.some((c) => c.name === name);
 		if (!has("doc_id")) this.#db.exec("ALTER TABLE board_tasks ADD COLUMN doc_id TEXT");
+		if (!has("doc_workspace")) this.#db.exec("ALTER TABLE board_tasks ADD COLUMN doc_workspace TEXT");
+		if (!has("dismissed_at_ms")) this.#db.exec("ALTER TABLE board_tasks ADD COLUMN dismissed_at_ms INTEGER");
 		if (!has("native_nonce")) this.#db.exec("ALTER TABLE board_tasks ADD COLUMN native_nonce TEXT");
 		if (!has("native_nonce_used")) {
 			this.#db.exec("ALTER TABLE board_tasks ADD COLUMN native_nonce_used INTEGER NOT NULL DEFAULT 0");
@@ -265,22 +277,41 @@ export class BoardStore {
 	taskById(taskId: string): StoredTask | undefined {
 		const row = this.#db
 			.prepare(
-				"SELECT task_id, session, bot, text, channel, created_at_ms, result_state, result_text " +
+				"SELECT task_id, session, bot, text, channel, created_at_ms, result_state, result_text, doc_id, doc_workspace " +
 					"FROM board_tasks WHERE task_id = ?",
 			)
 			.get(taskId) as TaskRow | undefined;
 		return row ? toStored(row) : undefined;
 	}
 
-	/** Every stored task in a channel, oldest first (the view re-sorts per group). */
+	/** Every NON-dismissed stored task in a channel, oldest first (the view re-sorts per group). */
 	tasksInChannel(channel: string): StoredTask[] {
 		const rows = this.#db
 			.prepare(
-				"SELECT task_id, session, bot, text, channel, created_at_ms, result_state, result_text " +
-					"FROM board_tasks WHERE channel = ? ORDER BY created_at_ms ASC",
+				"SELECT task_id, session, bot, text, channel, created_at_ms, result_state, result_text, doc_id, doc_workspace " +
+					"FROM board_tasks WHERE channel = ? AND dismissed_at_ms IS NULL ORDER BY created_at_ms ASC",
 			)
 			.all(channel) as unknown as TaskRow[];
 		return rows.map(toStored);
+	}
+
+	/** The channel a task is stored under, or `null` when the task is unknown (used to refresh the right snapshot). */
+	channelOf(taskId: string): string | null {
+		const row = this.#db.prepare("SELECT channel FROM board_tasks WHERE task_id = ?").get(taskId) as
+			| { channel: string }
+			| undefined;
+		return row?.channel ?? null;
+	}
+
+	/**
+	 * Archives a task (hides it from the board) by stamping `dismissed_at_ms`, keeping the row for history. Idempotent:
+	 * a task already dismissed (or unknown) is not re-stamped. Returns `true` only when a row was newly archived.
+	 */
+	dismiss(taskId: string, atMs: number = Date.now()): boolean {
+		const info = this.#db
+			.prepare("UPDATE board_tasks SET dismissed_at_ms = ? WHERE task_id = ? AND dismissed_at_ms IS NULL")
+			.run(atMs, taskId);
+		return Number(info.changes) > 0;
 	}
 
 	/** The id of the durable document created for a task, or `null` when none exists yet (idempotency key). */
@@ -291,9 +322,11 @@ export class BoardStore {
 		return row?.doc_id ?? null;
 	}
 
-	/** Records the durable document created for a task; idempotent on the task id. */
-	recordDoc(taskId: string, docId: string): void {
-		this.#db.prepare("UPDATE board_tasks SET doc_id = ? WHERE task_id = ?").run(docId, taskId);
+	/** Records the durable document created for a task (its id and the workspace it lives in); idempotent on the task id. */
+	recordDoc(taskId: string, docId: string, docWorkspace: string | null = null): void {
+		this.#db
+			.prepare("UPDATE board_tasks SET doc_id = ?, doc_workspace = ? WHERE task_id = ?")
+			.run(docId, docWorkspace, taskId);
 	}
 
 	/** Count of tasks whose result was saved as a durable document. */

@@ -20,6 +20,10 @@ export interface StoredTaskView {
 	readonly createdAt: string;
 	/** The session that delegated the task (its id), used to decide `isMine`. */
 	readonly session: string;
+	/** The durable Roam document created for a completed result, `null`/absent when none exists yet. */
+	readonly docId?: string | null;
+	/** The workspace that document lives in (so the pane can link to it), `null`/absent when none. */
+	readonly docWorkspace?: string | null;
 }
 
 /** One task as the Board pane draws it: the slim, wire-shaped row `listProjectTasks` returns. */
@@ -37,6 +41,10 @@ export interface ProjectTaskRow {
 	readonly createdAt: string;
 	/** Whether THIS session delegated the task (its board profile created it). */
 	readonly isMine: boolean;
+	/** The durable Roam document saved for a completed result, `null` when none: the pane links to it. */
+	readonly docId: string | null;
+	/** The workspace that document lives in (with `docId`, the pane builds a link target), `null` when none. */
+	readonly docWorkspace: string | null;
 }
 
 /** The live, project-scoped board the pane shows: the resolved channel, the project name (or `null`), and its tasks. */
@@ -46,11 +54,14 @@ export interface ProjectTasksResult {
 	readonly tasks: readonly ProjectTaskRow[];
 }
 
-/** The three buckets the pane groups tasks into (`claimed` is unused in the native board and always empty). */
-export type TaskGroup = "ready" | "claimed" | "done";
+/** The three buckets the pane groups tasks into: awaiting a result, completed with one, or failed. */
+export type TaskGroup = "pending" | "completed" | "failed";
 
 /** The task states that are terminal (an outcome has landed). `pending` is the only non-terminal native state. */
 const TERMINAL_STATES = new Set(["completed", "done", "failed", "cancelled", "canceled"]);
+
+/** The terminal states that count as a FAILURE (the rest of the terminal states are a success). */
+const FAILED_STATES = new Set(["failed", "cancelled", "canceled"]);
 
 /** Collapses runs of whitespace to single spaces and trims; returns `""` for blank input. */
 function squish(text: string): string {
@@ -64,12 +75,12 @@ export function snippet(text: string | null | undefined): string | null {
 	return clean.length > SNIPPET_MAX ? `${clean.slice(0, SNIPPET_MAX).trimEnd()}…` : clean;
 }
 
-/** Which bucket a task state falls in: `claimed`, a terminal state -> `done`, else `ready` (open/queued). */
+/** Which bucket a task state falls in: a failure -> `failed`, another terminal state -> `completed`, else `pending`. */
 export function groupOf(state: string): TaskGroup {
 	const s = state.toLowerCase();
-	if (s === "claimed") return "claimed";
-	if (TERMINAL_STATES.has(s)) return "done";
-	return "ready";
+	if (FAILED_STATES.has(s)) return "failed";
+	if (TERMINAL_STATES.has(s)) return "completed";
+	return "pending";
 }
 
 /** Whether a task state is terminal (its outcome has landed). */
@@ -95,7 +106,24 @@ export function toProjectRow(task: StoredTaskView, mySession: string): ProjectTa
 		resultSnippet: terminal ? snippet(task.result) : null,
 		createdAt: task.createdAt,
 		isMine: session !== "" && task.session !== "" && task.session === session,
+		docId: task.docId ?? null,
+		docWorkspace: task.docWorkspace ?? null,
 	};
+}
+
+/** Default age (hours) after which an un-answered pending task is shown as "stale"; `0` turns the cue off. */
+export const DEFAULT_STALE_HOURS = 24;
+
+/**
+ * Whether a pending task has waited long enough to be flagged "stale" — the board is push-only, so a one-off task that
+ * a bot never answers sits in Pending forever. A non-pending task is never stale; `staleHours <= 0` turns the cue off.
+ * `nowMs` is the current epoch ms; the task's age is measured from its `createdAt`.
+ */
+export function isStalePending(row: ProjectTaskRow, nowMs: number, staleHours: number): boolean {
+	if (groupOf(row.state) !== "pending" || staleHours <= 0) return false;
+	const created = timeOf(row.createdAt);
+	if (created === 0) return false;
+	return nowMs - created >= staleHours * 3_600_000;
 }
 
 /**
@@ -120,26 +148,27 @@ function timeOf(iso: string): number {
 }
 
 /**
- * Buckets a project's tasks into the three groups the pane shows. Ready is oldest-first (the longest-waiting task at
- * the top of the queue); Claimed and Done are newest-first (the most recent work first). Sorting is stable on the
- * input order for equal timestamps.
+ * Buckets a project's tasks into the three groups the pane shows — Pending (awaiting a result), Completed, Failed —
+ * each NEWEST-FIRST, so the most recent work in every state sits at the top (the owner asked for newest-first after a
+ * long-waiting queue proved hard to scan). Sorting is stable on the input order for equal timestamps.
  */
 export function groupProjectTasks(rows: readonly ProjectTaskRow[]): {
-	readonly ready: readonly ProjectTaskRow[];
-	readonly claimed: readonly ProjectTaskRow[];
-	readonly done: readonly ProjectTaskRow[];
+	readonly pending: readonly ProjectTaskRow[];
+	readonly completed: readonly ProjectTaskRow[];
+	readonly failed: readonly ProjectTaskRow[];
 } {
-	const ready: ProjectTaskRow[] = [];
-	const claimed: ProjectTaskRow[] = [];
-	const done: ProjectTaskRow[] = [];
+	const pending: ProjectTaskRow[] = [];
+	const completed: ProjectTaskRow[] = [];
+	const failed: ProjectTaskRow[] = [];
 	for (const row of rows) {
 		const group = groupOf(row.state);
-		if (group === "claimed") claimed.push(row);
-		else if (group === "done") done.push(row);
-		else ready.push(row);
+		if (group === "failed") failed.push(row);
+		else if (group === "completed") completed.push(row);
+		else pending.push(row);
 	}
-	ready.sort((a, b) => timeOf(a.createdAt) - timeOf(b.createdAt));
-	claimed.sort((a, b) => timeOf(b.createdAt) - timeOf(a.createdAt));
-	done.sort((a, b) => timeOf(b.createdAt) - timeOf(a.createdAt));
-	return { ready, claimed, done };
+	const newestFirst = (a: ProjectTaskRow, b: ProjectTaskRow) => timeOf(b.createdAt) - timeOf(a.createdAt);
+	pending.sort(newestFirst);
+	completed.sort(newestFirst);
+	failed.sort(newestFirst);
+	return { pending, completed, failed };
 }

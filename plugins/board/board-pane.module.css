@@ -1,0 +1,303 @@
+/* The Board side pane. Elanor semantic tokens only, so it follows the active Pi theme and reads as a native panel.
+ * The design leads each card with the BOT and a STATE badge (icon + text, never colour alone) so a card reads as a
+ * delegated task, not a chat message; the task text is secondary and clamped to one line for scanning. */
+
+.pane {
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-medium);
+	align-content: start;
+	padding: var(--semantic-dimension-space-padding-medium);
+	overflow-y: auto;
+	block-size: 100%;
+}
+
+/* Header: the project (or "Board") and a one-line gloss of what the pane is, so it is never mistaken for messages. */
+.header {
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-xxx-small);
+}
+
+.title {
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-lead);
+}
+
+.subtitle {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+/* A group of one state: a heading row (label · count, and a Clear action) then its cards. */
+.group {
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.groupHead {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-block-size: var(--semantic-dimension-size-medium);
+}
+
+.groupHeadButton {
+	flex: 1;
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-label);
+	text-align: start;
+	cursor: pointer;
+}
+
+.groupHeadButton:focus-visible {
+	outline: 2px solid var(--semantic-color-border-information);
+	outline-offset: 2px;
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+.groupChevron {
+	display: inline-flex;
+	flex: none;
+	inline-size: var(--semantic-dimension-size-icon-small);
+	block-size: var(--semantic-dimension-size-icon-small);
+	color: var(--semantic-color-icon-secondary);
+	transition: rotate var(--semantic-transition-movement-disclosure, 150ms);
+}
+
+.groupHeadButton[aria-expanded="false"] .groupChevron {
+	rotate: -90deg;
+}
+
+.groupChevron svg,
+.badgeIcon svg,
+.botChip svg,
+.docLink svg {
+	inline-size: 100%;
+	block-size: 100%;
+}
+
+.groupClear {
+	flex: none;
+}
+
+.cards {
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+/* One task card: a head row of scannable anchors (bot, state, time, dismiss), then the task text, then any outcome. */
+.card {
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	padding: var(--semantic-dimension-space-padding-small);
+	border: 1px solid var(--semantic-color-border-edge);
+	border-radius: var(--semantic-dimension-radius-medium);
+	background: var(--semantic-color-background-surface);
+}
+
+/* A task this session delegated: a quiet accent edge so the owner can tell their own delegations apart. */
+.mine {
+	border-inline-start: 2px solid var(--semantic-color-border-information);
+}
+
+.cardHead {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+}
+
+/* The bot: a glyph + name, the card's primary identity. */
+.botChip {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-xxx-small);
+	min-inline-size: 0;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.botChip svg {
+	flex: none;
+	inline-size: var(--semantic-dimension-size-icon-small);
+	block-size: var(--semantic-dimension-size-icon-small);
+	color: var(--semantic-color-icon-secondary);
+}
+
+.botName {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.botUnassigned {
+	color: var(--semantic-color-text-secondary);
+	font-style: italic;
+}
+
+/* The state badge: icon + word, so state never rests on colour alone. */
+.badge {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-xxx-small);
+	padding-block: var(--semantic-dimension-space-padding-xxx-small);
+	padding-inline: var(--semantic-dimension-space-padding-x-small);
+	border: 1px solid transparent;
+	border-radius: var(--semantic-dimension-radius-full);
+	font: var(--semantic-typography-ui-tertiary);
+	white-space: nowrap;
+}
+
+.badgeIcon {
+	display: inline-flex;
+	inline-size: var(--semantic-dimension-size-icon-small);
+	block-size: var(--semantic-dimension-size-icon-small);
+}
+
+.badgePending {
+	background: var(--semantic-color-background-fill-ghost-neutral);
+	border-color: var(--semantic-color-border-secondary);
+	color: var(--semantic-color-text-secondary);
+}
+.badgePending .badgeIcon {
+	color: var(--semantic-color-icon-secondary);
+}
+
+.badgeStale {
+	background: var(--semantic-color-background-fill-ghost-neutral);
+	border-color: var(--semantic-color-border-warning);
+	color: var(--semantic-color-text-warning);
+}
+.badgeStale .badgeIcon {
+	color: var(--semantic-color-icon-warning);
+}
+
+.badgeCompleted {
+	background: var(--semantic-color-background-fill-ghost-positive);
+	border-color: var(--semantic-color-border-positive);
+	color: var(--semantic-color-text-positive);
+}
+.badgeCompleted .badgeIcon {
+	color: var(--semantic-color-icon-positive);
+}
+
+.badgeFailed {
+	background: var(--semantic-color-background-fill-ghost-negative);
+	border-color: var(--semantic-color-border-negative);
+	color: var(--semantic-color-text-negative);
+}
+.badgeFailed .badgeIcon {
+	color: var(--semantic-color-icon-negative);
+}
+
+/* Pushes the time + dismiss to the row's end. */
+.headEnd {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	margin-inline-start: auto;
+}
+
+.time {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.dismiss {
+	flex: none;
+}
+
+/* The task text: de-emphasised and clamped to ONE line, so the anchors above it win the eye. */
+.task {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+/* A completed result / failed error preview: one line, the label a step stronger. */
+.outcome {
+	display: flex;
+	gap: var(--semantic-dimension-space-gap-xxx-small);
+	min-inline-size: 0;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+.outcomeLabel {
+	flex: none;
+	font-weight: 600;
+}
+
+.outcomeText {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.outcomeFailed {
+	color: var(--semantic-color-text-negative);
+}
+
+.mineTag {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	font-style: italic;
+}
+
+/* The saved-document link: an affordance to the durable artifact, with a real focus ring. */
+.docLink {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-xxx-small);
+	align-self: start;
+	color: var(--semantic-color-text-link);
+	font: var(--semantic-typography-ui-tertiary);
+	text-decoration: none;
+}
+
+.docLink svg {
+	flex: none;
+	inline-size: var(--semantic-dimension-size-icon-small);
+	block-size: var(--semantic-dimension-size-icon-small);
+}
+
+.docLink:hover {
+	text-decoration: underline;
+}
+
+.docLink:focus-visible {
+	outline: 2px solid var(--semantic-color-border-information);
+	outline-offset: 2px;
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+/* Empty state: a title + an on-ramp explaining what the board is and how to delegate. */
+.empty {
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	padding: var(--semantic-dimension-space-padding-medium);
+	border: 1px dashed var(--semantic-color-border-edge);
+	border-radius: var(--semantic-dimension-radius-medium);
+}
+
+.emptyTitle {
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.emptyBody {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}

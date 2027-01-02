@@ -156,12 +156,33 @@ it("tracks a result document per task: idempotent record and counts", () => {
 	insert({ taskId: "43", nonce: "b" });
 	assert.equal(store.docIdFor("42"), null);
 	assert.equal(store.docCount(), 0);
-	store.recordDoc("42", "doc-42");
+	store.recordDoc("42", "doc-42", "ws-42");
 	assert.equal(store.docIdFor("42"), "doc-42");
 	assert.equal(store.docCount(), 1);
+	// The doc id and its workspace surface on the mapped pane row, so the pane can link to the artifact.
+	const mapped = store.tasksInChannel("work/p").find((r) => r.id === "42");
+	assert.equal(mapped?.docId, "doc-42");
+	assert.equal(mapped?.docWorkspace, "ws-42");
 	store.recordDoc("42", "doc-42b");
 	assert.equal(store.docIdFor("42"), "doc-42b");
 	assert.equal(store.docCount(), 1);
+});
+
+it("dismiss archives a task: it leaves the board but stays in history, and is idempotent", () => {
+	insert({ taskId: "1", channel: "work/p", nonce: "a", nowMs: 1 });
+	insert({ taskId: "2", channel: "work/p", nonce: "b", nowMs: 2 });
+	assert.equal(store.channelOf("1"), "work/p");
+	assert.equal(store.channelOf("nope"), null);
+	assert.equal(store.dismiss("1"), true);
+	// Gone from the board listing, but the row (and its id) still exists.
+	assert.deepEqual(
+		store.tasksInChannel("work/p").map((r) => r.id),
+		["2"],
+	);
+	assert.ok(store.taskById("1"));
+	// Idempotent: a second dismiss of the same task changes nothing.
+	assert.equal(store.dismiss("1"), false);
+	assert.equal(store.dismiss("unknown"), false);
 });
 
 it("migrates a store created before the native-only columns existed", () => {

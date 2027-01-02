@@ -29,16 +29,15 @@ export function pickSession(sessions: readonly SessionPick[]): string | null {
 }
 
 /**
- * This project's open tasks — the Ready (queued/open) and Claimed ones, in the pane's own order (Ready oldest-first,
- * then Claimed newest-first) — the fold lists when expanded. Terminal tasks (completed/failed/cancelled) are left out:
- * the fold is a glance at outstanding work. Reuses the pane's `groupProjectTasks` so the two surfaces agree.
+ * This project's open tasks — the pending ones still awaiting a result, newest-first (the pane's own order) — the fold
+ * lists when expanded. Terminal tasks (completed/failed) are left out: the fold is a glance at outstanding work.
+ * Reuses the pane's `groupProjectTasks` so the two surfaces agree.
  */
 export function openTaskRows(tasks: readonly ProjectTaskRow[]): readonly ProjectTaskRow[] {
-	const { ready, claimed } = groupProjectTasks(tasks);
-	return [...ready, ...claimed];
+	return groupProjectTasks(tasks).pending;
 }
 
-/** How many of a project's tasks are open (ready + claimed): the count the fold's quiet row shows. */
+/** How many of a project's tasks are open (pending): the count the fold's quiet row shows. */
 export function openTaskCount(tasks: readonly ProjectTaskRow[]): number {
 	return openTaskRows(tasks).length;
 }

@@ -1,5 +1,5 @@
 // The pure parts of the coding-rail Board fold (PR5): picking the session the fold subscribes with, and reducing a
-// project's tasks to the open (ready + claimed) ones it counts and lists. No rail model, server, or live board.
+// project's tasks to the open (pending) ones it counts and lists. No rail model, server, or live board.
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
@@ -18,6 +18,8 @@ function row(over: Partial<ProjectTaskRow> = {}): ProjectTaskRow {
 		resultSnippet: null,
 		createdAt: "2026-01-01T00:00:00.000Z",
 		isMine: false,
+		docId: null,
+		docWorkspace: null,
 		...over,
 	};
 }
@@ -30,10 +32,10 @@ it("pickSession returns null when the project has no sessions", () => {
 	assert.equal(pickSession([]), null);
 });
 
-it("openTaskRows keeps only ready + claimed tasks, dropping terminal ones", () => {
+it("openTaskRows keeps only the pending tasks, dropping terminal ones", () => {
 	const rows = openTaskRows([
 		row({ id: "a", state: "open" }),
-		row({ id: "b", state: "claimed" }),
+		row({ id: "b", state: "pending" }),
 		row({ id: "c", state: "completed" }),
 		row({ id: "d", state: "failed" }),
 		row({ id: "e", state: "cancelled" }),
@@ -44,24 +46,23 @@ it("openTaskRows keeps only ready + claimed tasks, dropping terminal ones", () =
 	);
 });
 
-it("openTaskRows orders ready oldest-first then claimed newest-first (matching the pane)", () => {
+it("openTaskRows orders the pending tasks newest-first (matching the pane)", () => {
 	const rows = openTaskRows([
-		row({ id: "r-new", state: "open", createdAt: "2026-01-02T00:00:00.000Z" }),
-		row({ id: "r-old", state: "open", createdAt: "2026-01-01T00:00:00.000Z" }),
-		row({ id: "c-old", state: "claimed", createdAt: "2026-01-01T00:00:00.000Z" }),
-		row({ id: "c-new", state: "claimed", createdAt: "2026-01-02T00:00:00.000Z" }),
+		row({ id: "old", state: "open", createdAt: "2026-01-01T00:00:00.000Z" }),
+		row({ id: "new", state: "open", createdAt: "2026-01-03T00:00:00.000Z" }),
+		row({ id: "mid", state: "open", createdAt: "2026-01-02T00:00:00.000Z" }),
 	]);
 	assert.deepEqual(
 		rows.map((r) => r.id),
-		["r-old", "r-new", "c-new", "c-old"],
+		["new", "mid", "old"],
 	);
 });
 
-it("openTaskCount counts the open (ready + claimed) tasks only", () => {
+it("openTaskCount counts the pending tasks only", () => {
 	assert.equal(
 		openTaskCount([
 			row({ state: "open" }),
-			row({ state: "claimed" }),
+			row({ state: "pending" }),
 			row({ state: "completed" }),
 			row({ state: "done" }),
 		]),

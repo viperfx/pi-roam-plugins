@@ -26,6 +26,8 @@ export const DEFAULT_FALLBACK_CHANNEL = "work";
 export const DEFAULT_CHANNEL_MODE = "project";
 /** How short a completed task's result may be before it is NOT turned into a document. */
 export const DEFAULT_MIN_RESULT_CHARS = 200;
+/** Default age (hours) after which an un-answered pending task is flagged "stale" in the pane; `0` turns the cue off. */
+export const DEFAULT_STALE_HOURS = 24;
 /** The default base URL a bot POSTs its native result to: Pi's tailnet HTTP front on forge (the crossSite route host). */
 export const DEFAULT_CALLBACK_BASE_URL = "https://forge.tail87a29.ts.net";
 
@@ -55,6 +57,8 @@ export const BoardConfigSchema = obj({
 	minResultChars: int({ min: 0, max: 100_000 }),
 	/** The base URL for the native callback route (`<base>/x/viperfx.board/result/<taskId>`): Pi's tailnet HTTP front. NON-SECRET. */
 	callbackBaseUrl: str({ min: 1, max: 500 }),
+	/** Hours a pending task may wait before the pane flags it "stale" (push-only board; `0` turns the cue off). */
+	staleHours: int({ min: 0, max: 100_000 }),
 });
 export type BoardConfig = Static<typeof BoardConfigSchema>;
 
@@ -70,6 +74,7 @@ export const DEFAULT_BOARD_CONFIG: BoardConfig = {
 	resultsAsDocuments: true,
 	minResultChars: DEFAULT_MIN_RESULT_CHARS,
 	callbackBaseUrl: DEFAULT_CALLBACK_BASE_URL,
+	staleHours: DEFAULT_STALE_HOURS,
 };
 
 /**
@@ -82,7 +87,7 @@ export const DEFAULT_BOARD_CONFIG: BoardConfig = {
  * default, and discards the removed fields.
  */
 export const BoardPreference = boardPlugin.preference<BoardConfig>("config", {
-	version: 9,
+	version: 10,
 	schema: BoardConfigSchema,
 	default: DEFAULT_BOARD_CONFIG,
 	migrate: (old: unknown): BoardConfig => {
@@ -107,6 +112,8 @@ export const BoardPreference = boardPlugin.preference<BoardConfig>("config", {
 				typeof prev.callbackBaseUrl === "string" && prev.callbackBaseUrl.trim() !== ""
 					? prev.callbackBaseUrl
 					: DEFAULT_CALLBACK_BASE_URL,
+			staleHours:
+				typeof prev.staleHours === "number" && prev.staleHours >= 0 ? prev.staleHours : DEFAULT_STALE_HOURS,
 		};
 	},
 });
@@ -190,6 +197,10 @@ export const ProjectTaskRowSchema = obj({
 	createdAt: str(),
 	/** Whether THIS session delegated the task. */
 	isMine: bool(),
+	/** The durable Roam document saved for a completed result, `null` when none: the pane links to it. */
+	docId: union([str(), nul()]),
+	/** The workspace that document lives in (with `docId`, the pane builds a link target), `null` when none. */
+	docWorkspace: union([str(), nul()]),
 });
 export type ProjectTaskRow = Static<typeof ProjectTaskRowSchema>;
 
@@ -271,6 +282,15 @@ export const BoardService = boardPlugin.remote("service", {
 		 * `delegate` uses) and returns its stored tasks as slim rows. Read-only; the Board pane reads it.
 		 */
 		listProjectTasks: method(obj({ session: SessionId }), ProjectTasksResultSchema),
+		/**
+		 * Archives (hides from the board) one or more tasks by id — the owner clearing stale/answered tasks from the
+		 * pane. The rows stay in the store (history is not destroyed); they are just excluded from every snapshot. The
+		 * server pushes a fresh snapshot for each touched channel. Returns how many rows were newly archived.
+		 */
+		dismissTasks: method(
+			obj({ session: SessionId, taskIds: arr(str({ min: 1, max: 100 }), { max: 500 }) }),
+			obj({ dismissed: int({ min: 0 }) }),
+		),
 		status: method(obj({}), StatusSchema),
 	},
 });

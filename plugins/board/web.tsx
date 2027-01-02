@@ -79,11 +79,13 @@ function SettingsForm() {
 	const [botDirDraft, setBotDirDraft] = useState<string | null>(null);
 	const [catalogDraft, setCatalogDraft] = useState<string | null>(null);
 	const [minCharsDraft, setMinCharsDraft] = useState<string | null>(null);
+	const [staleHoursDraft, setStaleHoursDraft] = useState<string | null>(null);
 	const fallbackValue = fallbackDraft ?? config.fallbackChannel;
 	const callbackValue = callbackDraft ?? config.callbackBaseUrl;
 	const botDirValue = botDirDraft ?? config.grokBotDir;
 	const catalogValue = catalogDraft ?? config.catalogFile;
 	const minCharsValue = minCharsDraft ?? String(config.minResultChars);
+	const staleHoursValue = staleHoursDraft ?? String(config.staleHours);
 	const dirty =
 		(fallbackDraft !== null && fallbackDraft.trim() !== config.fallbackChannel) ||
 		(callbackDraft !== null && callbackDraft.trim() !== config.callbackBaseUrl) ||
@@ -92,7 +94,11 @@ function SettingsForm() {
 		(minCharsDraft !== null &&
 			Number.isFinite(Number(minCharsDraft)) &&
 			Number(minCharsDraft) >= 0 &&
-			Number(minCharsDraft) !== config.minResultChars);
+			Number(minCharsDraft) !== config.minResultChars) ||
+		(staleHoursDraft !== null &&
+			Number.isFinite(Number(staleHoursDraft)) &&
+			Number(staleHoursDraft) >= 0 &&
+			Number(staleHoursDraft) !== config.staleHours);
 
 	const onSave = () => {
 		const patch: Partial<BoardConfig> = {};
@@ -104,12 +110,17 @@ function SettingsForm() {
 			const n = Number(minCharsDraft);
 			if (Number.isFinite(n) && n >= 0) patch.minResultChars = Math.floor(n);
 		}
+		if (staleHoursDraft !== null) {
+			const n = Number(staleHoursDraft);
+			if (Number.isFinite(n) && n >= 0) patch.staleHours = Math.floor(n);
+		}
 		if (Object.keys(patch).length > 0) save(patch);
 		setFallbackDraft(null);
 		setCallbackDraft(null);
 		setBotDirDraft(null);
 		setCatalogDraft(null);
 		setMinCharsDraft(null);
+		setStaleHoursDraft(null);
 	};
 
 	return (
@@ -192,6 +203,16 @@ function SettingsForm() {
 						value={minCharsValue}
 					/>
 					<Field.Description>{t("minResultCharsDescription")}</Field.Description>
+				</Field.Root>
+				<Field.Root disabled={action.pending}>
+					<Field.Label>{t("staleHoursLabel")}</Field.Label>
+					<Input
+						data-board-stale-hours=""
+						inputMode="numeric"
+						onValueChange={setStaleHoursDraft}
+						value={staleHoursValue}
+					/>
+					<Field.Description>{t("staleHoursDescription")}</Field.Description>
 				</Field.Root>
 				{dirty ? (
 					<div>

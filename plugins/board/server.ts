@@ -154,7 +154,7 @@ export default defineFacet((host, self) => {
 		task: { readonly taskId: string; readonly session: string; readonly bot: string | null; readonly text: string },
 		resultText: string,
 		channel: string,
-	): Promise<string> => {
+	): Promise<{ docId: string; workspace: string }> => {
 		if (!sharedServerHost) throw new Error("viperfx.board: server host not ready");
 		const completedAtIso = new Date().toISOString();
 		return await sharedServerHost.root(async (ctx) => {
@@ -170,7 +170,7 @@ export default defineFacet((host, self) => {
 				{ workspace, name: title, input: { markdown }, by: { kind: "plugin", plugin: boardPlugin.name } },
 				ctx,
 			);
-			return thing as unknown as string;
+			return { docId: thing as unknown as string, workspace: workspace as unknown as string };
 		}, BACKGROUND_CONTEXT);
 	};
 
@@ -198,8 +198,8 @@ export default defineFacet((host, self) => {
 			return;
 		}
 		try {
-			const docId = await createResultDoc(task, resultText, channel);
-			s.recordDoc(task.taskId, docId);
+			const { docId, workspace } = await createResultDoc(task, resultText, channel);
+			s.recordDoc(task.taskId, docId, workspace);
 		} catch {
 			/* fail-open: the in-session delivery is the primary record; a missing doc is harmless */
 		}
@@ -436,6 +436,24 @@ export default defineFacet((host, self) => {
 					const s = openStore();
 					requireEnabled(s);
 					return fetchProjectBoard(s, session);
+				},
+
+				// Archives tasks from the board (the owner clearing stale/answered cards). The rows stay in the store;
+				// each touched channel gets a fresh pushed snapshot so every open pane updates at once.
+				dismissTasks: async ({ taskIds }): Promise<{ dismissed: number }> => {
+					const s = openStore();
+					requireEnabled(s);
+					const touched = new Set<string>();
+					let dismissed = 0;
+					for (const id of taskIds) {
+						const channel = s.channelOf(id);
+						if (s.dismiss(id)) {
+							dismissed++;
+							if (channel) touched.add(channel);
+						}
+					}
+					for (const channel of touched) refreshChannelSnapshot(s, channel);
+					return { dismissed };
 				},
 
 				status: async (): Promise<Status> => {

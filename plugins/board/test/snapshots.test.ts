@@ -19,6 +19,8 @@ function row(over: Partial<ProjectTaskRow> = {}): ProjectTaskRow {
 		resultSnippet: null,
 		createdAt: "2026-01-01T00:00:00.000Z",
 		isMine: false,
+		docId: null,
+		docWorkspace: null,
 		...over,
 	};
 }
@@ -40,6 +42,8 @@ it("sameProjectTaskRow is true for value-equal rows and false on any field chang
 		{ resultSnippet: "done" },
 		{ createdAt: "2026-02-02T00:00:00.000Z" },
 		{ isMine: true },
+		{ docId: "doc-1" },
+		{ docWorkspace: "ws-1" },
 	] as Partial<ProjectTaskRow>[]) {
 		assert.equal(sameProjectTaskRow(row(), row(over)), false, `expected change for ${JSON.stringify(over)}`);
 	}

@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.13.0]
+
+**Board pane UI polish.** The side pane was rebuilt so a card reads unmistakably as a delegated *bot task*, not a chat
+message, and a push-only board no longer silts up with tasks a bot never answered. Reactive delivery is unchanged
+(the dismiss action and any stale cue ride the existing snapshot push). Final visual confirmation needs the live Pi,
+since the pane renders inside Pi's web UI.
+
+- **Identity first** (`board-pane.tsx`, `board-pane.module.css`): every card now leads with the **bot** (a `SmartToy`
+  glyph + name, `Unassigned` when none) and a **state badge** — Pending / Completed / Failed — drawn as *icon + word*,
+  never colour alone (AA-safe in both themes). The task text is demoted to a single, clamped, secondary line, so the
+  scannable anchors (bot, state, time) win the eye. Cards use Elanor semantic tokens (surface, border-edge, typography,
+  radius) instead of hard-coded sizes/opacity, so they match Pi's panels.
+- **Grouped, newest-first** (`src/view.ts`): tasks are bucketed into **Pending / Completed / Failed**, each heading
+  carrying a count and a collapsible disclosure (all open by default) so a long Pending queue can be folded to reach
+  Completed. Ordering is newest-first within every group (was oldest-first for Pending). The dead `claimed` bucket (the
+  native board never had one) is gone.
+- **Clear stale tasks** (`contract.ts`, `store.ts`, `server.ts`): the board is push-only, so a one-off task a bot never
+  answers used to sit in Pending forever. Each card now has a **Dismiss** action and each group a **Clear**; both call
+  the new owner-only `dismissTasks` service method, which **archives** (never deletes) the rows — they leave every
+  board snapshot but stay in the store for history — and pushes a fresh snapshot so the list updates reactively.
+- **Stale cue + auto-age** (`src/view.ts`, new `staleHours` preference, default 24): a pending task older than the
+  configured hours is flagged **No reply** (a warning badge + tooltip) rather than silently lingering, so the owner
+  knows it likely won't resolve and can dismiss it. `staleHours: 0` turns the cue off. History is never destroyed
+  automatically. New Preferences field; `BoardPreference` is now **v10** (migration fills `staleHours` with 24).
+- **Saved-document link** (`store.ts` `doc_workspace`, `src/view.ts`, `contract.ts` row schema): a completed task that
+  became a durable document now shows an **Open result doc** link (focusable, via `useLinks().href`). The snapshot row
+  carries the document's `docId` + `docWorkspace`; `recordDoc` stores the workspace alongside the id.
+- **Richer empty & unchanged loading/stale states**: the empty state now explains what the board is *and* how to
+  delegate (ask the session's agent to hand work to a roster bot), instead of a bare one-liner.
+- **Sidebar fold**: the expanded mini-list drops the redundant `pending` state label, showing just the bot.
+
 ## [0.12.1]
 
 - **Raise the native callback body cap** (`server.ts` `handleResult`): the result callback parsed the POST body with an

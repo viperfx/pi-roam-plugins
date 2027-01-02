@@ -41,6 +41,9 @@ export const messages = boardPlugin.messages({
 		minResultCharsLabel: "Minimum result length for a document",
 		minResultCharsDescription:
 			"A completed task whose result is shorter than this many characters is not turned into a document. Defaults to 200, so trivial one-line answers don't spawn docs.",
+		staleHoursLabel: "Flag pending tasks stale after (hours)",
+		staleHoursDescription:
+			"The board is push-only, so a task a bot never answers waits forever. After this many hours a pending task is marked 'No reply' in the pane so you can dismiss it. Defaults to 24. Set to 0 to turn the cue off.",
 
 		saveButton: "Save board settings",
 
@@ -58,15 +61,43 @@ export const messages = boardPlugin.messages({
 		paneLoading: "Reading this project's board…",
 		paneError: (message: string) => `Couldn't read the board: ${message}`,
 		paneStale: "Can't read the board right now — showing the last snapshot.",
-		paneHeader: (project: string) => `${project} — board`,
+		paneHeader: (project: string) => project,
 		paneHeaderNoProject: "Board",
-		paneEmpty: (channel: string) => `No tasks in ${channel} yet — delegate one.`,
-		groupReady: "Pending",
-		groupClaimed: "Claimed",
-		groupDone: "Completed & failed",
+		paneSubtitle: "Tasks delegated to roster bots",
+		paneEmptyTitle: "No delegated tasks yet",
+		paneEmptyBody:
+			"Ask this session's agent to hand work to a roster bot (for example “delegate this to last30days”). The bot's result is delivered back here and, when it's substantial, saved as a document.",
+
+		// State badges (icon + text, never colour alone).
+		statePending: "Pending",
+		stateStale: "No reply",
+		stateCompleted: "Completed",
+		stateFailed: "Failed",
+
+		// Group headings.
+		groupPending: "Pending",
+		groupCompleted: "Completed",
+		groupFailed: "Failed",
+		groupCount: (label: string, n: string) => `${label} · ${n}`,
+
+		botUnassigned: "Unassigned",
+		mineLabel: "from this session",
+		resultLabel: "Result",
+		errorLabel: "Error",
+		docLink: "Open result doc",
 		ageAgo: (age: string) => `${age} ago`,
-		leaseLeft: (left: string) => `${left} left`,
-		leaseExpired: "lease expired",
+		staleHint: (hours: string) =>
+			`Waiting over ${hours}h with no reply — the bot may never answer. Dismiss it to clear the list.`,
+
+		// Dismiss / clear actions.
+		dismissLabel: "Dismiss task",
+		clearGroupLabel: "Clear",
+		clearGroupTitle: (label: string) => `Clear all ${label.toLowerCase()} tasks`,
+		clearConfirm: (n: string) =>
+			`Dismiss ${n} task${n === "1" ? "" : "s"} from the board? They stay in history but leave this list.`,
+		clearConfirmButton: "Dismiss",
+		clearCancelButton: "Keep",
+		dismissFailed: "Couldn't dismiss the task.",
 
 		railTitle: "Board",
 		railCollapse: "Collapse Board",

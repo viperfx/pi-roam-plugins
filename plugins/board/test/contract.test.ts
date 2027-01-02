@@ -6,8 +6,8 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { BoardPreference, DEFAULT_BOARD_CONFIG } from "../contract.ts";
 
-it("the preference is v9 with a migration", () => {
-	assert.equal(BoardPreference.version, 9);
+it("the preference is v10 with a migration", () => {
+	assert.equal(BoardPreference.version, 10);
 	assert.equal(typeof BoardPreference.migrate, "function");
 });
 
@@ -33,6 +33,7 @@ it("drops the external-board fields and fills defaults, keeping enabled", () => 
 		resultsAsDocuments: true,
 		minResultChars: 200,
 		callbackBaseUrl: "https://forge.tail87a29.ts.net",
+		staleHours: 24,
 	});
 });
 
@@ -48,6 +49,7 @@ it("keeps the surviving fields across the migration", () => {
 		resultsAsDocuments: false,
 		minResultChars: 500,
 		callbackBaseUrl: "https://pi.example.ts.net",
+		staleHours: 48,
 	};
 	assert.deepEqual(BoardPreference.migrate?.(old, 8), old);
 });
@@ -57,6 +59,9 @@ it("rejects a bad threshold, a blank fallback channel, an unknown channel mode, 
 	assert.equal(BoardPreference.migrate?.({ minResultChars: 0 }, 8)?.minResultChars, 0);
 	assert.equal(BoardPreference.migrate?.({ fallbackChannel: "  " }, 8)?.fallbackChannel, "work");
 	assert.equal(BoardPreference.migrate?.({ channelMode: "nonsense" }, 8)?.channelMode, "project");
+	assert.equal(BoardPreference.migrate?.({ staleHours: -1 }, 8)?.staleHours, 24);
+	assert.equal(BoardPreference.migrate?.({ staleHours: 0 }, 8)?.staleHours, 0);
+	assert.equal(BoardPreference.migrate?.({ staleHours: 72 }, 8)?.staleHours, 72);
 	assert.equal(
 		BoardPreference.migrate?.({ callbackBaseUrl: "  " }, 8)?.callbackBaseUrl,
 		"https://forge.tail87a29.ts.net",

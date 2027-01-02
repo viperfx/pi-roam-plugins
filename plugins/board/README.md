@@ -58,10 +58,21 @@ in-session delivery, which is the primary record. Turn it off, or tune the lengt
 ## Board pane (live, project-scoped)
 
 A session-area side entry ("Board", added from the "+" menu) shows **this session's project's** tasks from the store,
-read-only and reactively pushed: `pending` first, then `completed & failed`, this session's own rows marked. The server
-refreshes the snapshot whenever the store changes for a viewed channel (a delegate, a follow-up, or a returned result),
-so the pane re-renders live with no web-side poll timer (a ~5 s poll fallback covers the moments the reactive
-subscription is not ready).
+reactively pushed. The server refreshes the snapshot whenever the store changes for a viewed channel (a delegate, a
+follow-up, a returned result, or a dismiss), so the pane re-renders live with no web-side poll timer (a ~5 s poll
+fallback covers the moments the reactive subscription is not ready).
+
+Each card leads with the **bot** and a **state badge** (Pending / Completed / Failed — icon + word, never colour
+alone), so it reads as a delegated task, not a message; the task text is a single clamped secondary line. A completed
+task shows a one-line result preview and, when one was saved, an **Open result doc** link; a failed task shows its
+error. Tasks are grouped **Pending / Completed / Failed**, each with a count and a collapsible heading, newest-first
+within each group; this session's own delegations are marked.
+
+**Clearing stale tasks.** The board is push-only, so a one-off task a bot never answers would otherwise sit in Pending
+forever. A pending task older than **Flag pending tasks stale after** hours (default 24, `0` to disable) is flagged
+*No reply*. Each card has a **Dismiss** action and each group a **Clear**: both **archive** the task (it leaves every
+board view but stays in the store for history, never deleted) and push a fresh snapshot. Only the machine owner can
+dismiss.
 
 ## Coding-rail Board fold (optional)
 
@@ -109,9 +120,10 @@ long-poll reconcile.
 ## Configuration (Preferences → Board)
 
 Off by default. Settings: **Enable**, **Wake bots on delegate**, **Per-project channels**, **Show the Board fold in
-the sidebar**, **Save results as documents** (+ the minimum result length), the **Fallback channel** label, the
-**Callback base URL** (Pi's HTTP front the bot POSTs to; defaults to `https://forge.tail87a29.ts.net`), and the
-optional **Bot webhook dir** / **Bot catalog file** paths.
+the sidebar**, **Save results as documents** (+ the minimum result length), **Flag pending tasks stale after** (hours;
+default 24, `0` to disable the cue), the **Fallback channel** label, the **Callback base URL** (Pi's HTTP front the bot
+POSTs to; defaults to `https://forge.tail87a29.ts.net`), and the optional **Bot webhook dir** / **Bot catalog file**
+paths.
 
 ## Tools
 

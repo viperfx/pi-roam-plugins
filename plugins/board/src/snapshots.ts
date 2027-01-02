@@ -37,7 +37,9 @@ export function sameProjectTaskRow(a: ProjectTaskRow, b: ProjectTaskRow): boolea
 		a.claimUntil === b.claimUntil &&
 		a.resultSnippet === b.resultSnippet &&
 		a.createdAt === b.createdAt &&
-		a.isMine === b.isMine
+		a.isMine === b.isMine &&
+		a.docId === b.docId &&
+		a.docWorkspace === b.docWorkspace
 	);
 }
 
