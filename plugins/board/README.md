@@ -102,13 +102,39 @@ globally with *Wake bots on delegate*.
 *Bot catalog file*), unioned with any bot that has a webhook `.env`. `delegate_to_board` refuses an unknown bot (no
 catalog entry and no webhook) **without creating a task**, returning the known slugs so you can pick one.
 
-## Durability trade-off
+## Reliability: the timeout watchdog
 
-Native delivery is **push-only**. There is no board backstop and no reconcile loop: if a bot never POSTs its result
-(it crashed, never ran, or its node could not reach forge), the task simply stays `pending` — surfaced in the Board
-pane and by `status` (`tracked` counts the pending tasks). To recover, `reply_to_task` to re-wake the bot (a fresh
-nonce, a fresh round), or ask the bot to POST again. This is the deliberate cost of removing the external board and its
-long-poll reconcile.
+Native delivery is **push-only** — there is no board backstop or reconcile loop. A **server-side watchdog** keeps a
+bot that never POSTs from hanging the caller: a sweep runs once at startup and then every 60 seconds, and any pending
+task that has waited past the configurable timeout is closed out gracefully.
+
+- It marks the task with a distinct `result_state = 'timeout'` (auditable apart from a bot-reported failure; surfaced
+  to the tools and pane as a **failed** outcome with the reason *“No response from bot … within N minutes”*).
+- It delivers a clear **“timed out — no result after N minutes”** message into the **origin session**, so a waiting
+  caller (often a closed-room grid agent) un-blocks and can proceed — re-wake the bot, ping it, or move on.
+- It refreshes the Board pane.
+
+It is **durable** (the state lives in the store, so a task that timed out while Pi was down is closed on the next
+load) and **idempotent** (each task times out exactly once). The timeout is measured from the last **(re)wake**, so a
+`reply_to_task` follow-up restarts the clock. A **late result that still arrives after a timeout is accepted**: the
+watchdog never consumes the nonce, so the result route overwrites the timeout outcome with the real one.
+
+Set **Time out pending tasks after (minutes)** in Preferences → Board (default **30**; `0` disables the watchdog).
+Recovery is unchanged: `reply_to_task` to re-wake the bot (a fresh nonce, a fresh round), or ask the bot to POST again.
+
+## Reliability: pinging a bot (`ping_bot`)
+
+Before handing a bot real work, check it is alive. `ping_bot({ bot })` sends a **lightweight liveness ping** — a tiny
+tracked task whose only instruction is to reply at once. Its semantics are two-layer:
+
+- **Synchronous** — the return carries `woke`: whether the bot's wake webhook accepted the doorbell (reachable and
+  wired).
+- **Asynchronous** — the bot's heartbeat returns through the same native result route and is delivered into the
+  session like any result. `woke: true` plus a heartbeat message arriving shortly after means the bot is actually
+  answering. If no heartbeat comes within the task timeout, the watchdog delivers a timeout notice instead.
+
+Secrets stay off the wire (it rides the same wake path, which never logs or returns the webhook URL/key). An unknown
+bot is refused with `error` + `knownBots` and no task, exactly like `delegate_to_board`.
 
 ## Requirements
 
@@ -121,10 +147,11 @@ long-poll reconcile.
 
 Off by default. Settings: **Enable**, **Wake bots on delegate**, **Per-project channels**, **Show the Board fold in
 the sidebar**, **Save results as documents** (+ the minimum result length), **Flag pending tasks stale after** (hours;
-default 24, `0` to disable the cue), the **Fallback channel** label, the **Callback base URL** (Pi's HTTP front the bot
-POSTs to; defaults to `https://forge.tail87a29.ts.net`), and the optional **Bot webhook dir** / **Bot catalog file**
-paths.
+default 24, `0` to disable the cue), **Time out pending tasks after** (minutes; default 30, `0` to disable the
+watchdog), the **Fallback channel** label, the **Callback base URL** (Pi's HTTP front the bot POSTs to; defaults to
+`https://forge.tail87a29.ts.net`), and the optional **Bot webhook dir** / **Bot catalog file** paths.
 
 ## Tools
 
-`viperfx__board__list_bots`, `delegate_to_board`, `reply_to_task`, `list_board_tasks`, `get_task`, `status`.
+`viperfx__board__list_bots`, `delegate_to_board`, `ping_bot`, `reply_to_task`, `list_board_tasks`, `get_task`,
+`status`.

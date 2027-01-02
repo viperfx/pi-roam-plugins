@@ -28,6 +28,8 @@ export const DEFAULT_CHANNEL_MODE = "project";
 export const DEFAULT_MIN_RESULT_CHARS = 200;
 /** Default age (hours) after which an un-answered pending task is flagged "stale" in the pane; `0` turns the cue off. */
 export const DEFAULT_STALE_HOURS = 24;
+/** Default minutes a delegated task may stay pending before the server watchdog times it out; `0` disables the watchdog. */
+export const DEFAULT_TASK_TIMEOUT_MINUTES = 30;
 /** The default base URL a bot POSTs its native result to: Pi's tailnet HTTP front on forge (the crossSite route host). */
 export const DEFAULT_CALLBACK_BASE_URL = "https://forge.tail87a29.ts.net";
 
@@ -59,6 +61,12 @@ export const BoardConfigSchema = obj({
 	callbackBaseUrl: str({ min: 1, max: 500 }),
 	/** Hours a pending task may wait before the pane flags it "stale" (push-only board; `0` turns the cue off). */
 	staleHours: int({ min: 0, max: 100_000 }),
+	/**
+	 * Minutes a delegated task may stay pending before the server-side watchdog closes it out: it marks the task timed
+	 * out, sends a clear "no result" message into the origin session (so a waiting caller un-blocks), and refreshes the
+	 * pane. `0` disables the watchdog. Generous by default (research bots take minutes).
+	 */
+	taskTimeoutMinutes: int({ min: 0, max: 100_000 }),
 });
 export type BoardConfig = Static<typeof BoardConfigSchema>;
 
@@ -75,6 +83,7 @@ export const DEFAULT_BOARD_CONFIG: BoardConfig = {
 	minResultChars: DEFAULT_MIN_RESULT_CHARS,
 	callbackBaseUrl: DEFAULT_CALLBACK_BASE_URL,
 	staleHours: DEFAULT_STALE_HOURS,
+	taskTimeoutMinutes: DEFAULT_TASK_TIMEOUT_MINUTES,
 };
 
 /**
@@ -84,10 +93,10 @@ export const DEFAULT_BOARD_CONFIG: BoardConfig = {
  * `boardWebUrl`, `forwardReplies`) are dropped, and `nativeCallback` (the return path) is now always on, so its toggle
  * is dropped too. The migration keeps every field that survives (enable, channel mode, fallback channel, waking, bot
  * dir / catalog, rail fold, result documents + threshold, callback base URL), filling any missing one with its
- * default, and discards the removed fields.
+ * default, and discards the removed fields. v11 adds `taskTimeoutMinutes` (the watchdog), filled with its default.
  */
 export const BoardPreference = boardPlugin.preference<BoardConfig>("config", {
-	version: 10,
+	version: 11,
 	schema: BoardConfigSchema,
 	default: DEFAULT_BOARD_CONFIG,
 	migrate: (old: unknown): BoardConfig => {
@@ -114,6 +123,10 @@ export const BoardPreference = boardPlugin.preference<BoardConfig>("config", {
 					: DEFAULT_CALLBACK_BASE_URL,
 			staleHours:
 				typeof prev.staleHours === "number" && prev.staleHours >= 0 ? prev.staleHours : DEFAULT_STALE_HOURS,
+			taskTimeoutMinutes:
+				typeof prev.taskTimeoutMinutes === "number" && prev.taskTimeoutMinutes >= 0
+					? prev.taskTimeoutMinutes
+					: DEFAULT_TASK_TIMEOUT_MINUTES,
 		};
 	},
 });
@@ -161,6 +174,29 @@ export const DelegateResultSchema = obj({
 	knownBots: opt(arr(str())),
 });
 export type DelegateResult = Static<typeof DelegateResultSchema>;
+
+/**
+ * The outcome of pinging a bot for liveness. A ping is a tiny tracked task: the return is SYNCHRONOUS for the wake
+ * signal (`woke` — whether the bot's webhook accepted), while the round-trip heartbeat arrives ASYNCHRONOUSLY as a
+ * normal board result delivered into the session (or, if none comes, the watchdog's timeout notice). `taskId` is the
+ * ping task's id (watch it with `get_task`). A refused unknown bot carries `error` + `knownBots` and no task.
+ */
+export const PingResultSchema = obj({
+	bot: union([str(), nul()]),
+	/** The minted ping task's id (empty when the bot was unknown and no task was created). */
+	taskId: str(),
+	/** Whether the bot's wake webhook fired and answered 2xx (false when waking is off, no bot, or the wake failed). */
+	woke: bool(),
+	/** Whether the ping task was recorded (true on success; false only when the bot was unknown). */
+	tracked: bool(),
+	/** A short human note on what to expect (the heartbeat arrives in-session; a silent bot yields a timeout notice). */
+	note: opt(str()),
+	/** Set only when the ping was REFUSED because `bot` is unknown (no catalog entry and no webhook `.env`). */
+	error: opt(str()),
+	/** The known bot slugs, included alongside `error`, so the caller can pick one (or call `list_bots`). */
+	knownBots: opt(arr(str())),
+});
+export type PingResult = Static<typeof PingResultSchema>;
 
 /** A roster bot as `listBots` reports it: catalog detail (empty strings when absent) and whether it is wired. */
 export const BotListingSchema = obj({
@@ -263,6 +299,12 @@ export const BoardService = boardPlugin.remote("service", {
 			DelegateResultSchema,
 		),
 		listBots: method(obj({}), obj({ bots: arr(BotListingSchema) })),
+		/**
+		 * Pings a bot for liveness: mints a tiny tracked ping task, wakes the bot (the synchronous `woke` signal), and
+		 * lets the bot's heartbeat return through the normal native result route into the origin session. The worker
+		 * passes its own `session`.
+		 */
+		pingBot: method(obj({ session: SessionId, bot: str({ min: 1, max: 200 }) }), PingResultSchema),
 		listTasks: method(
 			obj({ session: SessionId, filter: opt(str({ max: 50 })) }),
 			obj({ tasks: arr(TaskSummarySchema) }),

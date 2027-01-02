@@ -215,3 +215,84 @@ it("migrates a store created before the native-only columns existed", () => {
 		rmSync(mdir, { recursive: true, force: true });
 	}
 });
+
+it("timeoutCandidates lists only pending, non-delivered, non-dismissed tasks with their waked time", () => {
+	insert({ taskId: "1", nowMs: 1_000 });
+	insert({ taskId: "2", nowMs: 2_000 });
+	insert({ taskId: "3", nowMs: 3_000 });
+	insert({ taskId: "4", nowMs: 4_000 });
+	store.recordResult("2", "completed", "done", 5_000); // delivered -> excluded
+	store.dismiss("3"); // dismissed -> excluded
+	const cands = store.timeoutCandidates();
+	assert.deepEqual(
+		cands.map((c) => c.taskId),
+		["1", "4"],
+	);
+	const first = cands.find((c) => c.taskId === "1");
+	assert.equal(first?.wakedAtMs, 1_000);
+	assert.equal(first?.session, "sess-A");
+	assert.equal(first?.nonce, "n1");
+});
+
+it("recordTimeout claims a pending task once (idempotent) and surfaces it as a failed outcome", () => {
+	insert({ taskId: "1", nowMs: 1_000 });
+	assert.equal(store.recordTimeout("1", "No response within 30 minutes.", 9_000), true);
+	const t = store.taskById("1");
+	assert.equal(t?.state, "failed");
+	assert.equal(t?.result, "No response within 30 minutes.");
+	// A second timeout is a no-op (already closed).
+	assert.equal(store.recordTimeout("1", "again", 10_000), false);
+	// It no longer counts as pending, and drops out of the candidate list.
+	assert.equal(store.trackedCount(), 0);
+	assert.equal(store.timeoutCandidates().length, 0);
+});
+
+it("recordTimeout does not touch a task that already completed or was dismissed", () => {
+	insert({ taskId: "1", nowMs: 1_000 });
+	insert({ taskId: "2", nowMs: 1_000 });
+	store.recordResult("1", "completed", "ok", 2_000);
+	store.dismiss("2");
+	assert.equal(store.recordTimeout("1", "late", 9_000), false);
+	assert.equal(store.recordTimeout("2", "late", 9_000), false);
+	assert.equal(store.taskById("1")?.state, "completed");
+});
+
+it("a late result is still accepted after a timeout (the nonce was never consumed)", () => {
+	insert({ taskId: "1", nonce: "n1", nowMs: 1_000 });
+	store.recordTimeout("1", "No response within 30 minutes.", 9_000);
+	// The nonce is untouched, so the result route can still consume it and record the real outcome.
+	assert.equal(store.nativeTaskById("1")?.used, false);
+	assert.equal(store.consumeNativeNonce("1"), true);
+	store.recordResult("1", "completed", "the real brief", 12_000);
+	assert.equal(store.taskById("1")?.state, "completed");
+	assert.equal(store.taskById("1")?.result, "the real brief");
+});
+
+it("reopenTask restarts the watchdog clock (waked_at) so a follow-up gets the full timeout", () => {
+	insert({ taskId: "1", nowMs: 1_000 });
+	store.recordResult("1", "failed", "nope", 2_000);
+	store.reopenTask("1", 50_000);
+	const cand = store.timeoutCandidates().find((c) => c.taskId === "1");
+	assert.equal(cand?.wakedAtMs, 50_000);
+});
+
+it("backfills waked_at_ms from created_at_ms when migrating an older store", () => {
+	const mdir = mkdtempSync(join(tmpdir(), "board-waked-"));
+	const dbPath = join(mdir, "board.sqlite");
+	const old = new DatabaseSync(dbPath);
+	old.exec(
+		"CREATE TABLE board_tasks (task_id TEXT PRIMARY KEY, session TEXT NOT NULL, bot TEXT, text TEXT NOT NULL, " +
+			"channel TEXT NOT NULL, created_at_ms INTEGER NOT NULL, delivered_at_ms INTEGER)",
+	);
+	old.prepare(
+		"INSERT INTO board_tasks (task_id, session, bot, text, channel, created_at_ms) VALUES (?, ?, ?, ?, ?, ?)",
+	).run("7", "sess-old", "grok", "legacy", "work", 4_242);
+	old.close();
+	const migrated = new BoardStore(dbPath);
+	try {
+		assert.equal(migrated.timeoutCandidates().find((c) => c.taskId === "7")?.wakedAtMs, 4_242);
+	} finally {
+		migrated.close();
+		rmSync(mdir, { recursive: true, force: true });
+	}
+});

@@ -1,6 +1,6 @@
 {
 	"name": "viperfx-board",
-	"version": "0.13.2",
+	"version": "0.14.0",
 	"description": "Delegate a task to an external roster bot from a Roam session and get its result delivered back in-session. Native-only: the plugin's own store is the task store, the bot is woken over its webhook and POSTs its result to a nonce-guarded Pi route. No external board; off by default.",
 	"keywords": [
 		"pi-roam-plugin"

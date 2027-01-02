@@ -20,6 +20,7 @@ import {
 	BoardService,
 	BotListingSchema,
 	DelegateResultSchema,
+	PingResultSchema,
 	ReplyTaskResultSchema,
 	StatusSchema,
 	TaskDetailSchema,
@@ -52,6 +53,19 @@ export default defineFacet((host: FacetHost<PiRoamPrincipal>) => {
 							),
 						context,
 					),
+				),
+		});
+
+		const pingTool = defineTool({
+			name: "viperfx__board__ping_bot",
+			description:
+				"Check a roster bot is alive before delegating real work to it. Sends a lightweight liveness ping: a tiny tracked task whose only instruction is to reply at once. The return is SYNCHRONOUS for `woke` (whether the bot's wake webhook accepted the ping), while the bot's heartbeat returns ASYNCHRONOUSLY and is delivered into THIS session like a normal result — so `woke:true` means reachable, and a heartbeat message arriving shortly after means the bot is actually answering. If no heartbeat comes within the task timeout, you'll get a timeout notice instead. If `bot` is unknown the ping carries `error` + `knownBots` and no task is created. Returns `{ bot, taskId, woke, tracked, note }`.",
+			parameters: obj({ bot: str({ min: 1, max: 200 }) }),
+			structuredOutputSchema: PingResultSchema,
+			replay: "unsafe",
+			execute: async ({ bot }, _api, context) =>
+				answered(
+					await chord(async (ctx) => (await ctx.get(BoardService, {})).pingBot({ session, bot }, ctx), context),
 				),
 		});
 
@@ -129,9 +143,9 @@ export default defineFacet((host: FacetHost<PiRoamPrincipal>) => {
 			namespace: {
 				name: "viperfx__board",
 				description:
-					"Delegate tasks to external roster bots and get results back in-session: list_bots (each bot's purpose and how to task it), delegate_to_board (create a task and wake the bot), reply_to_task (follow up on a delegated task and re-wake its bot), list_board_tasks, get_task, and status. The plugin's own store tracks tasks; there is no external board.",
+					"Delegate tasks to external roster bots and get results back in-session: list_bots (each bot's purpose and how to task it), delegate_to_board (create a task and wake the bot), ping_bot (check a bot is alive before delegating), reply_to_task (follow up on a delegated task and re-wake its bot), list_board_tasks, get_task, and status. The plugin's own store tracks tasks; there is no external board. A delegated task that a bot never answers is timed out by a server watchdog, so a caller never waits forever.",
 			},
-			tools: [listBotsTool, delegateTool, replyTool, listTool, getTool, statusTool],
+			tools: [listBotsTool, delegateTool, pingTool, replyTool, listTool, getTool, statusTool],
 			hooks: [],
 		});
 

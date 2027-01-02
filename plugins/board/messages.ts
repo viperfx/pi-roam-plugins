@@ -44,6 +44,9 @@ export const messages = boardPlugin.messages({
 		staleHoursLabel: "Flag pending tasks stale after (hours)",
 		staleHoursDescription:
 			"The board is push-only, so a task a bot never answers waits forever. After this many hours a pending task is marked 'No reply' in the pane so you can dismiss it. Defaults to 24. Set to 0 to turn the cue off.",
+		taskTimeoutLabel: "Time out pending tasks after (minutes)",
+		taskTimeoutDescription:
+			"A server watchdog closes out a task a bot never answers: after this many minutes a pending task is marked timed out and a clear 'no result' message is delivered into the session that delegated it, so a waiting caller un-blocks. Defaults to 30 (research bots take minutes). Set to 0 to turn the watchdog off. A late result that still arrives is accepted.",
 
 		saveButton: "Save board settings",
 

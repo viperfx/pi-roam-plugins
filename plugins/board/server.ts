@@ -56,12 +56,14 @@ import { resolveChannel } from "./src/channel.ts";
 import { runDelegate } from "./src/delegate.ts";
 import { buildResultDoc, shouldCreateResultDoc } from "./src/doc.ts";
 import { callbackUrlFor, mintNonce, type NativeResultBody, processNativeResult } from "./src/native.ts";
+import { buildPingNote, buildPingTask } from "./src/ping.ts";
 import { syncBoardConfig } from "./src/pref-sync.ts";
 import { resolveProjectWorkspace, resolveSessionProject, type WorkspaceTree } from "./src/projects.ts";
 import { runReply } from "./src/reply.ts";
 import { type BoardSubscriber, SnapshotHub } from "./src/snapshots.ts";
 import { type ProjectTasksResult as ProjectBoardSnapshot, toProjectRow } from "./src/view.ts";
 import { wakeBot } from "./src/wake.ts";
+import { SWEEP_INTERVAL_MS, sweepTimeouts, timeoutMsOf } from "./src/watchdog.ts";
 import { BoardStore } from "./store.ts";
 
 export default defineFacet((host, self) => {
@@ -226,6 +228,38 @@ export default defineFacet((host, self) => {
 		}));
 	};
 
+	// The timeout watchdog: one sweep closes out every pending task that has waited past the configured timeout — mark
+	// it timed out, send a clear "no result" notice into the origin session (so a waiting caller un-blocks), and refresh
+	// the pane. Idempotent (the store claims each task once) and durable (state lives in the store). Skipped while the
+	// board is off or the timeout is 0 (disabled).
+	const runSweep = async (): Promise<void> => {
+		if (!activeDataDir || !sharedServerHost) return;
+		const s = ensureStore(activeDataDir);
+		const config = s.config();
+		if (!config.enabled) return;
+		const timeoutMs = timeoutMsOf(config.taskTimeoutMinutes);
+		if (timeoutMs <= 0) return;
+		try {
+			const result = await sweepTimeouts({
+				candidates: s.timeoutCandidates(),
+				nowMs: Date.now(),
+				timeoutMs,
+				deps: {
+					recordTimeout: (id, reason, nowMs) => s.recordTimeout(id, reason, nowMs),
+					send,
+					refresh: (channel) => refreshChannelSnapshot(s, channel),
+				},
+			});
+			if (result.timedOut > 0) {
+				console.log(
+					`[viperfx.board] watchdog: timed out ${result.timedOut} task(s), delivered ${result.notified} notice(s)`,
+				);
+			}
+		} catch (err) {
+			console.log(`[viperfx.board] watchdog sweep failed: ${err instanceof Error ? err.message : String(err)}`);
+		}
+	};
+
 	const handlePing = async (): Promise<HttpResponse> => ({ kind: "json", value: { ok: true } });
 
 	/**
@@ -282,16 +316,24 @@ export default defineFacet((host, self) => {
 		},
 	});
 
-	// Open the store once the server runtime is live (so the principal-less result route can read it).
+	// Open the store once the server runtime is live (so the principal-less result route can read it), and own the
+	// timeout-watchdog sweep for the server's lifetime: one sweep at startup (closing out tasks that timed out while Pi
+	// was down) plus a periodic one on a fixed cadence. The interval is cleared on teardown.
+	let sweepTimer: ReturnType<typeof setInterval> | undefined;
 	contribute(host, boardPlugin.id("runtime"), (depSelf) => {
 		const runtime = depSelf.registry(ServerRuntime);
 		depSelf.open(
 			async () => {
 				sharedServerHost = runtime.value.host;
 				ensureStore(runtime.value.dataDir);
+				void runSweep(); // startup re-check: close out anything that timed out while down
+				sweepTimer = setInterval(() => void runSweep(), SWEEP_INTERVAL_MS);
+				if (typeof sweepTimer.unref === "function") sweepTimer.unref();
 				return null;
 			},
 			async () => {
+				if (sweepTimer !== undefined) clearInterval(sweepTimer);
+				sweepTimer = undefined;
 				store?.close();
 				store = undefined;
 				activeDataDir = undefined;
@@ -371,6 +413,50 @@ export default defineFacet((host, self) => {
 					);
 					if (result.tracked) refreshChannelSnapshot(s, result.channel);
 					return result;
+				},
+
+				// A liveness ping: a tiny tracked task with the canned ping text. Reuses the whole delegate path, so the
+				// synchronous return carries `woke` (webhook accepted) and the bot's heartbeat returns asynchronously
+				// through the native result route, delivered into this session like any result (or a watchdog timeout).
+				pingBot: async ({ session, bot }, ctx) => {
+					if (ctx.principal?.kind === "worker" && ctx.principal.session !== session) {
+						throw forbidden("viperfx.board: a worker may only ping a bot for its own session");
+					}
+					const s = openStore();
+					requireEnabled(s);
+					const config = s.config();
+					const result = await runDelegate(
+						{ session, task: buildPingTask(), bot },
+						{
+							wakeBots: config.wakeBots,
+							listBots: () => botsFor(config),
+							resolveChannel: async (sess) => (await resolveSessionChannel(s, sess)).channel,
+							nextTaskId: () => s.nextTaskId(),
+							mintNonce,
+							callbackUrlFor: (taskId) => callbackUrlFor(config.callbackBaseUrl, taskId),
+							insertTask: (args) => s.insertTask(args),
+							wake: wake(config),
+							now: () => Date.now(),
+						},
+					);
+					if (result.tracked) refreshChannelSnapshot(s, result.channel);
+					if (result.error !== undefined) {
+						return {
+							bot: result.bot,
+							taskId: result.taskId,
+							woke: result.woke,
+							tracked: result.tracked,
+							error: result.error,
+							...(result.knownBots !== undefined ? { knownBots: result.knownBots } : {}),
+						};
+					}
+					return {
+						bot: result.bot,
+						taskId: result.taskId,
+						woke: result.woke,
+						tracked: result.tracked,
+						note: buildPingNote(result.woke),
+					};
 				},
 
 				listTasks: async ({ session, filter }) => {

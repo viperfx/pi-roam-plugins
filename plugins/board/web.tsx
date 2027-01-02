@@ -80,12 +80,14 @@ function SettingsForm() {
 	const [catalogDraft, setCatalogDraft] = useState<string | null>(null);
 	const [minCharsDraft, setMinCharsDraft] = useState<string | null>(null);
 	const [staleHoursDraft, setStaleHoursDraft] = useState<string | null>(null);
+	const [timeoutDraft, setTimeoutDraft] = useState<string | null>(null);
 	const fallbackValue = fallbackDraft ?? config.fallbackChannel;
 	const callbackValue = callbackDraft ?? config.callbackBaseUrl;
 	const botDirValue = botDirDraft ?? config.grokBotDir;
 	const catalogValue = catalogDraft ?? config.catalogFile;
 	const minCharsValue = minCharsDraft ?? String(config.minResultChars);
 	const staleHoursValue = staleHoursDraft ?? String(config.staleHours);
+	const timeoutValue = timeoutDraft ?? String(config.taskTimeoutMinutes);
 	const dirty =
 		(fallbackDraft !== null && fallbackDraft.trim() !== config.fallbackChannel) ||
 		(callbackDraft !== null && callbackDraft.trim() !== config.callbackBaseUrl) ||
@@ -98,7 +100,11 @@ function SettingsForm() {
 		(staleHoursDraft !== null &&
 			Number.isFinite(Number(staleHoursDraft)) &&
 			Number(staleHoursDraft) >= 0 &&
-			Number(staleHoursDraft) !== config.staleHours);
+			Number(staleHoursDraft) !== config.staleHours) ||
+		(timeoutDraft !== null &&
+			Number.isFinite(Number(timeoutDraft)) &&
+			Number(timeoutDraft) >= 0 &&
+			Number(timeoutDraft) !== config.taskTimeoutMinutes);
 
 	const onSave = () => {
 		const patch: Partial<BoardConfig> = {};
@@ -114,6 +120,10 @@ function SettingsForm() {
 			const n = Number(staleHoursDraft);
 			if (Number.isFinite(n) && n >= 0) patch.staleHours = Math.floor(n);
 		}
+		if (timeoutDraft !== null) {
+			const n = Number(timeoutDraft);
+			if (Number.isFinite(n) && n >= 0) patch.taskTimeoutMinutes = Math.floor(n);
+		}
 		if (Object.keys(patch).length > 0) save(patch);
 		setFallbackDraft(null);
 		setCallbackDraft(null);
@@ -121,6 +131,7 @@ function SettingsForm() {
 		setCatalogDraft(null);
 		setMinCharsDraft(null);
 		setStaleHoursDraft(null);
+		setTimeoutDraft(null);
 	};
 
 	return (
@@ -213,6 +224,16 @@ function SettingsForm() {
 						value={staleHoursValue}
 					/>
 					<Field.Description>{t("staleHoursDescription")}</Field.Description>
+				</Field.Root>
+				<Field.Root disabled={action.pending}>
+					<Field.Label>{t("taskTimeoutLabel")}</Field.Label>
+					<Input
+						data-board-task-timeout=""
+						inputMode="numeric"
+						onValueChange={setTimeoutDraft}
+						value={timeoutValue}
+					/>
+					<Field.Description>{t("taskTimeoutDescription")}</Field.Description>
 				</Field.Root>
 				{dirty ? (
 					<div>

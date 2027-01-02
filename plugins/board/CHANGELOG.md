@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.14.0]
+
+**Reliability: a timeout watchdog and a bot-liveness ping.** The native board is push-only, so a bot that never POSTs
+left a task `pending` forever and whatever delegated it (often a closed-room grid agent) waited indefinitely. Two
+features close that gap. Both keep their pure logic unit-tested; the live sweep and the ping round-trip need the live
+Pi to observe end-to-end.
+
+- **Timeout watchdog** (`src/watchdog.ts`, `server.ts`, `store.ts`, `contract.ts`): a server-side sweep, owned by the
+  server runtime's lifetime, runs once at startup and then every 60s. Any pending task that has waited past the
+  configurable timeout is closed out gracefully — the store marks it with a distinct `result_state='timeout'` (stamped
+  `delivered_at_ms`, surfaced to the tools/pane as a `failed` outcome with the reason *"No response from bot … within
+  N minutes"*), a clear **"timed out — no result after N minutes"** message is delivered into the **origin session**
+  (so a waiting caller un-blocks and can proceed), and the pane snapshot is refreshed. **Durable** (state lives in the
+  store, re-checked on load) and **idempotent** (`recordTimeout` only claims a still-pending, non-dismissed task, so
+  each task times out exactly once). The timeout is measured from the last (re)wake — a new `waked_at_ms` column set on
+  insert and bumped on `reopenTask`, so a `reply_to_task` follow-up restarts the clock. A **late result that still
+  arrives after a timeout is accepted**: the watchdog never consumes the nonce, so the result route overwrites the
+  timeout outcome with the real one. New **Time out pending tasks after (minutes)** preference (default **30**;
+  generous, since research bots take minutes; `0` disables the watchdog). `BoardPreference` is now **v11** (migration
+  fills `taskTimeoutMinutes` with 30).
+- **Bot heartbeat / ping** (`src/ping.ts`, `ping_bot` tool): a lightweight liveness check before delegating real work.
+  A ping is a tiny tracked task reusing the whole delegate path, so the semantics are two-layer — the return is
+  **synchronous** for `woke` (whether the bot's wake webhook accepted the doorbell), while the bot's heartbeat returns
+  **asynchronously** through the native result route and is delivered into the session like any result. If no heartbeat
+  comes, the watchdog times the ping task out, so the session still gets a clear notice. Secrets stay off the wire (it
+  rides `wake.ts`, which never logs or returns the webhook URL/key). An unknown bot is refused with `error` +
+  `knownBots` and no task, exactly like `delegate_to_board`.
+
 ## [0.13.2]
 
 - **Completed group collapsed by default** (`board-pane.tsx` `Group`): the Completed group now starts folded (it's

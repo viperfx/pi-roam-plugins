@@ -85,17 +85,41 @@ Off by default. Turn **Enable** on, then set:
 - **Callback base URL** (default `https://forge.tail87a29.ts.net`) — the base the bot POSTs its result to.
 - **Show the Board fold in the sidebar** (default on).
 - **Save results as documents** (default on) + **Minimum result length** (default 200).
+- **Time out pending tasks after** (minutes; default 30, `0` disables the watchdog) — see *Durability* below.
 - **Bot webhook dir** / **Bot catalog file** — override the default `~/.config/grok-bot` paths.
 
-## Durability trade-off
+## Durability: the timeout watchdog
 
-Native delivery is **push-only** — there is no board backstop and no reconcile loop. If a bot never POSTs, the task
-stays `pending` forever. This is the deliberate cost of dropping the external board. To recover a stuck task:
+Native delivery is **push-only** — there is no board backstop or reconcile loop. A **server-side watchdog** keeps a
+bot that never POSTs from hanging the caller. A sweep runs once at startup and then every 60 seconds; a pending task
+that has waited past **Time out pending tasks after (minutes)** (Preferences → Board, default 30; `0` disables it) is:
+
+1. marked timed out in the store (`result_state = 'timeout'`, shown to the tools/pane as a **failed** outcome with the
+   reason *"No response from bot … within N minutes"*);
+2. reported into the **origin session** with a clear *"timed out — no result after N minutes"* message, so a waiting
+   caller (e.g. a closed-room grid agent) un-blocks;
+3. reflected in a fresh Board-pane snapshot.
+
+Durable (re-checked on load, so a task that timed out while Pi was down is closed on the next start) and idempotent
+(each task times out once). The timeout is measured from the last **(re)wake**, so `reply_to_task` restarts the clock.
+A **late result arriving after a timeout is still accepted** — the nonce is never consumed by a timeout, so the result
+route overwrites the timeout outcome with the real one.
+
+To recover a stuck task before the watchdog fires, or to retry after it does:
 
 - Check `status` / the Board pane for `pending` tasks.
-- `reply_to_task` to re-wake the bot (fresh nonce, fresh round), or ask the bot to POST its result again.
+- `ping_bot` to confirm the bot is alive (see below), then `reply_to_task` to re-wake it (fresh nonce, fresh round),
+  or ask the bot to POST its result again.
 - Confirm the bot can reach `…/ping` (Tailscale), that its `.env` is present and valid, and that its routine POSTs to
   the exact `callbackUrl` it was given.
+
+## Checking a bot is alive (`ping_bot`)
+
+`ping_bot({ bot })` sends a lightweight liveness ping — a tiny tracked task instructing the bot to reply at once. The
+return is **synchronous** for `woke` (the wake webhook accepted the doorbell); the bot's heartbeat returns
+**asynchronously** through the normal result route, delivered into the session like any result. `woke: true` plus a
+heartbeat shortly after = the bot is reachable **and** answering. If no heartbeat comes, the watchdog times the ping
+task out, so the session still gets a clear notice. Use it before delegating a big task to a bot you're unsure about.
 
 ## Troubleshooting
 

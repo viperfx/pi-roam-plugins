@@ -17,6 +17,21 @@ export interface TrackedTask {
 	readonly text: string;
 }
 
+/**
+ * A pending task the watchdog may time out: its id, origin session, bot, text, channel, current round nonce, and when
+ * the current round was last (re)woken. The watchdog measures the timeout from `wakedAtMs`, so a `reply_to_task`
+ * re-wake restarts the clock.
+ */
+export interface TimeoutCandidate {
+	readonly taskId: string;
+	readonly session: string;
+	readonly bot: string | null;
+	readonly text: string;
+	readonly channel: string;
+	readonly nonce: string | null;
+	readonly wakedAtMs: number;
+}
+
 /** A tracked task's native-callback fields: the origin session, its stored channel, and the nonce and its used flag. */
 export interface NativeTask {
 	readonly session: string;
@@ -74,8 +89,14 @@ interface NativeRow {
 }
 
 function toStored(row: TaskRow): StoredTask {
+	// A watchdog timeout is stored as a distinct `'timeout'` state (auditable apart from a bot-reported failure) but is
+	// surfaced to the tools / pane as a `failed` outcome, so the slim view's three-state union stays unchanged.
 	const state: StoredTask["state"] =
-		row.result_state === "completed" ? "completed" : row.result_state === "failed" ? "failed" : "pending";
+		row.result_state === "completed"
+			? "completed"
+			: row.result_state === "failed" || row.result_state === "timeout"
+				? "failed"
+				: "pending";
 	return {
 		id: row.task_id,
 		session: row.session,
@@ -110,6 +131,7 @@ export class BoardStore {
 				text TEXT NOT NULL,
 				channel TEXT NOT NULL,
 				created_at_ms INTEGER NOT NULL,
+				waked_at_ms INTEGER,
 				delivered_at_ms INTEGER,
 				dismissed_at_ms INTEGER,
 				doc_id TEXT,
@@ -127,6 +149,11 @@ export class BoardStore {
 		if (!has("doc_id")) this.#db.exec("ALTER TABLE board_tasks ADD COLUMN doc_id TEXT");
 		if (!has("doc_workspace")) this.#db.exec("ALTER TABLE board_tasks ADD COLUMN doc_workspace TEXT");
 		if (!has("dismissed_at_ms")) this.#db.exec("ALTER TABLE board_tasks ADD COLUMN dismissed_at_ms INTEGER");
+		if (!has("waked_at_ms")) {
+			// The watchdog measures the timeout from the last (re)wake; backfill older rows from their creation time.
+			this.#db.exec("ALTER TABLE board_tasks ADD COLUMN waked_at_ms INTEGER");
+			this.#db.exec("UPDATE board_tasks SET waked_at_ms = created_at_ms WHERE waked_at_ms IS NULL");
+		}
 		if (!has("native_nonce")) this.#db.exec("ALTER TABLE board_tasks ADD COLUMN native_nonce TEXT");
 		if (!has("native_nonce_used")) {
 			this.#db.exec("ALTER TABLE board_tasks ADD COLUMN native_nonce_used INTEGER NOT NULL DEFAULT 0");
@@ -192,10 +219,10 @@ export class BoardStore {
 	}): void {
 		this.#db
 			.prepare(
-				"INSERT INTO board_tasks (task_id, session, bot, text, channel, created_at_ms, native_nonce, native_nonce_used) " +
-					"VALUES (?, ?, ?, ?, ?, ?, ?, 0)",
+				"INSERT INTO board_tasks (task_id, session, bot, text, channel, created_at_ms, waked_at_ms, native_nonce, native_nonce_used) " +
+					"VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)",
 			)
-			.run(args.taskId, args.session, args.bot, args.text, args.channel, args.nowMs, args.nonce);
+			.run(args.taskId, args.session, args.bot, args.text, args.channel, args.nowMs, args.nowMs, args.nonce);
 	}
 
 	/**
@@ -256,13 +283,64 @@ export class BoardStore {
 	 * pending again until the bot returns a fresh result. The caller then issues a new nonce (`setNativeNonce`). Returns
 	 * whether a tracked task matched.
 	 */
-	reopenTask(taskId: string): boolean {
+	reopenTask(taskId: string, nowMs: number = Date.now()): boolean {
+		// Also restart the watchdog clock (`waked_at_ms`): a follow-up re-wake begins a fresh round, so the task should
+		// get the full timeout again rather than be timed out immediately off its original creation time.
 		const info = this.#db
 			.prepare(
-				"UPDATE board_tasks SET result_state = NULL, result_text = NULL, delivered_at_ms = NULL WHERE task_id = ?",
+				"UPDATE board_tasks SET result_state = NULL, result_text = NULL, delivered_at_ms = NULL, waked_at_ms = ? WHERE task_id = ?",
 			)
-			.run(taskId);
+			.run(nowMs, taskId);
 		return info.changes > 0;
+	}
+
+	/**
+	 * The pending tasks the watchdog may time out: those with no outcome yet, not delivered, not dismissed. Ordered
+	 * oldest-round-first. The caller filters by age (`wakedAtMs`) against the configured timeout.
+	 */
+	timeoutCandidates(): TimeoutCandidate[] {
+		const rows = this.#db
+			.prepare(
+				"SELECT task_id, session, bot, text, channel, native_nonce, waked_at_ms, created_at_ms " +
+					"FROM board_tasks WHERE result_state IS NULL AND delivered_at_ms IS NULL AND dismissed_at_ms IS NULL " +
+					"ORDER BY waked_at_ms ASC",
+			)
+			.all() as unknown as {
+			readonly task_id: string;
+			readonly session: string;
+			readonly bot: string | null;
+			readonly text: string;
+			readonly channel: string;
+			readonly native_nonce: string | null;
+			readonly waked_at_ms: number | null;
+			readonly created_at_ms: number;
+		}[];
+		return rows.map((row) => ({
+			taskId: row.task_id,
+			session: row.session,
+			bot: row.bot,
+			text: row.text,
+			channel: row.channel,
+			nonce: row.native_nonce,
+			wakedAtMs: row.waked_at_ms ?? row.created_at_ms,
+		}));
+	}
+
+	/**
+	 * Marks a still-pending task timed out: sets `result_state = 'timeout'` with the reason text and stamps
+	 * `delivered_at_ms`. Idempotent and race-safe — the WHERE clause only touches a task with no outcome that is not
+	 * dismissed, so a task that already completed/failed/timed-out/was-dismissed is untouched. Returns whether THIS call
+	 * claimed the timeout (so the caller sends the in-session notice exactly once). A distinct `'timeout'` state keeps
+	 * timeouts auditable apart from bot-reported failures; the slim view surfaces it as a failed outcome.
+	 */
+	recordTimeout(taskId: string, reason: string, nowMs: number): boolean {
+		const info = this.#db
+			.prepare(
+				"UPDATE board_tasks SET result_state = 'timeout', result_text = ?, delivered_at_ms = ? " +
+					"WHERE task_id = ? AND result_state IS NULL AND dismissed_at_ms IS NULL",
+			)
+			.run(reason, nowMs, taskId);
+		return Number(info.changes) > 0;
 	}
 
 	/** A tracked (delegated) task's core mapping by id, or `undefined` if this plugin never delegated it. */
