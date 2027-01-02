@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.13.1]
+
+- **Wake body: delivery credentials before the task text** (`src/wake.ts` `buildWakeBody`): the doorbell POSTed to a
+  bot's webhook listed the (possibly large) `task` text *before* `callbackUrl` and `nonce`, so a webhook host that
+  truncates a big body cut the trailing credentials — the bot got the work but had no nonce/URL to post its result
+  back. Reordered so `callbackUrl` + `nonce` come first and `task` last; now only the task tail can ever be truncated,
+  never the ability to reply. Reported by the `mcp-idea-scout` bot (task 13's callback URL was cut off mid-string).
+
 ## [0.13.0]
 
 **Board pane UI polish.** The side pane was rebuilt so a card reads unmistakably as a delegated *bot task*, not a chat

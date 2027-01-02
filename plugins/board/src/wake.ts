@@ -122,11 +122,14 @@ export function buildWakeBody(args: {
 	return {
 		source: "roam-board",
 		taskId: args.taskId,
-		text: `New task for bot=${args.bot}. The work to do is in the "task" field. Do it, then POST your result to callbackUrl with body {"nonce","taskId","result"} (or {"error"}).`,
-		// The actual task text travels in the body, so the bot needs no board access to do the work.
-		...(args.task !== undefined ? { task: args.task } : {}),
+		// Delivery credentials FIRST: a webhook host that truncates a large body cuts the TAIL, so keeping the small,
+		// fixed-size callbackUrl + nonce ahead of the (possibly huge) task text guarantees the bot can always post its
+		// result back. Only the trailing task text risks being cut — never the ability to reply.
 		...(args.callbackUrl !== undefined ? { callbackUrl: args.callbackUrl } : {}),
 		...(args.nonce !== undefined ? { nonce: args.nonce } : {}),
+		text: `New task for bot=${args.bot}. The work to do is in the "task" field. Do it, then POST your result to callbackUrl with body {"nonce","taskId","result"} (or {"error"}).`,
+		// The actual task text travels LAST so that if anything is truncated it is the task, never the credentials.
+		...(args.task !== undefined ? { task: args.task } : {}),
 	};
 }
 
